@@ -58,6 +58,7 @@ export const useAppStore = defineStore('app', () => {
   const identityDismissed = ref(false)
   const identityRepairing = ref(false)
   const clientOutdated = ref(false)
+  const checkingUpdate = ref(false)
   const updating = ref(false)
   const updateTaskId = ref('')
   const updateTaskStatus = ref<UpdateTaskStatus>('idle')
@@ -238,6 +239,21 @@ export const useAppStore = defineStore('app', () => {
     })
 
     return updatePollPromise
+  }
+
+  async function checkForUpdates(): Promise<boolean> {
+    if (checkingUpdate.value) return false
+    checkingUpdate.value = true
+    try {
+      await checkConnection()
+      await checkUpdateStatus()
+      return true
+    } catch (err) {
+      console.error('Failed to check for updates:', err)
+      return false
+    } finally {
+      checkingUpdate.value = false
+    }
   }
 
   async function doUpdate(): Promise<boolean> {
@@ -678,6 +694,8 @@ export const useAppStore = defineStore('app', () => {
     isDocker,
     updateAvailable,
     clientOutdated,
+    checkingUpdate,
+    checkForUpdates,
     updating,
     doUpdate,
     reloadClient,

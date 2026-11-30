@@ -544,7 +544,7 @@ onUnmounted(() => {
           </NAlert>
 
           <div class="coding-agent-grid">
-            <AgentManagerCard name="Ekko" :logo="deploymentUrl('/coding-agents/ekko-agent.png')" :version="`Studio ${formatVersion(appStore.serverVersion)}`" data-testid="agent-card-ekko">
+            <AgentManagerCard name="Quant" :logo="deploymentUrl('/coding-agents/ekko-agent.png')" :version="`Studio ${formatVersion(appStore.serverVersion)}`" data-testid="agent-card-ekko">
               <template #badges><NTag type="success" size="small" :bordered="false">{{ t('agentManager.builtIn') }}</NTag></template>
               <template #actions>
                 <NButton

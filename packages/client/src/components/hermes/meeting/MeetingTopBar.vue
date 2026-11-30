@@ -57,7 +57,7 @@ function onSpeakerCountUpdate(value: number | null) {
         :title="props.sidebarExpanded ? t('sidebar.collapse') : t('sidebar.expand')"
         @click="emit('toggle-sidebar')"
       >
-        <img src="/logo.png" alt="QuantHermes" class="header-logo" />
+        <img src="/logo.png" alt="Quant Studio" class="header-logo" />
       </button>
       <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2z" />

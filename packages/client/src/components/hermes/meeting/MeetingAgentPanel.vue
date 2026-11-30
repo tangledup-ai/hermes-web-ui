@@ -54,7 +54,7 @@ const sceneLabelMap: Record<string, string> = {
 }
 
 const agent = computed(() => resolveMeetingAgent(currentSession.value))
-const agentTypeLabel = computed(() => agent.value.agentType === 'hermes' ? 'Hermes Agent' : 'Ekko Agent')
+const agentTypeLabel = computed(() => agent.value.agentType === 'hermes' ? 'Hermes Agent' : 'Quant Agent')
 
 // 句子数量
 const sentenceCount = computed(() => currentSession.value?.sentences.length || 0)

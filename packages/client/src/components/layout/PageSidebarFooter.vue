@@ -4,6 +4,7 @@ import { NPopover } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { useAccountStore } from '@/stores/account'
+import { useAppStore } from '@/stores/hermes/app'
 import ProfileAvatar from '@/components/hermes/profiles/ProfileAvatar.vue'
 import SidebarAccountControls from './SidebarAccountControls.vue'
 import { useNavigationRail } from '@/composables/useNavigationRail'
@@ -14,6 +15,7 @@ const hasNavigationRail = useNavigationRail()
 const route = useRoute()
 const { t } = useI18n()
 const accountStore = useAccountStore()
+const appStore = useAppStore()
 const showMenu = ref(false)
 const footer = ref<HTMLElement | null>(null)
 const sidebarWidth = ref<number>()
@@ -91,6 +93,7 @@ async function focusMenu() {
         >
           <ProfileAvatar :name="accountStore.username || 'default'" :avatar="accountStore.profileAvatar" :size="30" />
           <span class="account-name">{{ displayName }}</span>
+          <span class="account-version">Studio v{{ appStore.serverVersion || '—' }}</span>
           <svg class="account-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polyline points="6 14 12 8 18 14" />
           </svg>
@@ -167,6 +170,12 @@ async function focusMenu() {
 }
 
 .page-sidebar-account-btn .account-name { flex: 1; }
+.account-version {
+  flex-shrink: 0;
+  color: $text-muted;
+  font-size: calc(var(--font-size-base, 14px) * 11 / 14);
+  white-space: nowrap;
+}
 .account-chevron { flex-shrink: 0; color: $text-muted; }
 .page-sidebar-account-btn.active .account-chevron { transform: rotate(180deg); }
 
@@ -175,6 +184,7 @@ async function focusMenu() {
 
   .page-sidebar-account-btn { justify-content: center; padding-inline: calc(4px * var(--spacing-scale, 1)); }
   .account-name,
+  .account-version,
   .account-chevron { display: none; }
 }
 

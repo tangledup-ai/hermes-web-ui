@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Quant Studio">
+  <defs>
+    <linearGradient id="quant-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#151d2b"/>
+      <stop offset="1" stop-color="#0a1018"/>
+    </linearGradient>
+    <linearGradient id="quant-mark" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8fc4ff"/>
+      <stop offset="0.55" stop-color="#4a90d9"/>
+      <stop offset="1" stop-color="#2a6bb5"/>
+    </linearGradient>
+    <filter id="quant-glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="18" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+  <rect width="1024" height="1024" rx="224" fill="url(#quant-bg)"/>
+  <circle cx="512" cy="470" r="238" fill="none" stroke="url(#quant-mark)" stroke-width="88" filter="url(#quant-glow)"/>
+  <path d="M540 638 L732 830" fill="none" stroke="url(#quant-mark)" stroke-width="88" stroke-linecap="round"/>
+  <circle cx="512" cy="470" r="74" fill="#8fc4ff" opacity="0.22"/>
+  <circle cx="512" cy="470" r="34" fill="#8fc4ff" opacity="0.9"/>
+</svg>

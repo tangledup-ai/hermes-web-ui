@@ -166,7 +166,7 @@ Behavior differences in remote mode:
 
 ### Release asset names
 
-Installers use `Ekko.Studio-${version}-${arch}.${ext}`. Publish the new
+Installers use `Quant.Studio-${version}-${arch}.${ext}`. Publish the new
 artifacts before deploying the website download page with the matching names.
 
 Keep the application ID, signing identity, update feeds, and Linux package
@@ -184,7 +184,7 @@ After the packaged desktop app starts, it installs managed command shims:
 
 | Command | Description |
 | --- | --- |
-| `ekko-studio` | Open the Ekko Studio desktop app |
+| `ekko-studio` | Open the Quant Studio desktop app |
 | `ekko-studio cli ...` | Run the bundled Hermes Agent CLI |
 | `ekko-studio web ...` | Run the bundled `hermes-web-ui` command |
 | `ekko-studio -h` | Show wrapper help |

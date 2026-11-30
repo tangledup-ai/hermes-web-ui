@@ -17,7 +17,7 @@ const props = withDefaults(defineProps<{
 }>(), {
   agent: () => ({ label: 'Hermes', src: deploymentUrl('/coding-agents/hermes.png') }),
 })
-const isEkko = computed(() => props.agent.label === 'Ekko')
+const isEkko = computed(() => props.agent.label === 'Quant')
 const personThinking = computed(() => personAvatarAnimation(props.agent, 'thinking'))
 const isPerson = computed(() => !!personThinking.value)
 const avatarSrc = computed(() => personThinking.value || (isEkko.value ? thinkingImage : props.agent.src))

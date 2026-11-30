@@ -162,7 +162,7 @@ const agentDisplayName = computed(() => {
     grok: 'Grok',
     opencode: 'OpenCode',
     dsh: 'DeepSeek Harness',
-    'ekko-agent': 'Ekko',
+    'ekko-agent': 'Quant',
   }[agent] || agent
 })
 const statusLabel = computed(() => t(`realtimeVoice.status.${mode.value}`, {

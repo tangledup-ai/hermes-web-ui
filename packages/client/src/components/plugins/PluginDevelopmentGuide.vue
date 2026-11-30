@@ -8,8 +8,8 @@ const mode = defineModel<'create' | 'link' | null>('mode', { default: null })
 const { t } = useI18n()
 const copied = ref(false), copyFailed = ref(false)
 const command = computed(() => mode.value === 'create'
-  ? 'ekko-studio plugins create my-plugin ./my-plugin'
-  : 'ekko-studio plugins link "/absolute/path/my-plugin"')
+  ? 'hermes-web-ui plugins create my-plugin ./my-plugin'
+  : 'hermes-web-ui plugins link "/absolute/path/my-plugin"')
 watch(mode, () => { copied.value = false; copyFailed.value = false })
 async function copyCommand() {
   const value = command.value, success = await copyToClipboard(value)

@@ -449,11 +449,12 @@ for (const phrase of [
 // distribution directory. The independent OSS feed serves assets directly
 // beside latest*.yml rather than through the upstream /latest proxy.
 {
-  const builderConfig = await readText('packages/desktop/electron-builder.yml')
+  const builderConfig = (await readText('packages/desktop/electron-builder.yml')).replace(/\r\n/g, '\n')
   const publishBlock = /^publish:\n(?:[ \t]+.*\n)*/m.exec(builderConfig)?.[0] ?? ''
   const publishUrl = /^[ \t]+url:[ \t]*(\S+)[ \t]*$/m.exec(publishBlock)?.[1]
-  if (!publishUrl) fail('packages/desktop/electron-builder.yml must declare the desktop publish url')
-  if (publishUrl.replace(/\/+$/, '') !== 'https://tangledup-ai-staging.oss-cn-shanghai.aliyuncs.com/quanthermes_pj/quanthermes_web_ui') {
+  if (!publishUrl) {
+    fail('packages/desktop/electron-builder.yml must declare the desktop publish url')
+  } else if (publishUrl.replace(/\/+$/, '') !== 'https://tangledup-ai-staging.oss-cn-shanghai.aliyuncs.com/quanthermes_pj/quanthermes_web_ui') {
     fail(`desktop publish url must use the independent OSS asset directory: ${publishUrl}`)
   }
 }

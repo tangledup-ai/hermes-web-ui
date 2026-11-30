@@ -83,7 +83,7 @@ const newMeetingAgentType = ref<'ekko' | 'hermes'>('ekko')
 const newMeetingAgentProfile = ref('')
 const newMeetingSceneTemplate = ref<SceneId>('general')
 const agentTypeOptions = [
-  { label: 'Ekko Agent', value: 'ekko' },
+  { label: 'Quant Agent', value: 'ekko' },
   { label: 'Hermes Agent', value: 'hermes' },
 ]
 

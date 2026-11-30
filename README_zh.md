@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <img src="./docs/screenshots/overview/new-chat.png" alt="Ekko Studio 新建聊天页面：Agent 轮播卡片与统一输入框" width="960"/>
+  <img src="./docs/screenshots/overview/new-chat.png" alt="Quant Studio 新建聊天页面：Agent 轮播卡片与统一输入框" width="960"/>
 </p>
 
 <p align="center">
@@ -28,7 +28,7 @@
   <a href="https://github.com/tangledup-ai/hermes-web-ui/stargazers"><img src="https://img.shields.io/github/stars/tangledup-ai/hermes-web-ui?style=flat-square" alt="Star"/></a>
 </p>
 
-Quanthermes Studio 采用 [Ekko Studio](https://github.com/EKKOLearnAI/ekko-studio) 的模块架构。
+Quanthermes Studio 采用 [上游项目](https://github.com/EKKOLearnAI/ekko-studio) 的模块架构。
 本项目独立发布 `@quanthermes/hermes-web-ui`，使用 `hermes-web-ui` 命令启动，
 保留 USB、局域网设备、小智、会议转写、知识库、扫描批改和独立更新渠道。
 
@@ -43,7 +43,7 @@ Quanthermes Studio 采用 [Ekko Studio](https://github.com/EKKOLearnAI/ekko-stud
 
 ## 核心能力
 
-| 模块 | Ekko Studio 能做什么 |
+| 模块 | Quant Studio 能做什么 |
 |---|---|
 | 多 Agent 运行时 | 接入下表所列的 Agent，支持流式回复、工具调用轨迹、生成文件预览、持久化会话和桌面独立聊天窗口。 |
 | Studio 工作区 | 为不同 Agent 运行时提供统一的单聊、群聊、Global Agent、工作流、文件、语音、媒体、设备、主题、日志、用量和 App 连接能力。 |
@@ -298,7 +298,7 @@ hermes-web-ui reset-default-login
 - 受支持的 Windows/macOS 环境可在截图时隐藏 Studio；Linux 按桌面环境使用 X11 或系统 Screenshot Portal
 - 桌面自动更新优先使用 Cloudflare 下载端点获取更新元数据和安装包
 - 如果 Cloudflare 更新源不可用，会回退到 GitHub Releases `latest` 资源
-- Windows 升级时会先尝试关闭已有 Ekko Studio 进程，再替换文件
+- Windows 升级时会先尝试关闭已有 Quant Studio 进程，再替换文件
 
 ---
 
@@ -320,7 +320,7 @@ hermes-web-ui reset-default-login
 
 | 命令 | 说明 |
 |---|---|
-| `ekko-studio` | 打开 Ekko Studio 桌面应用 |
+| `ekko-studio` | 打开 Quant Studio 桌面应用 |
 | `ekko-studio cli ...` | 运行内置 Hermes Agent CLI |
 | `ekko-studio web ...` | 运行内置 `hermes-web-ui` 命令 |
 | `ekko-studio -h` | 显示 wrapper 帮助 |
@@ -379,7 +379,7 @@ Studio 启动后端聊天能力时，会优先使用包含 `run_agent.py` 的源
 
 ## Studio 环境变量
 
-这些变量用于配置 Ekko Studio、本地 Hermes Runtime 集成以及开发/预览辅助能力。Provider API Key 和 Hermes Agent 相关设置通常仍通过 Hermes Profile 管理；这里列出的变量是进程级覆盖项。
+这些变量用于配置 Quant Studio、本地 Hermes Runtime 集成以及开发/预览辅助能力。Provider API Key 和 Hermes Agent 相关设置通常仍通过 Hermes Profile 管理；这里列出的变量是进程级覆盖项。
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
@@ -425,7 +425,7 @@ Studio 启动后端聊天能力时，会优先使用包含 `run_agent.py` 的源
 | `HERMES_BRIDGE_MAX_TURNS` | profile/默认值 | bridge 运行时的最大轮数覆盖。 |
 | `HERMES_BRIDGE_SUPPRESS_PLATFORM_HINT` | `cli` | 控制传给 Hermes Agent 的 bridge platform hint suppression。 |
 | `HERMES_OPENROUTER_APP_REFERER` | `https://github.com/tangledup-ai/hermes-web-ui` | bridge 运行发送给 OpenRouter 的 attribution referer。 |
-| `HERMES_OPENROUTER_APP_TITLE` | `Ekko Studio` | Bridge 运行发送给 OpenRouter 的 Attribution Title。 |
+| `HERMES_OPENROUTER_APP_TITLE` | `Quanthermes Web UI` | Bridge 运行发送给 OpenRouter 的 Attribution Title。 |
 | `HERMES_OPENROUTER_APP_CATEGORIES` | `cli-agent,personal-agent` | bridge 运行发送给 OpenRouter 的 attribution categories。 |
 | `HERMES_WEB_UI_MANAGED_GATEWAY` | 默认开启 | 控制 Studio 托管 Hermes Gateway 进程；设为 `0`、`false`、`no` 或 `off` 时改用 `hermes gateway start`。 |
 | `HERMES_WEB_UI_DISABLE_GATEWAY_AUTOSTART` | 未设置 | 覆盖需手动开启的 Hermes Gateway 自动启动策略。设为 `1`、`true`、`yes` 或 `on` 时，即使设置中已开启，也跳过启动检查和配置驱动的状态协调。 |
@@ -532,7 +532,7 @@ Studio 状态与 Hermes Agent 状态彼此独立。Studio 默认使用
 
 [BSL-1.1](./LICENSE)
 
-该许可证覆盖 Ekko Studio、`hermes-web-ui` npm 包和 CLI、桌面应用、
+该许可证覆盖 Quant Studio、`hermes-web-ui` npm 包和 CLI、桌面应用、
 固件、发布产物、文档以及本仓库内的关联文件。
 
 MCP 主入口为 `bin/ekko-studio-mcp.mjs`，工具名统一使用 `ekko_studio_*` 前缀。旧的 `hermes-studio-mcp` / `hermes-web-ui-mcp` 命令及 `hermes_studio_*` 调用继续兼容。重启 MCP 客户端后可发现新工具名；Studio 会将托管服务配置迁移为 `ekko-studio-api`、`ekko-studio-browser`、`ekko-studio-devices`、`ekko-studio-use` 和 `ekko-studio-interaction`。

@@ -44,7 +44,7 @@ export function personAvatarStyle(avatar: ChatAgentAvatar, state?: 'thinking') {
 
 const AGENT_AVATARS = {
   hermes: { label: 'Hermes', src: deploymentUrl('/coding-agents/hermes.png') },
-  'ekko-agent': { label: 'Ekko', src: deploymentUrl('/coding-agents/ekko-agent.png') },
+  'ekko-agent': { label: 'Quant', src: deploymentUrl('/coding-agents/ekko-agent.png') },
   'claude-code': { label: 'Claude', src: deploymentUrl('/coding-agents/claude-code.svg') },
   codex: { label: 'Codex', src: deploymentUrl('/coding-agents/codex-openai.png') },
   pi: { label: 'Pi', src: deploymentUrl('/coding-agents/pi.svg') },

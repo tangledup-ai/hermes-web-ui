@@ -64,8 +64,8 @@ Windows ARM64 使用 `win32-arm64` 目标；其更新清单为 `latest-arm64.yml
 Linux 请将 AppImage 放在当前用户有写权限的目录，并以普通用户从 AppImage 启动，例如 x64：
 
 ```sh
-chmod +x Ekko.Studio-0.7.900-x86_64.AppImage
-./Ekko.Studio-0.7.900-x86_64.AppImage
+chmod +x Quant.Studio-0.7.900-x86_64.AppImage
+./Quant.Studio-0.7.900-x86_64.AppImage
 ```
 
 x64 的文件名使用 `x86_64`，arm64 使用 `arm64`。需要安装发行版提供的 FUSE 2 兼容库时，按系统提示安装（Ubuntu 22.04 为 `libfuse2`）。AppImage 启动器会设置更新器所需的 `APPIMAGE` 环境变量；直接运行解压后的程序或改用 DEB 不属于这个测试链路。AppImage 更新会替换原文件，文件名带版本时可能变成 B 的文件名；检查重启后的版本和桌面快捷方式仍能正确启动。下载完成后的“稍后”、普通退出和“重启更新”均需在测试机验证。

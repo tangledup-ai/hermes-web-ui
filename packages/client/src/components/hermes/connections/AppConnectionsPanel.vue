@@ -708,7 +708,7 @@ onUnmounted(() => {
             <div class="app-download-brand">
               <img class="app-download-logo" :src="deploymentUrl('/logo.png')" alt="">
               <div>
-                <span>Ekko Studio Mobile</span>
+                <span>Quant Studio Mobile</span>
                 <h3>{{ t('connections.app.downloadTitle') }}</h3>
               </div>
             </div>
