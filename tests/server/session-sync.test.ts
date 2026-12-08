@@ -1,73 +1,69 @@
-/**
- * Tests for session-sync service
- */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { getDb, ensureTable } from '../../packages/server/src/db/index'
+import { DatabaseSync } from 'node:sqlite'
+import { rmSync } from 'node:fs'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { getDb } from '../../packages/server/src/db/index'
+import { initAllHermesTables } from '../../packages/server/src/db/hermes/schemas'
+import { listSessionSummaries } from '../../packages/server/src/db/hermes/sessions-db'
 import { syncAllHermesSessionsOnStartup } from '../../packages/server/src/services/hermes/session-sync'
 
+const testHome = await vi.hoisted(async () => {
+  const { mkdtempSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  return mkdtempSync(join(tmpdir(), 'quant-session-sync-'))
+})
+
+vi.mock('os', async (importOriginal) => ({
+  ...await importOriginal<typeof import('os')>(),
+  homedir: () => testHome,
+}))
+
+vi.mock('../../packages/server/src/db/index', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../packages/server/src/db/index')>(),
+  getDb: vi.fn(),
+}))
+
+vi.mock('../../packages/server/src/db/hermes/sessions-db', () => ({
+  listSessionSummaries: vi.fn(async () => []),
+}))
+
 describe('session-sync', () => {
+  let db: DatabaseSync
+
   beforeEach(() => {
-    // Reset database before each test
-    const db = getDb()
-    if (db) {
-      db.exec('DELETE FROM sessions')
-      db.exec('DELETE FROM messages')
-    }
+    vi.clearAllMocks()
+    db = new DatabaseSync(':memory:')
+    vi.mocked(getDb).mockReturnValue(db)
+    initAllHermesTables()
   })
 
-  afterEach(() => {
-    // Cleanup after each test
-    const db = getDb()
-    if (db) {
-      db.exec('DELETE FROM sessions')
-      db.exec('DELETE FROM messages')
-    }
-  })
+  afterEach(() => db.close())
+  afterAll(() => rmSync(testHome, { recursive: true, force: true }))
 
-  it('should skip sync when local DB is not empty', () => {
-    const db = getDb()
-    expect(db).not.toBeNull()
-
-    // Insert a test session
-    db!.prepare(`
+  it('skips importing sessions when the local database already has a session', async () => {
+    db.prepare(`
       INSERT INTO sessions (id, profile, source, model, title, started_at, last_active)
-      VALUES ('test-session-1', 'default', 'api_server', 'gpt-4', 'Test Session', ${Date.now()}, ${Date.now()})
+      VALUES ('test-session', 'default', 'api_server', 'model', 'Test Session', 1000, 1000)
     `).run()
 
-    // Check that session exists
-    const countResult = db!.prepare('SELECT COUNT(*) as count FROM sessions').get() as { count: number }
-    expect(countResult.count).toBe(1)
+    await syncAllHermesSessionsOnStartup()
 
-    // Run sync - should skip because DB is not empty
-    syncAllHermesSessionsOnStartup()
-
-    // Verify session still exists (no changes)
-    const countAfter = db!.prepare('SELECT COUNT(*) as count FROM sessions').get() as { count: number }
-    expect(countAfter.count).toBe(1)
+    expect(listSessionSummaries).not.toHaveBeenCalled()
+    expect(db.prepare('SELECT id FROM sessions').all()).toEqual([{ id: 'test-session' }])
   })
 
-  it('should attempt sync when local DB is empty', () => {
-    const db = getDb()
-    expect(db).not.toBeNull()
+  it('checks the default Hermes profile when the local database is empty', async () => {
+    await syncAllHermesSessionsOnStartup()
 
-    // Verify DB is empty
-    const countBefore = db!.prepare('SELECT COUNT(*) as count FROM sessions').get() as { count: number }
-    expect(countBefore.count).toBe(0)
-
-    // Run sync - should attempt to sync from Hermes
-    syncAllHermesSessionsOnStartup()
-
-    // Note: Whether sessions are actually imported depends on whether
-    // Hermes state.db exists and has api_server sessions
-    // This test mainly verifies the function doesn't crash when DB is empty
-    expect(true).toBe(true)
+    expect(listSessionSummaries).toHaveBeenCalledExactlyOnceWith('api_server', 10000, 'default')
+    expect(db.prepare('SELECT id FROM sessions').all()).toEqual([])
   })
 
-  it('should handle case when SQLite is not available', () => {
-    // This test verifies the function handles the case when getDb() returns null
-    // Since we can't easily mock getDb(), we just verify it doesn't crash
-    expect(() => {
-      syncAllHermesSessionsOnStartup()
-    }).not.toThrow()
+  it('skips importing when SQLite is unavailable', async () => {
+    vi.mocked(getDb).mockReturnValue(null)
+
+    await syncAllHermesSessionsOnStartup()
+
+    expect(listSessionSummaries).not.toHaveBeenCalled()
   })
 })

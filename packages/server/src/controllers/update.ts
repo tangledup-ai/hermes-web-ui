@@ -41,6 +41,11 @@ function spawnRestart(port: string) {
 }
 
 export async function handleUpdate(ctx: any) {
+  if (process.env.HERMES_WEB_UI_MANAGED_BY_IMAGE === 'true') {
+    ctx.status = 409
+    ctx.body = { success: false, message: 'Update an image-managed installation by replacing its container image.' }
+    return
+  }
   try {
     const output = runUpdateInstall()
 

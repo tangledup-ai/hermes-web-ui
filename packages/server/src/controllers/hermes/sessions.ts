@@ -4,6 +4,7 @@ import { listConversationSummariesFromDb, getConversationDetailFromDb } from '..
 import { listSessionSummaries, searchSessionSummaries, getUsageStatsFromDb, getSessionDetailFromDb } from '../../db/hermes/sessions-db'
 import {
   listSessions as localListSessions,
+  countSessions,
   searchSessions as localSearchSessions,
   getSessionDetail as localGetSessionDetail,
   deleteSession as localDeleteSession,
@@ -15,7 +16,8 @@ import { getGatewayManagerInstance } from '../../services/gateway-bootstrap'
 import { deleteUsage, getUsage, getUsageBatch, getLocalUsageStats } from '../../db/hermes/usage-store'
 import type { LocalUsageStats, UsageStatsModelRow, UsageStatsDailyRow } from '../../db/hermes/usage-store'
 import { getModelContextLength } from '../../services/hermes/model-context'
-import { getActiveProfileName } from '../../services/hermes/hermes-profile'
+import { getActiveProfileName, listProfileNames } from '../../services/hermes/hermes-profile'
+import { accessibleProfiles, loginIdentity } from '../../modules/studio/middleware/account-auth'
 import { getGroupChatServer } from '../../routes/hermes/group-chat'
 import { logger } from '../../services/logger'
 import type { ConversationSummary } from '../../services/hermes/conversations'
@@ -160,6 +162,17 @@ export async function list(ctx: any) {
 
   const sessions = await hermesCli.listSessions(source, limit)
   ctx.body = { sessions: filterPendingDeletedSessions(sessions) }
+}
+
+export function count(ctx: import('koa').Context): void {
+  const user = loginIdentity(ctx)?.user
+  const profiles = user ? accessibleProfiles(user) : listProfileNames()
+  const profile = ctx.get('x-hermes-profile') || ctx.query.profile
+  const source = ctx.query.source
+  if ((profile !== undefined && typeof profile !== 'string') || (source !== undefined && typeof source !== 'string')) {
+    ctx.throw(400, 'Invalid session filter')
+  }
+  ctx.body = { count: countSessions(profile ? profiles.filter(name => name === profile) : profiles, source || undefined) }
 }
 
 /**

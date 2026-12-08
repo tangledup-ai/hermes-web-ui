@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, computed, ref, watch } from 'vue'
+import { onUnmounted, computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { darkTheme, NConfigProvider, NMessageProvider, NDialogProvider, NNotificationProvider } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
@@ -38,11 +38,14 @@ router.isReady().then(() => {
   ready.value = true
 })
 
-onMounted(() => {
-  if (!isLoginPage.value) {
-    appStore.loadModels()
-    appStore.startHealthPolling()
+watch([ready, isLoginPage], ([routerReady, loginPage]) => {
+  if (!routerReady) return
+  if (loginPage) {
+    appStore.stopHealthPolling()
+    return
   }
+  appStore.loadModels()
+  appStore.startHealthPolling()
 })
 
 onUnmounted(() => {

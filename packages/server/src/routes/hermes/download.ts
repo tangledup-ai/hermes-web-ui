@@ -1,5 +1,7 @@
 import Router from '@koa/router'
 import { basename, extname } from 'path'
+import { meetingScope } from '../../modules/meetings/http-scope'
+import { readReport, reportNamespace } from '../../modules/speech-practice/reports'
 import {
   createFileProvider,
   localProvider,
@@ -63,12 +65,33 @@ function getMimeType(fileName: string): string {
 }
 
 downloadRoutes.get('/api/hermes/download', async (ctx) => {
-  const filePath = ctx.query.path as string | undefined
+  const filePath = ctx.query.path
   const fileName = ctx.query.name as string | undefined
 
-  if (!filePath) {
+  if (typeof filePath !== 'string' || !filePath) {
     ctx.status = 400
     ctx.body = { error: 'Missing path parameter', code: 'missing_path' }
+    return
+  }
+
+  if (filePath.startsWith(reportNamespace)) {
+    const owner = meetingScope(ctx)
+    if (!owner) return
+    try {
+      const report = readReport(owner, filePath)
+      if (!report) {
+        ctx.status = 404
+        ctx.body = { error: 'Practice report not found' }
+        return
+      }
+      ctx.type = 'text/markdown; charset=utf-8'
+      ctx.set('X-Content-Type-Options', 'nosniff')
+      ctx.attachment(report.file_name)
+      ctx.body = report.markdown
+    } catch {
+      ctx.status = 500
+      ctx.body = { error: 'Practice report is unavailable' }
+    }
     return
   }
 

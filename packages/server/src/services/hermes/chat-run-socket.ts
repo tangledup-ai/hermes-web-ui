@@ -195,15 +195,13 @@ export class ChatRunSocket {
   // --- Auth middleware ---
 
   private async authMiddleware(socket: Socket, next: (err?: Error) => void) {
-    const token = socket.handshake.auth?.token as string | undefined
-    if (!process.env.AUTH_DISABLED && process.env.AUTH_DISABLED !== '1') {
-      const { getToken } = await import('../auth')
-      const serverToken = await getToken()
-      if (serverToken && token !== serverToken) {
-        return next(new Error('Authentication failed'))
-      }
+    try {
+      const { authenticateSocket } = await import('../../modules/studio/middleware/socket-auth')
+      if (await authenticateSocket(socket, socket.handshake.auth?.token)) return next()
+    } catch {
+      return next(new Error('Authentication unavailable'))
     }
-    next()
+    next(new Error('Authentication failed'))
   }
 
   // --- Connection handler ---

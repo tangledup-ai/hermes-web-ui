@@ -1,7 +1,7 @@
 import Router from '@koa/router'
 import {
   createFileProvider,
-  resolveHermesPath,
+  resolveWorkspacePath,
   isSensitivePath,
   MAX_EDIT_SIZE,
 } from '../../services/hermes/file-provider'
@@ -32,8 +32,8 @@ function handleError(ctx: any, err: any) {
 fileRoutes.get('/api/hermes/files/list', async (ctx) => {
   const relativePath = (ctx.query.path as string) || ''
   try {
-    const absPath = resolveHermesPath(relativePath)
     const provider = await createFileProvider()
+    const absPath = await resolveWorkspacePath(provider, relativePath)
     const entries = await provider.listDir(absPath)
     entries.sort((a, b) => {
       if (a.isDir !== b.isDir) return a.isDir ? -1 : 1
@@ -54,8 +54,8 @@ fileRoutes.get('/api/hermes/files/stat', async (ctx) => {
     return
   }
   try {
-    const absPath = resolveHermesPath(relativePath)
     const provider = await createFileProvider()
+    const absPath = await resolveWorkspacePath(provider, relativePath)
     const info = await provider.stat(absPath)
     ctx.body = info
   } catch (err: any) {
@@ -72,8 +72,8 @@ fileRoutes.get('/api/hermes/files/read', async (ctx) => {
     return
   }
   try {
-    const absPath = resolveHermesPath(relativePath)
     const provider = await createFileProvider()
+    const absPath = await resolveWorkspacePath(provider, relativePath)
     const data = await provider.readFile(absPath)
     if (data.length > MAX_EDIT_SIZE) {
       ctx.status = 413
@@ -106,8 +106,8 @@ fileRoutes.put('/api/hermes/files/write', async (ctx) => {
       ctx.body = { error: 'Content too large', code: 'file_too_large' }
       return
     }
-    const absPath = resolveHermesPath(relativePath)
     const provider = await createFileProvider()
+    const absPath = await resolveWorkspacePath(provider, relativePath, true)
     await provider.writeFile(absPath, buf)
     ctx.body = { ok: true, path: relativePath }
   } catch (err: any) {
@@ -129,8 +129,8 @@ fileRoutes.delete('/api/hermes/files/delete', async (ctx) => {
     return
   }
   try {
-    const absPath = resolveHermesPath(relativePath)
     const provider = await createFileProvider()
+    const absPath = await resolveWorkspacePath(provider, relativePath, true)
     if (recursive) {
       await provider.deleteDir(absPath)
     } else {
@@ -156,9 +156,9 @@ fileRoutes.post('/api/hermes/files/rename', async (ctx) => {
     return
   }
   try {
-    const absOld = resolveHermesPath(oldPath)
-    const absNew = resolveHermesPath(newPath)
     const provider = await createFileProvider()
+    const absOld = await resolveWorkspacePath(provider, oldPath, true)
+    const absNew = await resolveWorkspacePath(provider, newPath, true)
     await provider.renameFile(absOld, absNew)
     ctx.body = { ok: true }
   } catch (err: any) {
@@ -175,8 +175,8 @@ fileRoutes.post('/api/hermes/files/mkdir', async (ctx) => {
     return
   }
   try {
-    const absPath = resolveHermesPath(relativePath)
     const provider = await createFileProvider()
+    const absPath = await resolveWorkspacePath(provider, relativePath, true)
     await provider.mkDir(absPath)
     ctx.body = { ok: true }
   } catch (err: any) {
@@ -193,9 +193,9 @@ fileRoutes.post('/api/hermes/files/copy', async (ctx) => {
     return
   }
   try {
-    const absSrc = resolveHermesPath(srcPath)
-    const absDest = resolveHermesPath(destPath)
     const provider = await createFileProvider()
+    const absSrc = await resolveWorkspacePath(provider, srcPath)
+    const absDest = await resolveWorkspacePath(provider, destPath, true)
     await provider.copyFile(absSrc, absDest)
     ctx.body = { ok: true }
   } catch (err: any) {
@@ -259,8 +259,13 @@ fileRoutes.post('/api/hermes/files/upload', async (ctx) => {
       return
     }
 
-    const absPath = resolveHermesPath(filePath)
-    await provider.writeFile(absPath, data)
+    try {
+      const absPath = await resolveWorkspacePath(provider, filePath, true)
+      await provider.writeFile(absPath, data)
+    } catch (error) {
+      handleError(ctx, error)
+      return
+    }
     results.push({ name: filename, path: filePath })
   }
 

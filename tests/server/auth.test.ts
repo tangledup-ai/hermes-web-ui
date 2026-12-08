@@ -13,15 +13,20 @@ async function loadAuth(overrides: Partial<FsMocks> & { home?: string } = {}) {
   const home = overrides.home ?? '/tmp/hermes-home'
 
   vi.resetModules()
-  vi.doMock('fs/promises', () => ({ readFile, writeFile, mkdir }))
+  const temporaryDir = `${home}/.hermes-web-ui/.token-temp`
+  const link = vi.fn().mockResolvedValue(undefined)
+  const mkdtemp = vi.fn().mockResolvedValue(temporaryDir)
+  const rm = vi.fn().mockResolvedValue(undefined)
+  vi.doMock('fs/promises', () => ({ link, mkdir, mkdtemp, readFile, rm, writeFile }))
   vi.doMock('os', () => ({ homedir: () => home }))
 
   const mod = await import('../../packages/server/src/services/auth')
   return {
     ...mod,
-    mocks: { readFile, writeFile, mkdir },
+    mocks: { link, mkdir, mkdtemp, readFile, rm, writeFile },
     appHome: `${home}/.hermes-web-ui`,
     tokenFile: `${home}/.hermes-web-ui/.token`,
+    temporaryDir,
   }
 }
 
@@ -41,6 +46,8 @@ describe('Auth Service', () => {
 
   beforeEach(() => {
     process.env = { ...originalEnv }
+    delete process.env.HERMES_WEB_UI_HOME
+    delete process.env.HERMES_WEBUI_STATE_DIR
     vi.clearAllMocks()
   })
 
@@ -87,20 +94,40 @@ describe('Auth Service', () => {
     })
 
     it('generates and saves a token if the token file is missing', async () => {
-      const readFile = vi.fn().mockRejectedValue(new Error('ENOENT'))
+      const readFile = vi.fn().mockRejectedValue(Object.assign(new Error('missing'), { code: 'ENOENT' }))
       const writeFile = vi.fn()
       const mkdir = vi.fn()
-      const { getToken, appHome, tokenFile } = await loadAuth({ readFile, writeFile, mkdir })
+      const { getToken, appHome, tokenFile, temporaryDir, mocks } = await loadAuth({ readFile, writeFile, mkdir })
 
       const token = await getToken()
 
       expect(token).toMatch(/^[a-f0-9]{64}$/)
       expect(mkdir).toHaveBeenCalledWith(appHome, { recursive: true })
       expect(writeFile).toHaveBeenCalledWith(
-        tokenFile,
+        `${temporaryDir}/value`,
         expect.stringMatching(/^[a-f0-9]{64}\n$/),
-        { mode: 0o600 },
+        { flag: 'wx', mode: 0o600 },
       )
+      expect(mocks.link).toHaveBeenCalledWith(`${temporaryDir}/value`, tokenFile)
+      expect(mocks.rm).toHaveBeenCalledWith(temporaryDir, { recursive: true, force: true })
+    })
+
+    it('fails closed when the existing token file is empty or unreadable', async () => {
+      const readFile = vi.fn().mockResolvedValueOnce(' \n').mockRejectedValueOnce(new Error('access denied'))
+      const { getToken, mocks } = await loadAuth({ readFile })
+
+      await expect(getToken()).rejects.toThrow('token file is empty')
+      await expect(getToken()).rejects.toThrow('access denied')
+      expect(mocks.writeFile).not.toHaveBeenCalled()
+    })
+
+    it('rejects repeated query tokens and only bypasses auth for explicit disablement', async () => {
+      const { acceptsToken } = await loadAuth()
+
+      expect(acceptsToken('secret', ['secret', 'secret'])).toBe(false)
+      expect(acceptsToken('secret', 'secret')).toBe(true)
+      expect(acceptsToken('', '')).toBe(false)
+      expect(acceptsToken(null, undefined)).toBe(true)
     })
   })
 

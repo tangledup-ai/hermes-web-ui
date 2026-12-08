@@ -1,15 +1,13 @@
 import pino from 'pino'
-import { resolve } from 'path'
+import { dirname } from 'path'
 import { mkdirSync, statSync, truncateSync, openSync, readSync, closeSync, writeFileSync } from 'fs'
-import { homedir } from 'os'
+import { config } from '../config'
 
 const MAX_LOG_SIZE = 3 * 1024 * 1024 // 3MB
 const CHECK_INTERVAL = 60_000 // Check every minute
 
-const logDir = resolve(homedir(), '.hermes-web-ui', 'logs')
-mkdirSync(logDir, { recursive: true })
-
-const logFile = resolve(logDir, 'server.log')
+const logFile = config.logFile
+mkdirSync(dirname(logFile), { recursive: true })
 
 function rotateIfNeeded() {
   try {
@@ -30,7 +28,7 @@ function rotateIfNeeded() {
 rotateIfNeeded()
 
 // Periodic rotation check — prevents unbounded log growth
-setInterval(rotateIfNeeded, CHECK_INTERVAL)
+setInterval(rotateIfNeeded, CHECK_INTERVAL).unref()
 
 export const logger = pino({
   level: process.env.LOG_LEVEL || 'info',

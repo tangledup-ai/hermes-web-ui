@@ -157,7 +157,7 @@ function parseSseFrame(raw: string): { event?: string; data: string } | null {
     return { event, data: data.join('\n') }
 }
 
-function extractResponseText(response: any): string {
+export function extractResponseText(response: any): string {
     const output = Array.isArray(response?.output) ? response.output : []
     const parts: string[] = []
     for (const item of output) {

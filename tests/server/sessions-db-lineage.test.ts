@@ -179,8 +179,12 @@ describe('session DB compression lineage', () => {
     })
   })
 
-  it.skip('returns the projected logical session when search matches continuation content (requires FTS5)', async () => {
+  it('returns the projected logical session when search matches continuation content', async () => {
     seedCompressionChain(db!)
+    db!.exec(`
+      CREATE VIRTUAL TABLE messages_fts USING fts5(content, content='messages', content_rowid='id');
+      INSERT INTO messages_fts(messages_fts) VALUES ('rebuild');
+    `)
 
     const mod = await import('../../packages/server/src/db/hermes/sessions-db')
     const rows = await mod.searchSessionSummaries('lineageunique', undefined, 20)
@@ -209,7 +213,7 @@ describe('session DB compression lineage', () => {
     expect(detail?.messages.map(message => message.session_id)).toEqual(['root', 'middle', 'tip'])
   })
 
-  it.skip('follows only the latest compression continuation child when a parent has multiple children (test logic needs fix)', async () => {
+  it('follows the child nearest the compression boundary and preserves explicitly requested branches', async () => {
     insertSession(db!, {
       id: 'root',
       started_at: 100,
@@ -236,28 +240,28 @@ describe('session DB compression lineage', () => {
       message_count: 1,
     })
     insertMessage(db!, { id: 11, session_id: 'root', content: 'root', timestamp: 101 })
-    insertMessage(db!, { id: 12, session_id: 'older-child', content: 'older should not merge', timestamp: 202 })
-    insertMessage(db!, { id: 13, session_id: 'latest-child', content: 'latest should merge', timestamp: 206 })
+    insertMessage(db!, { id: 12, session_id: 'older-child', content: 'compression continuation', timestamp: 202 })
+    insertMessage(db!, { id: 13, session_id: 'latest-child', content: 'later branch', timestamp: 206 })
 
     const mod = await import('../../packages/server/src/db/hermes/sessions-db')
     const detail = await mod.getSessionDetailFromDb('root')
 
     expect(detail).toMatchObject({
       id: 'root',
-      title: 'Latest branch',
-      message_count: 2,
-      thread_session_count: 2,
-    })
-    expect(detail?.messages.map(message => message.session_id)).toEqual(['root', 'latest-child'])
-
-    const olderDetail = await mod.getSessionDetailFromDb('older-child')
-    expect(olderDetail).toMatchObject({
-      id: 'older-child',
       title: 'Older branch',
       message_count: 2,
       thread_session_count: 2,
     })
-    expect(olderDetail?.messages.map(message => message.session_id)).toEqual(['root', 'older-child'])
+    expect(detail?.messages.map(message => message.session_id)).toEqual(['root', 'older-child'])
+
+    const laterBranch = await mod.getSessionDetailFromDb('latest-child')
+    expect(laterBranch).toMatchObject({
+      id: 'latest-child',
+      title: 'Latest branch',
+      message_count: 2,
+      thread_session_count: 2,
+    })
+    expect(laterBranch?.messages.map(message => message.session_id)).toEqual(['root', 'latest-child'])
   })
 
   it('applies source filters before search candidate limiting', async () => {

@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'fs'
 import { resolve } from 'path'
 import * as hermesCli from '../services/hermes/hermes-cli'
 import { getGatewayManagerInstance } from '../services/gateway-bootstrap'
+import type { Context } from 'koa'
 
 declare const __APP_VERSION__: string
 
@@ -45,6 +46,21 @@ const LOCAL_VERSION = typeof __APP_VERSION__ !== 'undefined'
   : PACKAGE_INFO?.version || ''
 
 let cachedLatestVersion = ''
+let cachedHermesVersion = ''
+let hermesVersionExpiresAt = 0
+let hermesVersionRead: Promise<string> | undefined
+
+function readHermesVersion(): Promise<string> {
+  if (Date.now() < hermesVersionExpiresAt) return Promise.resolve(cachedHermesVersion)
+  hermesVersionRead ??= hermesCli.getVersion().then(raw => {
+    cachedHermesVersion = raw.split('\n')[0].replace('Hermes Agent ', '')
+    hermesVersionExpiresAt = Date.now() + (cachedHermesVersion ? 60_000 : 5_000)
+    return cachedHermesVersion
+  }).finally(() => {
+    hermesVersionRead = undefined
+  })
+  return hermesVersionRead
+}
 
 export async function checkLatestVersion(): Promise<void> {
   try {
@@ -62,23 +78,29 @@ export async function checkLatestVersion(): Promise<void> {
 }
 
 export function startVersionCheck(): void {
+  void readHermesVersion()
   setTimeout(checkLatestVersion, 5000)
   setInterval(checkLatestVersion, 30 * 60 * 1000)
 }
 
-export async function healthCheck(ctx: any) {
-  const raw = await hermesCli.getVersion()
-  const hermesVersion = raw.split('\n')[0].replace('Hermes Agent ', '') || ''
-  let gatewayOk = false
+export function livenessCheck(ctx: Context): void {
+  ctx.body = { status: 'ok' }
+}
+
+async function isGatewayHealthy(): Promise<boolean> {
   try {
-    const mgr = getGatewayManagerInstance()
-    const upstream = mgr?.getUpstream()
-    if (!upstream) {
-      throw new Error('GatewayManager not initialized')
-    }
+    const upstream = getGatewayManagerInstance()?.getUpstream()
+    if (!upstream) return false
     const res = await fetch(`${upstream.replace(/\/$/, '')}/health`, { signal: AbortSignal.timeout(5000) })
-    gatewayOk = res.ok
-  } catch { }
+    await res.body?.cancel()
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
+export async function healthCheck(ctx: Pick<Context, 'body'>): Promise<void> {
+  const [hermesVersion, gatewayOk] = await Promise.all([readHermesVersion(), isGatewayHealthy()])
   ctx.body = {
     status: gatewayOk ? 'ok' : 'error',
     platform: 'hermes-agent',

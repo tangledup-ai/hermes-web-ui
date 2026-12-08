@@ -1,7 +1,10 @@
 import { logger } from './logger'
 import { closeDb } from '../db'
+import { closeLocalSessions } from '../modules/speech/local-sessions'
+import { stopLocalModelDownload } from '../modules/speech/local-model'
+import { closeLocalWorkers } from '../modules/speech/providers/local-worker'
 
-export function bindShutdown(server: any, groupChatServer?: any, chatRunServer?: any): void {
+export function bindShutdown(server: any, groupChatServer?: any, chatRunServer?: any, closeWebSockets?: () => Promise<void>): void {
   let isShuttingDown = false
 
   const shutdown = async (signal: string) => {
@@ -14,16 +17,21 @@ export function bindShutdown(server: any, groupChatServer?: any, chatRunServer?:
     logger.info('Shutting down (%s)...', signal)
 
     try {
+      closeLocalSessions()
+      closeLocalWorkers()
+      await stopLocalModelDownload()
       // Close ChatRunSocket first to abort all active runs and close EventSource connections
       if (chatRunServer) {
         chatRunServer.close()
         logger.info('ChatRunSocket closed')
       }
 
+      await closeWebSockets?.()
+
       // Disconnect Socket.IO before HTTP server to prevent hanging
       if (groupChatServer) {
         groupChatServer.agentClients.disconnectAll()
-        groupChatServer.getIO().close()
+        await groupChatServer.getIO().close()
         logger.info('Socket.IO closed')
       }
 

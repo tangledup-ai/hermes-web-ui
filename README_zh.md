@@ -208,7 +208,7 @@ docker compose logs -f hermes-webui
 
 - Hermes 持久化数据目录：`./hermes_data`
 - Web UI 认证 Token 存储在 `./hermes_data/hermes-web-ui/.token`
-- 首次启动并开启认证时，Token 会打印到容器日志中
+- 首次启动生成的 Token 可从挂载目录下的 `.token` 文件读取
 - 运行参数全部由 `docker-compose.yml` 环境变量驱动
 
 更详细的说明与排错见：[`docs/docker.md`](./docs/docker.md)

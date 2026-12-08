@@ -77,6 +77,10 @@
       "description": "Skill browsing and management"
     },
     {
+      "name": "Speech input",
+      "description": "Recording transcription, model management and speech sessions"
+    },
+    {
       "name": "Weixin",
       "description": "WeChat QR code login"
     },
@@ -91,6 +95,22 @@
     {
       "name": "Upload",
       "description": "File upload"
+    },
+    {
+      "name": "Speech Practice",
+      "description": "Profile-scoped practice analysis and report storage"
+    },
+    {
+      "name": "Realtime Voice",
+      "description": "Profile-scoped realtime model settings"
+    },
+    {
+      "name": "Meeting ASR",
+      "description": "Meeting transcription and H618 consent"
+    },
+    {
+      "name": "Meeting Storage",
+      "description": "Account and Profile scoped meeting metadata"
     },
     {
       "name": "Webhook",
@@ -110,6 +130,58 @@
     }
   ],
   "paths": {
+    "/api/app/profiles": {
+      "get": {
+        "tags": [
+          "Profiles"
+        ],
+        "summary": "List profiles",
+        "description": "GET /api/app/profiles",
+        "operationId": "list",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/auth/active-profile": {
+      "put": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Update active-profile",
+        "description": "PUT /api/auth/active-profile",
+        "operationId": "selectProfile",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
     "/api/auth/change-password": {
       "post": {
         "tags": [
@@ -217,6 +289,28 @@
         "summary": "Create login",
         "description": "POST /api/auth/login",
         "operationId": "login",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Create logout",
+        "description": "POST /api/auth/logout",
+        "operationId": "logout",
         "security": [
           {
             "BearerAuth": []
@@ -231,6 +325,32 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/auth/me": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Get me",
+        "description": "GET /api/auth/me",
+        "operationId": "currentUser",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
           }
         }
       }
@@ -292,6 +412,28 @@
         "summary": "Get status",
         "description": "GET /api/auth/status",
         "operationId": "authStatus",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/auth/users": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Get users",
+        "description": "GET /api/auth/users",
+        "operationId": "listManagedUsers",
         "security": [
           {
             "BearerAuth": []
@@ -306,6 +448,77 @@
           },
           "404": {
             "description": "Not found"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Create users",
+        "description": "POST /api/auth/users",
+        "operationId": "createManagedUser",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/auth/users/{id}": {
+      "put": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Update :id",
+        "description": "PUT /api/auth/users/:id",
+        "operationId": "updateManagedUser",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Delete :id",
+        "description": "DELETE /api/auth/users/:id",
+        "operationId": "deleteManagedUser",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       }
@@ -2013,6 +2226,32 @@
         }
       }
     },
+    "/api/hermes/profiles/runtime-statuses": {
+      "get": {
+        "tags": [
+          "Profiles"
+        ],
+        "summary": "Get runtime-statuses",
+        "description": "GET /api/hermes/profiles/runtime-statuses",
+        "operationId": "runtimeStatuses",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
     "/api/hermes/profiles/{name}": {
       "get": {
         "tags": [
@@ -2110,6 +2349,224 @@
             "$ref": "#/components/responses/Unauthorized"
           }
         }
+      }
+    },
+    "/api/hermes/realtime/agent-query": {
+      "post": {
+        "tags": [
+          "Realtime Voice"
+        ],
+        "summary": "Create agent-query",
+        "description": "POST /api/studio/realtime/agent-query",
+        "operationId": "legacy_queryRealtimeAgent",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A single Profile agent answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "text"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "text": {
+                      "type": "string",
+                      "maxLength": 16384
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile is unavailable for the account or Profile selectors disagree"
+          },
+          "429": {
+            "description": "Agent or speech capacity exhausted"
+          },
+          "502": {
+            "description": "Profile gateway returned an invalid or unsuccessful answer"
+          },
+          "503": {
+            "description": "Profile gateway unavailable"
+          },
+          "504": {
+            "description": "Profile agent timed out"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "question"
+                ],
+                "properties": {
+                  "question": {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "timeoutMs": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 65000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "deprecated": true
+      }
+    },
+    "/api/hermes/realtime/terminal-command": {
+      "post": {
+        "tags": [
+          "Realtime Voice"
+        ],
+        "summary": "Create terminal-command",
+        "description": "POST /api/studio/realtime/terminal-command",
+        "operationId": "legacy_runRealtimeDiagnostic",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Profile-scoped diagnostic",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "exitCode",
+                    "stdout",
+                    "stderr",
+                    "truncated"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "exitCode": {
+                      "type": "integer"
+                    },
+                    "stdout": {
+                      "type": "string"
+                    },
+                    "stderr": {
+                      "type": "string"
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile access denied or diagnostic outside the allowed scope"
+          },
+          "404": {
+            "description": "Diagnostic directory is unavailable"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "command"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "command": {
+                    "type": "string",
+                    "maxLength": 512,
+                    "description": "Read-only diagnostic: printf, echo, pwd, uname or ls"
+                  },
+                  "args": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 4000
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "deprecated": true
       }
     },
     "/api/hermes/search/sessions": {
@@ -2276,6 +2733,32 @@
         "summary": "Get paginated",
         "description": "GET /api/hermes/sessions/conversations/:id/messages/paginated",
         "operationId": "getConversationMessagesPaginated",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/hermes/sessions/count": {
+      "get": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Get count",
+        "description": "GET /api/hermes/sessions/count",
+        "operationId": "count",
         "security": [
           {
             "BearerAuth": []
@@ -2701,6 +3184,31 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "description": "Image-managed installation requires a container image replacement",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -2835,14 +3343,63 @@
         }
       }
     },
-    "/health": {
+    "/api/studio/files/copy": {
+      "post": {
+        "tags": [
+          "Files"
+        ],
+        "summary": "Create copy",
+        "description": "POST /api/hermes/files/copy",
+        "operationId": "studio_createCopy",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/files/delete": {
+      "delete": {
+        "tags": [
+          "Files"
+        ],
+        "summary": "Delete delete",
+        "description": "DELETE /api/hermes/files/delete",
+        "operationId": "studio_deleteDelete",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/files/download": {
       "get": {
         "tags": [
-          "Health"
+          "Download"
         ],
-        "summary": "Get health",
-        "description": "GET /health",
-        "operationId": "healthCheck",
+        "summary": "Get download",
+        "description": "GET /api/hermes/download",
+        "operationId": "studio_getDownload",
         "security": [
           {
             "BearerAuth": []
@@ -2857,6 +3414,5780 @@
           },
           "404": {
             "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/files/list": {
+      "get": {
+        "tags": [
+          "Files"
+        ],
+        "summary": "Get list",
+        "description": "GET /api/hermes/files/list",
+        "operationId": "studio_getList",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/files/mkdir": {
+      "post": {
+        "tags": [
+          "Files"
+        ],
+        "summary": "Create mkdir",
+        "description": "POST /api/hermes/files/mkdir",
+        "operationId": "studio_createMkdir",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/files/read": {
+      "get": {
+        "tags": [
+          "Files"
+        ],
+        "summary": "Get read",
+        "description": "GET /api/hermes/files/read",
+        "operationId": "studio_getRead",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/files/rename": {
+      "post": {
+        "tags": [
+          "Files"
+        ],
+        "summary": "Create rename",
+        "description": "POST /api/hermes/files/rename",
+        "operationId": "studio_createRename",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/files/stat": {
+      "get": {
+        "tags": [
+          "Files"
+        ],
+        "summary": "Get stat",
+        "description": "GET /api/hermes/files/stat",
+        "operationId": "studio_getStat",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/files/upload": {
+      "post": {
+        "tags": [
+          "Files"
+        ],
+        "summary": "Create upload",
+        "description": "POST /api/hermes/files/upload",
+        "operationId": "studio_createUpload",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/files/write": {
+      "put": {
+        "tags": [
+          "Files"
+        ],
+        "summary": "Update write",
+        "description": "PUT /api/hermes/files/write",
+        "operationId": "studio_updateWrite",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/group-chat/rooms": {
+      "post": {
+        "tags": [
+          "Group Chat"
+        ],
+        "summary": "Create rooms",
+        "description": "POST /api/hermes/group-chat/rooms",
+        "operationId": "studio_createRooms",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Group Chat"
+        ],
+        "summary": "Get rooms",
+        "description": "GET /api/hermes/group-chat/rooms",
+        "operationId": "studio_getRooms",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/group-chat/rooms/join/{code}": {
+      "get": {
+        "tags": [
+          "Group Chat"
+        ],
+        "summary": "Get :code",
+        "description": "GET /api/hermes/group-chat/rooms/join/:code",
+        "operationId": "studio_getJoin",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/group-chat/rooms/{roomId}": {
+      "get": {
+        "tags": [
+          "Group Chat"
+        ],
+        "summary": "Get :roomId",
+        "description": "GET /api/hermes/group-chat/rooms/:roomId",
+        "operationId": "studio_getRooms",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Group Chat"
+        ],
+        "summary": "Delete :roomId",
+        "description": "DELETE /api/hermes/group-chat/rooms/:roomId",
+        "operationId": "studio_deleteRooms",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/group-chat/rooms/{roomId}/agents": {
+      "post": {
+        "tags": [
+          "Group Chat"
+        ],
+        "summary": "Create agents",
+        "description": "POST /api/hermes/group-chat/rooms/:roomId/agents",
+        "operationId": "studio_createAgents",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Group Chat"
+        ],
+        "summary": "Get agents",
+        "description": "GET /api/hermes/group-chat/rooms/:roomId/agents",
+        "operationId": "studio_getAgents",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/group-chat/rooms/{roomId}/agents/{agentId}": {
+      "delete": {
+        "tags": [
+          "Group Chat"
+        ],
+        "summary": "Delete :agentId",
+        "description": "DELETE /api/hermes/group-chat/rooms/:roomId/agents/:agentId",
+        "operationId": "studio_deleteAgents",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/group-chat/rooms/{roomId}/compress": {
+      "post": {
+        "tags": [
+          "Group Chat"
+        ],
+        "summary": "Create compress",
+        "description": "POST /api/hermes/group-chat/rooms/:roomId/compress",
+        "operationId": "studio_createCompress",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/group-chat/rooms/{roomId}/config": {
+      "put": {
+        "tags": [
+          "Group Chat"
+        ],
+        "summary": "Update config",
+        "description": "PUT /api/hermes/group-chat/rooms/:roomId/config",
+        "operationId": "studio_updateConfig",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/group-chat/rooms/{roomId}/invite-code": {
+      "put": {
+        "tags": [
+          "Group Chat"
+        ],
+        "summary": "Update invite-code",
+        "description": "PUT /api/hermes/group-chat/rooms/:roomId/invite-code",
+        "operationId": "studio_updateInvite-code",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/logs": {
+      "get": {
+        "tags": [
+          "Logs"
+        ],
+        "summary": "List logs",
+        "description": "GET /api/hermes/logs",
+        "operationId": "studio_list",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/logs/{name}": {
+      "get": {
+        "tags": [
+          "Logs"
+        ],
+        "summary": "Get :name",
+        "description": "GET /api/hermes/logs/:name",
+        "operationId": "studio_read",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/mcu/audio/{file}": {
+      "get": {
+        "tags": [
+          "Speech input"
+        ],
+        "summary": "Get :file",
+        "description": "GET /api/studio/mcu/audio/:file",
+        "operationId": "getMcuAudio",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Bundled 24 kHz PCM prompt or transient WAV for a live MCU playback segment",
+            "content": {
+              "audio/x-pcm": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/wav": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown prompt"
+          }
+        },
+        "parameters": [
+          {
+            "name": "file",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/mcu/voice-turn": {
+      "post": {
+        "tags": [
+          "Speech input"
+        ],
+        "summary": "Create voice-turn",
+        "description": "POST /api/studio/mcu/voice-turn",
+        "operationId": "mcuVoiceTurn",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Turn accepted for socket delivery or profile configuration prompt"
+          },
+          "400": {
+            "description": "Invalid recording or setting"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Profile or role permission denied"
+          },
+          "409": {
+            "description": "Conflicting session state or missing profile configuration"
+          },
+          "413": {
+            "description": "Recording exceeds the applicable limit"
+          },
+          "415": {
+            "description": "Unsupported audio format"
+          },
+          "429": {
+            "description": "Speech concurrency or upstream rate limit"
+          },
+          "504": {
+            "description": "Speech request timeout"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-MCU-Interaction-Id",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Hermes-MCU-Device-Id",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Hermes-MCU-Speech-Enabled",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Hermes-MCU-Agent-Runtime",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "audio/wav": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "audio/pcm": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "audio/x-pcm": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/assist/analyze": {
+      "post": {
+        "tags": [
+          "Meeting ASR"
+        ],
+        "summary": "Create analyze",
+        "description": "POST /api/studio/meeting-asr/assist/analyze",
+        "operationId": "analyzeMeetingAssistRoom",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Accepted. Live results arrive on the /meeting-assist Socket.IO namespace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ok"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile is unavailable for the account or Profile selectors disagree"
+          },
+          "429": {
+            "description": "Room or caption queue limit reached"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sessionId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$"
+                  },
+                  "speechContext": {
+                    "oneOf": [
+                      {
+                        "type": "object"
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "sessionId"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/assist/context": {
+      "post": {
+        "tags": [
+          "Meeting ASR"
+        ],
+        "summary": "Create context",
+        "description": "POST /api/studio/meeting-asr/assist/context",
+        "operationId": "updateMeetingAssistContext",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Accepted. Live results arrive on the /meeting-assist Socket.IO namespace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ok"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile is unavailable for the account or Profile selectors disagree"
+          },
+          "429": {
+            "description": "Room or caption queue limit reached"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sessionId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$"
+                  },
+                  "speechContext": {
+                    "oneOf": [
+                      {
+                        "type": "object"
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "sessionId",
+                  "speechContext"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/assist/sentence": {
+      "post": {
+        "tags": [
+          "Meeting ASR"
+        ],
+        "summary": "Create sentence",
+        "description": "POST /api/studio/meeting-asr/assist/sentence",
+        "operationId": "addMeetingAssistSentence",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Accepted. Live results arrive on the /meeting-assist Socket.IO namespace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ok"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile is unavailable for the account or Profile selectors disagree"
+          },
+          "429": {
+            "description": "Room or caption queue limit reached"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sessionId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "speaker": {
+                    "type": "string"
+                  },
+                  "timestamp": {
+                    "oneOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "sessionId",
+                  "text"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/assist/start": {
+      "post": {
+        "tags": [
+          "Meeting ASR"
+        ],
+        "summary": "Create start",
+        "description": "POST /api/studio/meeting-asr/assist/start",
+        "operationId": "startMeetingAssist",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Accepted. Live results arrive on the /meeting-assist Socket.IO namespace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "started"
+                      ]
+                    },
+                    "sessionId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$"
+                    },
+                    "profile": {
+                      "type": "string"
+                    },
+                    "sceneTemplate": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "sessionId",
+                    "profile",
+                    "sceneTemplate"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile is unavailable for the account or Profile selectors disagree"
+          },
+          "429": {
+            "description": "Room or caption queue limit reached"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          },
+          {
+            "name": "X-Keli-Device",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "h618"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sessionId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$"
+                  },
+                  "sceneTemplate": {
+                    "type": "string",
+                    "default": "general",
+                    "enum": [
+                      "general",
+                      "speech",
+                      "business",
+                      "legal",
+                      "medical",
+                      "interview"
+                    ]
+                  },
+                  "profile": {
+                    "type": "string",
+                    "description": "Authorized text model Profile, separate from the room Profile"
+                  },
+                  "agentType": {
+                    "type": "string",
+                    "enum": [
+                      "ekko",
+                      "hermes"
+                    ]
+                  },
+                  "provider": {
+                    "type": "string",
+                    "description": "Text model provider. Supply model with this field."
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "speechContext": {
+                    "oneOf": [
+                      {
+                        "type": "object"
+                      },
+                      {
+                        "type": "string"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "sessionId"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/assist/stop": {
+      "post": {
+        "tags": [
+          "Meeting ASR"
+        ],
+        "summary": "Create stop",
+        "description": "POST /api/studio/meeting-asr/assist/stop",
+        "operationId": "stopMeetingAssist",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Accepted. Live results arrive on the /meeting-assist Socket.IO namespace.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ok"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile is unavailable for the account or Profile selectors disagree"
+          },
+          "429": {
+            "description": "Room or caption queue limit reached"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sessionId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$"
+                  }
+                },
+                "required": [
+                  "sessionId"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/device-consent": {
+      "get": {
+        "tags": [
+          "Meeting ASR"
+        ],
+        "summary": "Get device-consent",
+        "description": "GET /api/studio/meeting-asr/device-consent",
+        "operationId": "readDeviceConsent",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Consent for the authenticated account and Profile. Defaults to DashScope with consent denied.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "profile",
+                    "provider",
+                    "granted"
+                  ],
+                  "properties": {
+                    "profile": {
+                      "type": "string"
+                    },
+                    "provider": {
+                      "type": "string",
+                      "enum": [
+                        "dashscope",
+                        "minimax"
+                      ]
+                    },
+                    "granted": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile is unavailable for the account or Profile selectors disagree"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Meeting ASR"
+        ],
+        "summary": "Update device-consent",
+        "description": "PUT /api/studio/meeting-asr/device-consent",
+        "operationId": "updateDeviceConsent",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Consent for the authenticated account and Profile. Defaults to DashScope with consent denied.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "profile",
+                    "provider",
+                    "granted"
+                  ],
+                  "properties": {
+                    "profile": {
+                      "type": "string"
+                    },
+                    "provider": {
+                      "type": "string",
+                      "enum": [
+                        "dashscope",
+                        "minimax"
+                      ]
+                    },
+                    "granted": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile is unavailable for the account or Profile selectors disagree"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "provider",
+                  "granted"
+                ],
+                "properties": {
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "dashscope",
+                      "minimax"
+                    ]
+                  },
+                  "granted": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/report/stream": {
+      "post": {
+        "tags": [
+          "Meeting ASR"
+        ],
+        "summary": "Create stream",
+        "description": "POST /api/studio/meeting-asr/report/stream",
+        "operationId": "streamMeetingReport",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Validated Markdown citations in data frames ending with [DONE], or a terminal error frame",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile is unavailable for the account or Profile selectors disagree"
+          },
+          "404": {
+            "description": "No transcript is available to this account and Profile"
+          },
+          "413": {
+            "description": "Transcript exceeds the report limit"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "sessionId"
+                ],
+                "properties": {
+                  "sessionId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                  },
+                  "profile": {
+                    "type": "string"
+                  },
+                  "transcript": {
+                    "type": "string",
+                    "description": "Optional browser caption snapshot with original sentence indexes"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/start": {
+      "post": {
+        "tags": [
+          "Meeting ASR"
+        ],
+        "summary": "Create start",
+        "description": "POST /api/studio/meeting-asr/start",
+        "operationId": "startMeetingAsr",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Realtime transcription availability for the authorized Profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "isRunning",
+                    "error",
+                    "asrPort",
+                    "diarizePort",
+                    "pid",
+                    "uptime",
+                    "status"
+                  ],
+                  "properties": {
+                    "isRunning": {
+                      "type": "boolean"
+                    },
+                    "error": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "asrPort": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "diarizePort": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "pid": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "uptime": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "already_running",
+                        "error"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile permission or H618 transcription consent required"
+          },
+          "503": {
+            "description": "DashScope configuration is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "isRunning",
+                    "error",
+                    "asrPort",
+                    "diarizePort",
+                    "pid",
+                    "uptime",
+                    "status"
+                  ],
+                  "properties": {
+                    "isRunning": {
+                      "type": "boolean"
+                    },
+                    "error": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "asrPort": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "diarizePort": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "pid": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "uptime": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "already_running",
+                        "error"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          },
+          {
+            "name": "X-Keli-Device",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "h618"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/status": {
+      "get": {
+        "tags": [
+          "Meeting ASR"
+        ],
+        "summary": "Get status",
+        "description": "GET /api/studio/meeting-asr/status",
+        "operationId": "meetingAsrStatus",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Realtime transcription availability for the authorized Profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "isRunning",
+                    "error",
+                    "asrPort",
+                    "diarizePort",
+                    "pid",
+                    "uptime"
+                  ],
+                  "properties": {
+                    "isRunning": {
+                      "type": "boolean"
+                    },
+                    "error": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "asrPort": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "diarizePort": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "pid": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "uptime": {
+                      "type": "integer",
+                      "nullable": true
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile is unavailable for the account or Profile selectors disagree"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          }
+        ]
+      }
+    },
+    "/api/studio/meeting-asr/transcribe/file": {
+      "post": {
+        "tags": [
+          "Meeting ASR"
+        ],
+        "summary": "Create file",
+        "description": "POST /api/studio/meeting-asr/transcribe/file",
+        "operationId": "startFileTranscription",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Asynchronous file transcription job created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "job_id",
+                    "status"
+                  ],
+                  "properties": {
+                    "job_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "pending"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile is unavailable for the account or Profile selectors disagree"
+          },
+          "413": {
+            "description": "Recording exceeds the upload limit"
+          },
+          "415": {
+            "description": "Unsupported recording format"
+          },
+          "429": {
+            "description": "Transcription concurrency limit"
+          },
+          "503": {
+            "description": "The selected provider is unavailable"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          },
+          {
+            "name": "engine",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "qwen",
+                "minimax"
+              ]
+            }
+          },
+          {
+            "name": "diarize",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "speakerCount",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sessionId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "Raw recording, up to 24 MiB",
+          "content": {
+            "audio/wav": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "audio/webm": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "audio/flac": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "audio/mpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "audio/mp4": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "audio/ogg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/transcribe/status/{jobId}": {
+      "get": {
+        "tags": [
+          "Meeting ASR"
+        ],
+        "summary": "Get :jobId",
+        "description": "GET /api/studio/meeting-asr/transcribe/status/:jobId",
+        "operationId": "fileTranscriptionStatus",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "File transcription job in the authenticated account and Profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "job_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "engine": {
+                      "type": "string",
+                      "enum": [
+                        "qwen",
+                        "minimax"
+                      ]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "running",
+                        "done",
+                        "error"
+                      ]
+                    },
+                    "progress": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "diarize": {
+                      "type": "boolean"
+                    },
+                    "error": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "result": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "engine": {
+                          "type": "string",
+                          "enum": [
+                            "qwen",
+                            "minimax"
+                          ]
+                        },
+                        "diarize": {
+                          "type": "boolean"
+                        },
+                        "duration_sec": {
+                          "type": "number",
+                          "minimum": 0
+                        },
+                        "sample_rate": {
+                          "type": "integer"
+                        },
+                        "sentences": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "text": {
+                                "type": "string"
+                              },
+                              "begin_ms": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "end_ms": {
+                                "type": "number",
+                                "minimum": 0
+                              },
+                              "speaker_id": {
+                                "type": "integer"
+                              },
+                              "sentence_id": {
+                                "type": "integer"
+                              }
+                            }
+                          }
+                        },
+                        "speakers": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer"
+                          }
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "warnings": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile is unavailable for the account or Profile selectors disagree"
+          },
+          "404": {
+            "description": "No such job in the account and Profile"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          },
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/meeting-storage": {
+      "get": {
+        "tags": [
+          "Meeting Storage"
+        ],
+        "summary": "Get meeting-storage",
+        "description": "GET /api/studio/meeting-storage",
+        "operationId": "listMeetings",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Meeting IDs in the account and Profile, most recently updated first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "meetings"
+                  ],
+                  "properties": {
+                    "meetings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "details": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                          },
+                          "title": {
+                            "type": "string",
+                            "nullable": true
+                          },
+                          "source": {
+                            "type": "string",
+                            "enum": [
+                              "h618",
+                              "browser"
+                            ]
+                          },
+                          "createdAt": {
+                            "type": "number",
+                            "minimum": 0
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile is unavailable for the account or Profile selectors disagree"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          },
+          {
+            "name": "view",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "summary"
+              ]
+            },
+            "description": "Include identity-scoped titles, sources and creation times for the archive list."
+          }
+        ]
+      }
+    },
+    "/api/studio/meeting-storage/{meetingId}": {
+      "get": {
+        "tags": [
+          "Meeting Storage"
+        ],
+        "summary": "Get :meetingId",
+        "description": "GET /api/studio/meeting-storage/:meetingId",
+        "operationId": "getMeeting",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Meeting metadata for the account and Profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                    }
+                  },
+                  "additionalProperties": true,
+                  "required": [
+                    "id"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid meeting ID or metadata"
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile is unavailable for the account or Profile selectors disagree"
+          },
+          "404": {
+            "description": "No meeting with this ID in the account and Profile"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          },
+          {
+            "name": "meetingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+            }
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Meeting Storage"
+        ],
+        "summary": "Update :meetingId",
+        "description": "PUT /api/studio/meeting-storage/:meetingId",
+        "operationId": "saveMeeting",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Meeting metadata saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid meeting ID or metadata"
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile is unavailable for the account or Profile selectors disagree"
+          },
+          "409": {
+            "description": "Meeting ID conflicts with an existing or staged meeting"
+          },
+          "413": {
+            "description": "Meeting metadata exceeds the JSON body limit"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          },
+          {
+            "name": "meetingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+            }
+          },
+          {
+            "name": "X-Keli-Device",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "h618"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "If supplied, the metadata ID must match the path ID. H618 metadata is staged until audio and transcript are committed.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                  }
+                },
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Meeting Storage"
+        ],
+        "summary": "Delete :meetingId",
+        "description": "DELETE /api/studio/meeting-storage/:meetingId",
+        "operationId": "deleteMeeting",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Meeting metadata is absent from the account and Profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid meeting ID or metadata"
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile is unavailable for the account or Profile selectors disagree"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          },
+          {
+            "name": "meetingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/meeting-storage/{meetingId}/audio": {
+      "get": {
+        "tags": [
+          "Meeting Storage"
+        ],
+        "summary": "Get audio",
+        "description": "GET /api/studio/meeting-storage/:meetingId/audio",
+        "operationId": "getDeviceRecording",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Published recording",
+            "content": {
+              "audio/wav": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/webm": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/flac": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/mpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/mp4": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/ogg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "206": {
+            "description": "Requested portion of the published recording",
+            "content": {
+              "audio/wav": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/webm": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/flac": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/mpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/mp4": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "audio/ogg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid meeting ID or metadata"
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile is unavailable for the account or Profile selectors disagree"
+          },
+          "404": {
+            "description": "No published recording in this account and Profile"
+          },
+          "416": {
+            "description": "Range is outside the recording"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          },
+          {
+            "name": "meetingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+            }
+          },
+          {
+            "name": "Range",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Optional single-byte range"
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Meeting Storage"
+        ],
+        "summary": "Create audio",
+        "description": "Submit one multipart browser archive, or attach raw audio to previously saved meeting metadata. Multipart retries under the same meeting ID are accepted when the audio and metadata match the original publication.",
+        "operationId": "uploadBrowserRecording",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Browser recording stored with the current meeting",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid meeting ID or metadata"
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile is unavailable for the account or Profile selectors disagree"
+          },
+          "404": {
+            "description": "No meeting in the account and Profile"
+          },
+          "409": {
+            "description": "The meeting ID already belongs to another archive, the archive changed during upload, or the meeting requires the H618 upload route"
+          },
+          "413": {
+            "description": "Recording exceeds the upload limit"
+          },
+          "415": {
+            "description": "Unsupported recording format"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          },
+          {
+            "name": "meetingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "Audio up to 24 MiB. Multipart requests include a JSON metadata field up to 1 MiB and publish audio and captions together.",
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["metadata", "audio"],
+                "additionalProperties": false,
+                "properties": {
+                  "metadata": {
+                    "type": "string",
+                    "description": "JSON object with id equal to the route meeting ID, source set to browser, title, createdAt in milliseconds, audioDuration in seconds and a sentences array. transcriptIncomplete is optional."
+                  },
+                  "audio": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            },
+            "audio/wav": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "audio/webm": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "audio/flac": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "audio/mpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "audio/mp4": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "audio/ogg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-storage/{meetingId}/device-recording": {
+      "put": {
+        "tags": [
+          "Meeting Storage"
+        ],
+        "summary": "Update device-recording",
+        "description": "PUT /api/studio/meeting-storage/:meetingId/device-recording",
+        "operationId": "uploadDeviceRecording",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Committed recording receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "meetingId",
+                    "bytes",
+                    "sha256",
+                    "reused"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ok"
+                      ]
+                    },
+                    "meetingId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+                    },
+                    "bytes": {
+                      "type": "integer"
+                    },
+                    "sha256": {
+                      "type": "string"
+                    },
+                    "reused": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid meeting ID or metadata"
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile is unavailable for the account or Profile selectors disagree"
+          },
+          "409": {
+            "description": "Missing staged metadata or transcript, or a conflicting idempotency key"
+          },
+          "413": {
+            "description": "Recording exceeds the upload limit"
+          },
+          "415": {
+            "description": "Unsupported or incomplete WebM recording"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          },
+          {
+            "name": "meetingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+            }
+          },
+          {
+            "name": "X-Keli-Device",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "h618"
+              ]
+            },
+            "required": true
+          },
+          {
+            "name": "X-Keli-Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "Complete WebM recording up to 24 MiB",
+          "content": {
+            "audio/webm": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-storage/{meetingId}/json": {
+      "get": {
+        "tags": [
+          "Meeting Storage"
+        ],
+        "summary": "Get json",
+        "description": "GET /api/studio/meeting-storage/:meetingId/json",
+        "operationId": "getMeetingReport",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Persisted report matching the current transcript",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "markdown": {
+                      "type": "string"
+                    },
+                    "method": {
+                      "type": "string",
+                      "enum": [
+                        "selected",
+                        "extractive"
+                      ]
+                    },
+                    "transcriptSha256": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    },
+                    "references": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "index": {
+                            "type": "integer"
+                          },
+                          "startMs": {
+                            "type": "integer",
+                            "nullable": true
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid meeting ID or metadata"
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile is unavailable for the account or Profile selectors disagree"
+          },
+          "404": {
+            "description": "No current report in the account and Profile"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          },
+          {
+            "name": "meetingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/meeting-storage/{meetingId}/transcript": {
+      "get": {
+        "tags": [
+          "Meeting Storage"
+        ],
+        "summary": "Get transcript",
+        "description": "GET /api/studio/meeting-storage/:meetingId/transcript",
+        "operationId": "getMeetingTranscript",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Saved transcript",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "sentences"
+                  ],
+                  "properties": {
+                    "sentences": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "text",
+                          "timestamp"
+                        ],
+                        "properties": {
+                          "text": {
+                            "type": "string"
+                          },
+                          "timestamp": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "startTime": {
+                            "type": "number",
+                            "minimum": 0
+                          },
+                          "endTime": {
+                            "type": "number",
+                            "minimum": 0
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid meeting ID or metadata"
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile is unavailable for the account or Profile selectors disagree"
+          },
+          "404": {
+            "description": "No published meeting in this account and Profile"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          },
+          {
+            "name": "meetingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+            }
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Meeting Storage"
+        ],
+        "summary": "Update transcript",
+        "description": "PUT /api/studio/meeting-storage/:meetingId/transcript",
+        "operationId": "saveMeetingTranscript",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Transcript saved or staged for an H618 archive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid meeting ID or metadata"
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile is unavailable for the account or Profile selectors disagree"
+          },
+          "404": {
+            "description": "No published meeting in this account and Profile"
+          },
+          "409": {
+            "description": "Stage H618 metadata before uploading the transcript"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          },
+          {
+            "name": "meetingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+            }
+          },
+          {
+            "name": "X-Keli-Device",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "h618"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "text",
+                    "timestamp"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "timestamp": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "startTime": {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    "endTime": {
+                      "type": "number",
+                      "minimum": 0
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/models/meeting-transcription": {
+      "get": {
+        "tags": [
+          "Meeting ASR"
+        ],
+        "summary": "Get meeting-transcription",
+        "description": "GET /api/studio/models/meeting-transcription",
+        "operationId": "readMeetingTranscriptionSettings",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Effective meeting transcription settings and provider credential availability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "setting"
+                  ],
+                  "properties": {
+                    "setting": {
+                      "type": "object",
+                      "required": [
+                        "asrProvider",
+                        "asrModel",
+                        "dashscopeKeyConfigured"
+                      ],
+                      "properties": {
+                        "asrProvider": {
+                          "type": "string",
+                          "enum": [
+                            "dashscope",
+                            "minimax"
+                          ]
+                        },
+                        "asrModel": {
+                          "type": "string"
+                        },
+                        "paraformerModel": {
+                          "type": "string"
+                        },
+                        "paraformerWsUrl": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "paraformerLanguageHints": {
+                          "type": "string"
+                        },
+                        "saved": {
+                          "type": "boolean"
+                        },
+                        "dashscopeKeyConfigured": {
+                          "type": "boolean"
+                        },
+                        "minimaxKeyConfigured": {
+                          "type": "boolean"
+                        },
+                        "minimaxAsrModel": {
+                          "type": "string"
+                        },
+                        "minimaxBaseUrl": {
+                          "type": "string"
+                        },
+                        "ossBucket": {
+                          "type": "string"
+                        },
+                        "ossEndpoint": {
+                          "type": "string"
+                        },
+                        "ossPathPrefix": {
+                          "type": "string"
+                        },
+                        "ossConfigured": {
+                          "type": "boolean"
+                        },
+                        "ossAccessKeyIdConfigured": {
+                          "type": "boolean"
+                        },
+                        "ossAccessKeySecretConfigured": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile is unavailable for the account or Profile selectors disagree"
+          },
+          "503": {
+            "description": "Meeting transcription settings are unavailable"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Meeting ASR"
+        ],
+        "summary": "Update meeting-transcription",
+        "description": "PUT /api/studio/models/meeting-transcription",
+        "operationId": "writeMeetingTranscriptionSettings",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Effective meeting transcription settings and provider credential availability",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "setting"
+                  ],
+                  "properties": {
+                    "setting": {
+                      "type": "object",
+                      "required": [
+                        "asrProvider",
+                        "asrModel",
+                        "dashscopeKeyConfigured"
+                      ],
+                      "properties": {
+                        "asrProvider": {
+                          "type": "string",
+                          "enum": [
+                            "dashscope",
+                            "minimax"
+                          ]
+                        },
+                        "asrModel": {
+                          "type": "string"
+                        },
+                        "paraformerModel": {
+                          "type": "string"
+                        },
+                        "paraformerWsUrl": {
+                          "type": "string",
+                          "format": "uri"
+                        },
+                        "paraformerLanguageHints": {
+                          "type": "string"
+                        },
+                        "saved": {
+                          "type": "boolean"
+                        },
+                        "dashscopeKeyConfigured": {
+                          "type": "boolean"
+                        },
+                        "minimaxKeyConfigured": {
+                          "type": "boolean"
+                        },
+                        "minimaxAsrModel": {
+                          "type": "string"
+                        },
+                        "minimaxBaseUrl": {
+                          "type": "string"
+                        },
+                        "ossBucket": {
+                          "type": "string"
+                        },
+                        "ossEndpoint": {
+                          "type": "string"
+                        },
+                        "ossPathPrefix": {
+                          "type": "string"
+                        },
+                        "ossConfigured": {
+                          "type": "boolean"
+                        },
+                        "ossAccessKeyIdConfigured": {
+                          "type": "boolean"
+                        },
+                        "ossAccessKeySecretConfigured": {
+                          "type": "boolean"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid setting or provider configuration"
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Super administrator and Profile access required"
+          },
+          "503": {
+            "description": "Meeting transcription settings are unavailable"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "asrProvider": {
+                    "type": "string",
+                    "enum": [
+                      "dashscope",
+                      "minimax"
+                    ]
+                  },
+                  "asrModel": {
+                    "type": "string"
+                  },
+                  "paraformerModel": {
+                    "type": "string"
+                  },
+                  "paraformerWsUrl": {
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  "paraformerLanguageHints": {
+                    "type": "string"
+                  },
+                  "minimaxAsrModel": {
+                    "type": "string"
+                  },
+                  "minimaxBaseUrl": {
+                    "type": "string"
+                  },
+                  "ossBucket": {
+                    "type": "string"
+                  },
+                  "ossEndpoint": {
+                    "type": "string"
+                  },
+                  "ossPathPrefix": {
+                    "type": "string"
+                  },
+                  "dashscopeApiKey": {
+                    "type": "string",
+                    "writeOnly": true,
+                    "maxLength": 512
+                  },
+                  "minimaxApiKey": {
+                    "type": "string",
+                    "writeOnly": true,
+                    "maxLength": 512
+                  },
+                  "ossAccessKeyId": {
+                    "type": "string",
+                    "writeOnly": true,
+                    "maxLength": 512
+                  },
+                  "ossAccessKeySecret": {
+                    "type": "string",
+                    "writeOnly": true,
+                    "maxLength": 512
+                  },
+                  "migrateLegacy": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/realtime-model/settings": {
+      "get": {
+        "tags": [
+          "Realtime Voice"
+        ],
+        "summary": "Get settings",
+        "description": "GET /api/studio/realtime-model/settings",
+        "operationId": "readRealtimeModelSettings",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Profile realtime settings and credential markers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "setting"
+                  ],
+                  "properties": {
+                    "setting": {
+                      "type": "object",
+                      "nullable": true,
+                      "required": [
+                        "profile",
+                        "settings",
+                        "secrets",
+                        "updatedAt"
+                      ],
+                      "properties": {
+                        "profile": {
+                          "type": "string"
+                        },
+                        "settings": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "model": {
+                              "type": "string"
+                            },
+                            "voice": {
+                              "type": "string"
+                            },
+                            "asrProvider": {
+                              "type": "string",
+                              "enum": [
+                                "dashscope",
+                                "minimax"
+                              ]
+                            },
+                            "minimaxAsrModel": {
+                              "type": "string"
+                            },
+                            "minimaxBaseUrl": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "createdAt": {
+                          "type": "integer"
+                        },
+                        "updatedAt": {
+                          "type": "integer"
+                        },
+                        "secrets": {
+                          "type": "object",
+                          "properties": {
+                            "apiKey": {
+                              "type": "string",
+                              "enum": [
+                                "[stored]"
+                              ]
+                            },
+                            "minimaxApiKey": {
+                              "type": "string",
+                              "enum": [
+                                "[stored]"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile access denied or super administrator privileges required"
+          },
+          "503": {
+            "description": "Profile realtime settings are unavailable"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Realtime Voice"
+        ],
+        "summary": "Update settings",
+        "description": "PUT /api/studio/realtime-model/settings",
+        "operationId": "updateRealtimeModelSettings",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Profile realtime settings and credential markers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "setting"
+                  ],
+                  "properties": {
+                    "setting": {
+                      "type": "object",
+                      "nullable": true,
+                      "required": [
+                        "profile",
+                        "settings",
+                        "secrets",
+                        "updatedAt"
+                      ],
+                      "properties": {
+                        "profile": {
+                          "type": "string"
+                        },
+                        "settings": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "model": {
+                              "type": "string"
+                            },
+                            "voice": {
+                              "type": "string"
+                            },
+                            "asrProvider": {
+                              "type": "string",
+                              "enum": [
+                                "dashscope",
+                                "minimax"
+                              ]
+                            },
+                            "minimaxAsrModel": {
+                              "type": "string"
+                            },
+                            "minimaxBaseUrl": {
+                              "type": "string"
+                            }
+                          }
+                        },
+                        "createdAt": {
+                          "type": "integer"
+                        },
+                        "updatedAt": {
+                          "type": "integer"
+                        },
+                        "secrets": {
+                          "type": "object",
+                          "properties": {
+                            "apiKey": {
+                              "type": "string",
+                              "enum": [
+                                "[stored]"
+                              ]
+                            },
+                            "minimaxApiKey": {
+                              "type": "string",
+                              "enum": [
+                                "[stored]"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid model settings"
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile access denied or super administrator privileges required"
+          },
+          "503": {
+            "description": "Profile realtime settings are unavailable"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "settings": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "model": {
+                        "type": "string"
+                      },
+                      "voice": {
+                        "type": "string"
+                      },
+                      "asrProvider": {
+                        "type": "string",
+                        "enum": [
+                          "dashscope",
+                          "minimax"
+                        ]
+                      },
+                      "minimaxAsrModel": {
+                        "type": "string"
+                      },
+                      "minimaxBaseUrl": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "secrets": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "apiKey": {
+                        "type": "string",
+                        "maxLength": 512,
+                        "writeOnly": true
+                      },
+                      "minimaxApiKey": {
+                        "type": "string",
+                        "maxLength": 512,
+                        "writeOnly": true
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Realtime Voice"
+        ],
+        "summary": "Delete settings",
+        "description": "DELETE /api/studio/realtime-model/settings",
+        "operationId": "deleteRealtimeModelSettings",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Saved realtime settings removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile access denied or super administrator privileges required"
+          },
+          "503": {
+            "description": "Profile realtime settings are unavailable"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          }
+        ]
+      }
+    },
+    "/api/studio/realtime/agent-query": {
+      "post": {
+        "tags": [
+          "Realtime Voice"
+        ],
+        "summary": "Create agent-query",
+        "description": "POST /api/studio/realtime/agent-query",
+        "operationId": "queryRealtimeAgent",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A single Profile agent answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "text"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "text": {
+                      "type": "string",
+                      "maxLength": 16384
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile is unavailable for the account or Profile selectors disagree"
+          },
+          "429": {
+            "description": "Agent or speech capacity exhausted"
+          },
+          "502": {
+            "description": "Profile gateway returned an invalid or unsuccessful answer"
+          },
+          "503": {
+            "description": "Profile gateway unavailable"
+          },
+          "504": {
+            "description": "Profile agent timed out"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "question"
+                ],
+                "properties": {
+                  "question": {
+                    "type": "string",
+                    "maxLength": 4000
+                  },
+                  "timeoutMs": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 65000
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/realtime/terminal-command": {
+      "post": {
+        "tags": [
+          "Realtime Voice"
+        ],
+        "summary": "Create terminal-command",
+        "description": "POST /api/studio/realtime/terminal-command",
+        "operationId": "runRealtimeDiagnostic",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Profile-scoped diagnostic",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "exitCode",
+                    "stdout",
+                    "stderr",
+                    "truncated"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "exitCode": {
+                      "type": "integer"
+                    },
+                    "stdout": {
+                      "type": "string"
+                    },
+                    "stderr": {
+                      "type": "string"
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile access denied or diagnostic outside the allowed scope"
+          },
+          "404": {
+            "description": "Diagnostic directory is unavailable"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "command"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "command": {
+                    "type": "string",
+                    "maxLength": 512,
+                    "description": "Read-only diagnostic: printf, echo, pwd, uname or ls"
+                  },
+                  "args": {
+                    "type": "array",
+                    "maxItems": 64,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 4000
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/search/sessions": {
+      "get": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Search sessions",
+        "description": "GET /api/hermes/search/sessions",
+        "operationId": "studio_search",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/sessions": {
+      "get": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "List sessions",
+        "description": "GET /api/hermes/sessions",
+        "operationId": "studio_list",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/sessions/batch-delete": {
+      "post": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Create batch-delete",
+        "description": "POST /api/hermes/sessions/batch-delete",
+        "operationId": "studio_batchRemove",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/sessions/context-length": {
+      "get": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Get context-length",
+        "description": "GET /api/hermes/sessions/context-length",
+        "operationId": "studio_contextLength",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/sessions/conversations": {
+      "get": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Get conversations",
+        "description": "GET /api/hermes/sessions/conversations",
+        "operationId": "studio_listConversations",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/sessions/conversations/{id}/messages": {
+      "get": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Get messages",
+        "description": "GET /api/hermes/sessions/conversations/:id/messages",
+        "operationId": "studio_getConversationMessages",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/sessions/conversations/{id}/messages/paginated": {
+      "get": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Get paginated",
+        "description": "GET /api/hermes/sessions/conversations/:id/messages/paginated",
+        "operationId": "studio_getConversationMessagesPaginated",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/sessions/count": {
+      "get": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Get count",
+        "description": "GET /api/hermes/sessions/count",
+        "operationId": "studio_count",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/sessions/hermes": {
+      "get": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Get hermes",
+        "description": "GET /api/hermes/sessions/hermes",
+        "operationId": "studio_listHermesSessions",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/sessions/hermes/{id}": {
+      "get": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Get :id",
+        "description": "GET /api/hermes/sessions/hermes/:id",
+        "operationId": "studio_getHermesSession",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/sessions/usage": {
+      "get": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Get usage",
+        "description": "GET /api/hermes/sessions/usage",
+        "operationId": "studio_usageBatch",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/sessions/{id}": {
+      "get": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Get :id",
+        "description": "GET /api/hermes/sessions/:id",
+        "operationId": "studio_get",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Delete :id",
+        "description": "DELETE /api/hermes/sessions/:id",
+        "operationId": "studio_remove",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/sessions/{id}/export": {
+      "get": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Get export",
+        "description": "GET /api/hermes/sessions/:id/export",
+        "operationId": "studio_exportSession",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/sessions/{id}/rename": {
+      "post": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Rename rename",
+        "description": "POST /api/hermes/sessions/:id/rename",
+        "operationId": "studio_rename",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/sessions/{id}/usage": {
+      "get": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Get usage",
+        "description": "GET /api/hermes/sessions/:id/usage",
+        "operationId": "studio_usageSingle",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/sessions/{id}/workspace": {
+      "post": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Create workspace",
+        "description": "POST /api/hermes/sessions/:id/workspace",
+        "operationId": "studio_setWorkspace",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/speech-practice/omni-analysis": {
+      "post": {
+        "tags": [
+          "Speech Practice"
+        ],
+        "summary": "Create omni-analysis",
+        "description": "POST /api/studio/speech-practice/omni-analysis",
+        "operationId": "analyzePractice",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Practice analysis Markdown or a stream of meta, delta, done and error events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "markdown"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "markdown": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile is unavailable for the account or Profile selectors disagree"
+          },
+          "413": {
+            "description": "Report, analysis, or media exceeds an input limit"
+          },
+          "415": {
+            "description": "Expected uncompressed JSON"
+          },
+          "502": {
+            "description": "Practice provider returned an unsuccessful response"
+          },
+          "503": {
+            "description": "Practice provider is unavailable"
+          },
+          "504": {
+            "description": "Practice analysis timed out"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          },
+          {
+            "name": "stream",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "config"
+                ],
+                "properties": {
+                  "config": {
+                    "type": "object",
+                    "properties": {
+                      "language": {
+                        "type": "string"
+                      },
+                      "direction": {
+                        "type": "string"
+                      },
+                      "difficulty": {
+                        "type": "string"
+                      },
+                      "durationMinutes": {
+                        "type": "number",
+                        "maximum": 120
+                      },
+                      "skill": {
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "turns": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "role",
+                        "text"
+                      ],
+                      "properties": {
+                        "role": {
+                          "type": "string",
+                          "enum": [
+                            "user",
+                            "assistant"
+                          ]
+                        },
+                        "text": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "feedback": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  },
+                  "audioSegments": {
+                    "type": "array",
+                    "maxItems": 12,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "index",
+                        "wavBase64"
+                      ],
+                      "properties": {
+                        "index": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "text": {
+                          "type": "string"
+                        },
+                        "wavBase64": {
+                          "type": "string",
+                          "format": "byte"
+                        }
+                      }
+                    }
+                  },
+                  "frames": {
+                    "type": "array",
+                    "maxItems": 6,
+                    "items": {
+                      "type": "string",
+                      "description": "Base64 JPEG or a JPEG data URL"
+                    }
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "stream": {
+                    "type": "boolean"
+                  },
+                  "apiKey": {
+                    "type": "string",
+                    "writeOnly": true,
+                    "description": "Legacy client field. Credentials are loaded from the authorized Profile."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/speech-practice/report": {
+      "post": {
+        "tags": [
+          "Speech Practice"
+        ],
+        "summary": "Create report",
+        "description": "POST /api/studio/speech-practice/report",
+        "operationId": "savePracticeReport",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Saved report. The opaque path is accepted by the Studio download route.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok",
+                    "path",
+                    "fileName"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "fileName": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "A valid Studio login session is required"
+          },
+          "403": {
+            "description": "Profile is unavailable for the account or Profile selectors disagree"
+          },
+          "413": {
+            "description": "Report, analysis, or media exceeds an input limit"
+          },
+          "415": {
+            "description": "Expected uncompressed JSON"
+          }
+        },
+        "parameters": [
+          {
+            "name": "X-Hermes-Profile",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Selected authorized Profile"
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "May select the Profile when the header is omitted. If both are supplied they must agree."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "markdown"
+                ],
+                "properties": {
+                  "markdown": {
+                    "type": "string",
+                    "maxLength": 524288
+                  },
+                  "suggestedName": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/stt/local-model": {
+      "get": {
+        "tags": [
+          "Speech input"
+        ],
+        "summary": "Get local-model",
+        "description": "GET /api/studio/stt/local-model",
+        "operationId": "getLocalModel",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Invalid recording or setting"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Profile or role permission denied"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": []
+      }
+    },
+    "/api/studio/stt/local-model/download": {
+      "post": {
+        "tags": [
+          "Speech input"
+        ],
+        "summary": "Create download",
+        "description": "POST /api/studio/stt/local-model/download",
+        "operationId": "downloadLocalModel",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Invalid recording or setting"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Profile or role permission denied"
+          }
+        },
+        "parameters": []
+      }
+    },
+    "/api/studio/stt/local-stream": {
+      "post": {
+        "tags": [
+          "Speech input"
+        ],
+        "summary": "Create local-stream",
+        "description": "POST /api/studio/stt/local-stream",
+        "operationId": "createLocalStream",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Invalid recording or setting"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Profile or role permission denied"
+          },
+          "404": {
+            "description": "Session, profile or setting unavailable"
+          },
+          "409": {
+            "description": "Conflicting session state or missing profile configuration"
+          },
+          "429": {
+            "description": "Speech concurrency or upstream rate limit"
+          },
+          "503": {
+            "description": "Model or speech provider unavailable"
+          },
+          "504": {
+            "description": "Speech request timeout"
+          }
+        },
+        "parameters": []
+      }
+    },
+    "/api/studio/stt/local-stream/{sessionId}": {
+      "delete": {
+        "tags": [
+          "Speech input"
+        ],
+        "summary": "Delete :sessionId",
+        "description": "DELETE /api/studio/stt/local-stream/:sessionId",
+        "operationId": "discardLocalStream",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Invalid recording or setting"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Profile or role permission denied"
+          },
+          "404": {
+            "description": "Session, profile or setting unavailable"
+          },
+          "409": {
+            "description": "Conflicting session state or missing profile configuration"
+          },
+          "429": {
+            "description": "Speech concurrency or upstream rate limit"
+          },
+          "503": {
+            "description": "Model or speech provider unavailable"
+          },
+          "504": {
+            "description": "Speech request timeout"
+          }
+        },
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/stt/local-stream/{sessionId}/chunk": {
+      "post": {
+        "tags": [
+          "Speech input"
+        ],
+        "summary": "Create chunk",
+        "description": "POST /api/studio/stt/local-stream/:sessionId/chunk",
+        "operationId": "writeLocalChunk",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Invalid recording or setting"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Profile or role permission denied"
+          },
+          "404": {
+            "description": "Session, profile or setting unavailable"
+          },
+          "409": {
+            "description": "Conflicting session state or missing profile configuration"
+          },
+          "413": {
+            "description": "Recording exceeds the applicable limit"
+          },
+          "415": {
+            "description": "Unsupported audio format"
+          },
+          "429": {
+            "description": "Speech concurrency or upstream rate limit"
+          },
+          "503": {
+            "description": "Model or speech provider unavailable"
+          },
+          "504": {
+            "description": "Speech request timeout"
+          }
+        },
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Audio-Sequence",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 299
+            },
+            "description": "Frame index starting at zero. When present, use it on every chunk in the session."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "audio/wav": {
+              "schema": {
+                "type": "string",
+                "format": "binary",
+                "description": "16 kHz mono signed 16-bit PCM, at most three seconds"
+              }
+            },
+            "audio/pcm": {
+              "schema": {
+                "type": "string",
+                "format": "binary",
+                "description": "16 kHz mono signed 16-bit PCM, at most three seconds"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/stt/local-stream/{sessionId}/finish": {
+      "post": {
+        "tags": [
+          "Speech input"
+        ],
+        "summary": "Create finish",
+        "description": "POST /api/studio/stt/local-stream/:sessionId/finish",
+        "operationId": "finalizeLocalStream",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Invalid recording or setting"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Profile or role permission denied"
+          },
+          "404": {
+            "description": "Session, profile or setting unavailable"
+          },
+          "409": {
+            "description": "Conflicting session state or missing profile configuration"
+          },
+          "429": {
+            "description": "Speech concurrency or upstream rate limit"
+          },
+          "503": {
+            "description": "Model or speech provider unavailable"
+          },
+          "504": {
+            "description": "Speech request timeout"
+          }
+        },
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/stt/profile-status": {
+      "get": {
+        "tags": [
+          "Speech input"
+        ],
+        "summary": "Get profile-status",
+        "description": "GET /api/studio/stt/profile-status",
+        "operationId": "getProfileStatus",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Invalid recording or setting"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Profile or role permission denied"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": []
+      }
+    },
+    "/api/studio/stt/profile-status/missing-audio": {
+      "get": {
+        "tags": [
+          "Speech input"
+        ],
+        "summary": "Get missing-audio",
+        "description": "GET /api/studio/stt/profile-status/missing-audio",
+        "operationId": "getMissingAudio",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The profile has a usable STT provider"
+          },
+          "302": {
+            "description": "The profile needs an STT provider",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Bundled MCU prompt URL"
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid recording or setting"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Profile or role permission denied"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": []
+      }
+    },
+    "/api/studio/stt/settings": {
+      "get": {
+        "tags": [
+          "Speech input"
+        ],
+        "summary": "Get settings",
+        "description": "GET /api/studio/stt/settings",
+        "operationId": "getSettings",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Invalid recording or setting"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Profile or role permission denied"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": []
+      }
+    },
+    "/api/studio/stt/settings/active": {
+      "put": {
+        "tags": [
+          "Speech input"
+        ],
+        "summary": "Update active",
+        "description": "PUT /api/studio/stt/settings/active",
+        "operationId": "updateActive",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Invalid recording or setting"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Profile or role permission denied"
+          }
+        },
+        "parameters": []
+      }
+    },
+    "/api/studio/stt/settings/{provider}": {
+      "put": {
+        "tags": [
+          "Speech input"
+        ],
+        "summary": "Update :provider",
+        "description": "PUT /api/studio/stt/settings/:provider",
+        "operationId": "updateSettings",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Invalid recording or setting"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Profile or role permission denied"
+          }
+        },
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Speech input"
+        ],
+        "summary": "Delete :provider",
+        "description": "DELETE /api/studio/stt/settings/:provider",
+        "operationId": "removeSettings",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Invalid recording or setting"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Profile or role permission denied"
+          }
+        },
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/stt/settings/{provider}/base-url-preset": {
+      "delete": {
+        "tags": [
+          "Speech input"
+        ],
+        "summary": "Delete base-url-preset",
+        "description": "DELETE /api/studio/stt/settings/:provider/base-url-preset",
+        "operationId": "removePreset",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Invalid recording or setting"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Profile or role permission denied"
+          }
+        },
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/stt/settings/{provider}/secret/{secretName}": {
+      "delete": {
+        "tags": [
+          "Speech input"
+        ],
+        "summary": "Delete :secretName",
+        "description": "DELETE /api/studio/stt/settings/:provider/secret/:secretName",
+        "operationId": "removeSecret",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Invalid recording or setting"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Profile or role permission denied"
+          }
+        },
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "secretName",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/stt/transcribe": {
+      "post": {
+        "tags": [
+          "Speech input"
+        ],
+        "summary": "Create transcribe",
+        "description": "POST /api/studio/stt/transcribe",
+        "operationId": "transcribe",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Transcript, possibly empty",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "text",
+                    "provider",
+                    "model",
+                    "durationMs"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    },
+                    "provider": {
+                      "type": "string"
+                    },
+                    "model": {
+                      "type": "string"
+                    },
+                    "language": {
+                      "type": "string"
+                    },
+                    "durationMs": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid recording or setting"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Profile or role permission denied"
+          },
+          "409": {
+            "description": "Conflicting session state or missing profile configuration"
+          },
+          "413": {
+            "description": "Recording exceeds the applicable limit"
+          },
+          "415": {
+            "description": "Unsupported audio format"
+          },
+          "429": {
+            "description": "Speech concurrency or upstream rate limit"
+          },
+          "502": {
+            "description": "Speech provider failure"
+          },
+          "503": {
+            "description": "Model or speech provider unavailable"
+          },
+          "504": {
+            "description": "Speech request timeout"
+          }
+        },
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "audio",
+                  "provider"
+                ],
+                "properties": {
+                  "audio": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Recording up to 24 MiB"
+                  },
+                  "language": {
+                    "type": "string"
+                  },
+                  "prompt": {
+                    "type": "string"
+                  },
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "local",
+                      "openai",
+                      "custom",
+                      "doubao",
+                      "groq",
+                      "mistral",
+                      "xai",
+                      "elevenlabs",
+                      "deepinfra"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/update": {
+      "post": {
+        "tags": [
+          "Update"
+        ],
+        "summary": "Create update",
+        "description": "POST /api/hermes/update",
+        "operationId": "studio_handleUpdate",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "description": "Image-managed installation requires a container image replacement",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "success",
+                    "message"
+                  ],
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/usage/stats": {
+      "get": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Get stats",
+        "description": "GET /api/hermes/usage/stats",
+        "operationId": "studio_usageStats",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/voice/proxy/{profile}/v1/audio/transcriptions": {
+      "post": {
+        "tags": [
+          "Speech input"
+        ],
+        "summary": "Create transcriptions",
+        "description": "POST /api/studio/voice/proxy/:profile/v1/audio/transcriptions",
+        "operationId": "proxyTranscription",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Transcript, possibly empty",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "text"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid recording or setting"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Profile or role permission denied"
+          },
+          "404": {
+            "description": "Session, profile or setting unavailable"
+          },
+          "409": {
+            "description": "Conflicting session state or missing profile configuration"
+          },
+          "413": {
+            "description": "Recording exceeds the applicable limit"
+          },
+          "415": {
+            "description": "Unsupported audio format"
+          },
+          "429": {
+            "description": "Speech concurrency or upstream rate limit"
+          },
+          "502": {
+            "description": "Speech provider failure"
+          },
+          "503": {
+            "description": "Model or speech provider unavailable"
+          },
+          "504": {
+            "description": "Speech request timeout"
+          }
+        },
+        "parameters": [
+          {
+            "name": "profile",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Recording up to 24 MiB"
+                  },
+                  "language": {
+                    "type": "string"
+                  },
+                  "prompt": {
+                    "type": "string"
+                  },
+                  "response_format": {
+                    "type": "string",
+                    "enum": [
+                      "json",
+                      "text"
+                    ],
+                    "default": "json"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/workspace/folders": {
+      "get": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Get folders",
+        "description": "GET /api/hermes/workspace/folders",
+        "operationId": "studio_listWorkspaceFolders",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "summary": "Get health",
+        "description": "GET /health",
+        "operationId": "healthCheck",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/livez": {
+      "get": {
+        "tags": [
+          "Health"
+        ],
+        "summary": "Get livez",
+        "description": "GET /livez",
+        "operationId": "livenessCheck",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Studio HTTP process is reachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "ok"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -2895,11 +9226,7 @@
         "summary": "Create webhook",
         "description": "POST /webhook",
         "operationId": "handleWebhook",
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
+        "security": [],
         "responses": {
           "200": {
             "description": "Success"

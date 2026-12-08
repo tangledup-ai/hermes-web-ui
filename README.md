@@ -200,7 +200,7 @@ Open **http://localhost:6060**
 
 - Persistent Hermes data is stored in `./hermes_data`
 - Web UI auth token is stored in `./hermes_data/hermes-web-ui/.token`
-- On first run with auth enabled, the token is printed to container logs
+- Retrieve the generated token from the mounted `.token` file
 - All runtime settings are environment-variable driven in `docker-compose.yml`
 
 For detailed notes and troubleshooting, see [`docs/docker.md`](./docs/docker.md).

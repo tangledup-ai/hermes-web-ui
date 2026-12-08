@@ -3,7 +3,7 @@
  * Uses the same ensureTable/getDb pattern as usage-store.ts.
  */
 import { isSqliteAvailable, getDb } from '../index'
-import { SESSIONS_TABLE, MESSAGES_TABLE } from './schemas'
+import { SESSIONS_TABLE, MESSAGES_TABLE, GC_PENDING_SESSION_DELETES_TABLE } from './schemas'
 
 // Re-export types for compatibility with sessions-db.ts consumers
 export interface HermesSessionRow {
@@ -240,6 +240,22 @@ export function listSessions(profile: string, source?: string, limit = 2000): He
 
   const rows = db.prepare(sql).all(...params) as Record<string, unknown>[]
   return rows.map(mapSessionRow)
+}
+
+export function countSessions(profiles: readonly string[], source?: string): number {
+  if (profiles.length === 0) return 0
+  const db = getDb()
+  if (!db) throw new Error('Session storage unavailable')
+  const row = db.prepare(`
+    SELECT COUNT(*) AS count FROM ${SESSIONS_TABLE} s
+    WHERE COALESCE(s.profile, 'default') IN (SELECT value FROM json_each(?))
+      AND (? IS NULL OR s.source = ?)
+      AND NOT EXISTS (
+        SELECT 1 FROM ${GC_PENDING_SESSION_DELETES_TABLE} d
+        WHERE d.session_id = s.id AND d.status IN ('pending', 'processing')
+      )
+  `).get(JSON.stringify(profiles), source ?? null, source ?? null)
+  return Number(row?.count ?? 0)
 }
 
 export function searchSessions(profile: string, query: string, limit = 20): HermesSessionSearchRow[] {

@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mockReadFile = vi.hoisted(() => vi.fn())
+const mockRealpath = vi.hoisted(() => vi.fn())
 const mockListTasks = vi.hoisted(() => vi.fn())
 const mockGetTask = vi.hoisted(() => vi.fn())
 const mockCreateTask = vi.hoisted(() => vi.fn())
@@ -17,6 +18,7 @@ const mockFindLatestExactSessionId = vi.hoisted(() => vi.fn())
 
 vi.mock('fs/promises', () => ({
   readFile: mockReadFile,
+  realpath: mockRealpath,
 }))
 
 vi.mock('os', () => ({
@@ -58,6 +60,22 @@ function ctx(overrides: Record<string, any> = {}) {
 describe('kanban controller', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.stubEnv('HERMES_HOME', '/Users/tester/.hermes')
+    mockRealpath.mockImplementation(async (path: string) => path)
+  })
+  afterEach(() => vi.unstubAllEnvs())
+
+  it('restricts artifact reads to the configured workspace, including resolved paths', async () => {
+    const sibling = ctx({ query: { path: '/Users/tester/.hermes/kanban/workspaces-backup/out.txt' } })
+    await ctrl.readArtifact(sibling)
+    expect(sibling.status).toBe(403)
+
+    const root = '/Users/tester/.hermes/kanban/workspaces'
+    mockRealpath.mockImplementation(async (path: string) => path === root ? root : '/outside/out.txt')
+    const linked = ctx({ query: { path: `${root}/task/out.txt` } })
+    await ctrl.readArtifact(linked)
+    expect(linked.status).toBe(403)
+    expect(mockReadFile).not.toHaveBeenCalled()
   })
 
   it('lists tasks with filters', async () => {

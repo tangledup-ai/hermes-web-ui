@@ -55,6 +55,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "contract:check": "node scripts/check-http-contracts.mjs",
+    "contract:test": "node --test tests/contracts/check-http-contracts.test.mjs",
     "dev:website": "vite --config vite.config.website.ts",
     "build:website": "vite build --config vite.config.website.ts",
     "preview:website": "vite preview --config vite.config.website.ts",
@@ -66,10 +68,15 @@
     "dist/"
   ],
   "dependencies": {
+    "@fastify/busboy": "3.2.7",
+    "@zxcvbn-ts/language-common": "4.2.0",
     "eventsource": "^4.1.0",
+    "ipaddr.js": "2.3.0",
+    "jose": "^6.2.19",
     "js-tiktoken": "^1.0.21",
     "node-edge-tts": "^1.2.10",
     "node-pty": "^1.1.0",
+    "sherpa-onnx-node": "1.13.3",
     "socket.io": "^4.8.3",
     "socket.io-client": "^4.8.3"
   },
@@ -91,6 +98,7 @@
     "@types/qrcode": "^1.5.6",
     "@types/ws": "^8.18.1",
     "@vitejs/plugin-vue": "^6.0.5",
+    "@vitest/coverage-v8": "^4.1.12",
     "@vue/test-utils": "^2.4.6",
     "@vue/tsconfig": "^0.9.1",
     "@xterm/addon-fit": "^0.11.0",
@@ -98,7 +106,7 @@
     "@xterm/xterm": "^6.0.0",
     "axios": "^1.9.0",
     "concurrently": "^9.2.1",
-    "esbuild": "^0.27.0",
+    "esbuild": "^0.28.2",
     "highlight.js": "^11.11.1",
     "js-yaml": "^4.1.1",
     "jsdom": "^27.0.1",
@@ -106,8 +114,8 @@
     "koa-send": "^5.0.1",
     "koa-static": "^5.0.0",
     "markdown-it": "^14.1.1",
-    "mermaid": "^11.14.0",
-    "monaco-editor": "^0.55.1",
+    "mermaid": "^12.4.1",
+    "monaco-editor": "^0.58.0",
     "naive-ui": "^2.44.1",
     "nodemon": "^3.1.14",
     "pinia": "^3.0.4",
@@ -119,11 +127,34 @@
     "tsoa": "^7.0.0-alpha.0",
     "typescript": "~6.0.2",
     "vite": "^8.0.4",
-    "vitest": "^3.2.4",
+    "vitest": "^4.1.11",
     "vue": "^3.5.32",
     "vue-i18n": "^11.3.2",
     "vue-router": "^4.6.4",
     "vue-tsc": "^3.2.6",
-    "ws": "^8.20.0"
+    "ws": "^8.23.0"
+  },
+  "overrides": {
+    "monaco-editor": {
+      "dompurify": "3.5.1"
+    },
+    "sherpa-onnx-node": {
+      "sherpa-onnx-darwin-arm64": "1.13.3",
+      "sherpa-onnx-darwin-x64": "1.13.3",
+      "sherpa-onnx-linux-arm64": "1.13.3",
+      "sherpa-onnx-linux-x64": "1.13.3",
+      "sherpa-onnx-win-ia32": "1.13.3",
+      "sherpa-onnx-win-x64": "1.13.3"
+    },
+    "engine.io-client": {
+      "ws": "$ws"
+    },
+    "js-beautify": {
+      "editorconfig": "^4.0.3",
+      "glob": "^15.0.0"
+    },
+    "nodemon": {
+      "minimatch": "^11.0.10"
+    }
   }
 }

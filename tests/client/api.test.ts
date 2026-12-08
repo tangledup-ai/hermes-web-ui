@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import { useProfilesStore } from '@/stores/hermes/profiles'
 
 const mockFetch = vi.fn()
 vi.stubGlobal('fetch', mockFetch)
@@ -12,11 +14,12 @@ vi.mock('@/router', () => ({
   },
 }))
 
-import { getApiKey, setApiKey, clearApiKey, hasApiKey, request } from '../../packages/client/src/api/client'
+import { getApiKey, setApiKey, clearApiKey, hasApiKey, request, requestResponse } from '../../packages/client/src/api/client'
 import router from '@/router'
 
 describe('API Client', () => {
   beforeEach(() => {
+    setActivePinia(undefined)
     localStorage.clear()
     vi.clearAllMocks()
   })
@@ -65,6 +68,26 @@ describe('API Client', () => {
       expect(options.headers.Authorization).toBeUndefined()
     })
 
+    it('uses the stored profile before Pinia is initialized', async () => {
+      localStorage.setItem('hermes_active_profile_name', 'cached-profile')
+      mockFetch.mockResolvedValue({ ok: true, json: () => ({}) })
+
+      await request('/api/hermes/sessions')
+
+      expect(mockFetch.mock.calls[0][1].headers['X-Hermes-Profile']).toBe('cached-profile')
+    })
+
+    it('prefers the active Pinia profile over the stored fallback', async () => {
+      localStorage.setItem('hermes_active_profile_name', 'cached-profile')
+      setActivePinia(createPinia())
+      useProfilesStore().activeProfileName = 'selected-profile'
+      mockFetch.mockResolvedValue({ ok: true, json: () => ({}) })
+
+      await request('/api/hermes/sessions')
+
+      expect(mockFetch.mock.calls[0][1].headers['X-Hermes-Profile']).toBe('selected-profile')
+    })
+
     it('clears token and redirects on 401 for local BFF endpoints', async () => {
       setApiKey('secret-key')
       mockFetch.mockResolvedValue({ ok: false, status: 401 })
@@ -72,6 +95,19 @@ describe('API Client', () => {
       await expect(request('/api/hermes/sessions')).rejects.toThrow('Unauthorized')
       expect(hasApiKey()).toBe(false)
       expect(router.replace).toHaveBeenCalledWith({ name: 'login' })
+    })
+
+    it('preserves a replacement session if a previous request finishes with 401', async () => {
+      const denied = Promise.withResolvers<Response>()
+      mockFetch.mockReturnValueOnce(denied.promise)
+      setApiKey('previous-key')
+      const request = requestResponse('/api/studio/meeting-storage/audio')
+      setApiKey('replacement-key')
+      denied.resolve(new Response(null, { status: 401 }))
+
+      await expect(request).rejects.toMatchObject({ status: 401 })
+      expect(getApiKey()).toBe('replacement-key')
+      expect(router.replace).not.toHaveBeenCalled()
     })
 
     it('does NOT clear token on 401 for proxied v1 endpoints', async () => {

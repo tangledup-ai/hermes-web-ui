@@ -1,21 +1,28 @@
-import { createReadStream, existsSync, unlinkSync, writeFileSync } from 'fs'
-import { mkdir, writeFile } from 'fs/promises'
-import { basename, join } from 'path'
+import { createReadStream, existsSync, writeFileSync } from 'fs'
+import { mkdtemp, rm, writeFile } from 'fs/promises'
+import { join } from 'path'
 import { tmpdir } from 'os'
 import * as hermesCli from '../../services/hermes/hermes-cli'
 import { SessionDeleter } from '../../services/hermes/session-deleter'
 import { getGatewayManagerInstance } from '../../services/gateway-bootstrap'
 import { logger } from '../../services/logger'
 import { smartCloneCleanup } from '../../services/hermes/profile-credentials'
+import type { Context } from 'koa'
+import { getActiveProfileName, isProfileName, listProfileNames } from '../../services/hermes/hermes-profile'
+import { accessibleProfiles, currentProfile, loginIdentity } from '../../modules/studio/middleware/account-auth'
+import { selectLegacyProfile } from '../auth'
+
+const MAX_PROFILE_UPLOAD_BYTES = 50 * 1024 * 1024
 
 export async function list(ctx: any) {
   try {
-    const profiles = await hermesCli.listProfiles()
+    const user = loginIdentity(ctx)?.user
+    const known = user ? accessibleProfiles(user) : null
+    const profiles = (await hermesCli.listProfiles()).filter(profile => !known || known.includes(profile.name))
 
     // Override active flag from the authoritative source (active_profile file)
     // CLI output may be stale, but the file is written by hermes profile use
-    const { getActiveProfileName } = await import('../../services/hermes/hermes-profile')
-    const activeProfileName = getActiveProfileName()
+    const activeProfileName = user?.role === 'admin' ? currentProfile(user) : getActiveProfileName()
 
     // Check if CLI's active flag matches the file (warn if inconsistent)
     const cliActive = profiles.find(p => p.active)
@@ -24,16 +31,32 @@ export async function list(ctx: any) {
         cliActive?.name || 'none', activeProfileName)
     }
 
-    // Fix the active flag based on the actual active_profile file
-    profiles.forEach(p => {
-      p.active = (p.name === activeProfileName)
-    })
-
-    ctx.body = { profiles }
+    const remoteManager = process.env.HERMES_GATEWAY_HOST?.trim() ? getGatewayManagerInstance() : null
+    // The CLI runs in the Web UI container and cannot see the Agent's process table.
+    ctx.body = { profiles: await Promise.all(profiles.map(async profile => {
+      const status = await remoteManager?.detectStatus(profile.name)
+      return {
+        ...profile,
+        active: profile.name === activeProfileName,
+        gateway: status ? (status.running ? 'running' : 'stopped') : profile.gateway,
+      }
+    })) }
   } catch (err: any) {
     ctx.status = 500
     ctx.body = { error: err.message }
   }
+}
+
+export async function runtimeStatuses(ctx: Context): Promise<void> {
+  const user = loginIdentity(ctx)?.user
+  const profiles = user ? accessibleProfiles(user) : listProfileNames()
+  const active = user?.role === 'admin' ? currentProfile(user) : getActiveProfileName()
+  const manager = getGatewayManagerInstance()
+  ctx.body = { profiles: await Promise.all(profiles.map(async name => ({
+    name,
+    active: name === active,
+    gateway: { running: Boolean(manager && (await manager.detectStatus(name)).running) },
+  }))) }
 }
 
 export async function create(ctx: any) {
@@ -152,6 +175,7 @@ export async function rename(ctx: any) {
 }
 
 export async function switchProfile(ctx: any) {
+  if (loginIdentity(ctx)?.user.role === 'admin') return selectLegacyProfile(ctx)
   const { name } = ctx.request.body as { name?: string }
   if (!name) {
     ctx.status = 400
@@ -219,9 +243,17 @@ export async function switchProfile(ctx: any) {
   }
 }
 
-export async function exportProfile(ctx: any) {
+export async function exportProfile(ctx: Context) {
   const { name } = ctx.params
-  const outputPath = join(tmpdir(), `hermes-profile-${name}.tar.gz`)
+  if (!isProfileName(name)) {
+    ctx.status = 400
+    ctx.body = { error: 'Invalid profile name' }
+    return
+  }
+  const directory = await mkdtemp(join(tmpdir(), 'hermes-profile-export-'))
+  const filename = `hermes-profile-${name}.tar.gz`
+  const outputPath = join(directory, filename)
+  let download: ReturnType<typeof createReadStream> | undefined
   try {
     await hermesCli.exportProfile(name, outputPath)
     if (!existsSync(outputPath)) {
@@ -229,14 +261,16 @@ export async function exportProfile(ctx: any) {
       ctx.body = { error: 'Export file not found' }
       return
     }
-    const filename = basename(outputPath)
-    ctx.set('Content-Disposition', `attachment; filename="${filename}"`)
+    ctx.attachment(filename)
     ctx.set('Content-Type', 'application/gzip')
-    ctx.body = createReadStream(outputPath)
-    ctx.res.on('finish', () => { try { unlinkSync(outputPath) } catch { } })
+    download = createReadStream(outputPath)
+    download.once('close', () => { void rm(directory, { recursive: true, force: true }).catch(() => {}) })
+    ctx.body = download
   } catch (err: any) {
     ctx.status = 500
     ctx.body = { error: err.message }
+  } finally {
+    if (!download) await rm(directory, { recursive: true, force: true }).catch(() => {})
   }
 }
 
@@ -253,13 +287,20 @@ export async function importProfile(ctx: any) {
     ctx.body = { error: 'Missing boundary' }
     return
   }
-  const tmpDir = join(tmpdir(), 'hermes-import')
-  await mkdir(tmpDir, { recursive: true })
   const chunks: Buffer[] = []
-  for await (const chunk of ctx.req) chunks.push(chunk)
+  let size = 0
+  for await (const chunk of ctx.req.iterator({ destroyOnReturn: false })) {
+    size += chunk.length
+    if (size > MAX_PROFILE_UPLOAD_BYTES) {
+      ctx.req.resume()
+      ctx.status = 413
+      ctx.body = { error: 'Profile archive upload exceeds 50 MiB' }
+      return
+    }
+    chunks.push(chunk)
+  }
   const body = Buffer.concat(chunks).toString('latin1')
   const parts = body.split(boundary).slice(1, -1)
-  let archivePath = ''
   for (const part of parts) {
     const headerEnd = part.indexOf('\r\n\r\n')
     if (headerEnd === -1) continue
@@ -267,25 +308,27 @@ export async function importProfile(ctx: any) {
     const data = part.substring(headerEnd + 4, part.length - 2)
     const filenameMatch = header.match(/filename="([^"]+)"/)
     if (!filenameMatch) continue
-    const filename = filenameMatch[1]
-    const ext = filename.includes('.') ? '.' + filename.split('.').pop() : ''
-    if (!['.gz', '.tar.gz', '.zip', '.tgz'].includes(ext)) continue
-    archivePath = join(tmpDir, filename)
-    await writeFile(archivePath, Buffer.from(data, 'binary'))
-    break
-  }
-  if (!archivePath) {
-    ctx.status = 400
-    ctx.body = { error: 'No archive file found (.gz, .zip, .tgz)' }
+    const filename = Buffer.from(filenameMatch[1], 'latin1').toString('utf8')
+    if (!/\.(?:gz|zip|tgz)$/i.test(filename)) continue
+    if (/[\\/:\u0000-\u001f]/.test(filename)) {
+      ctx.status = 400
+      ctx.body = { error: 'Invalid archive filename' }
+      return
+    }
+    const directory = await mkdtemp(join(tmpdir(), 'hermes-profile-import-'))
+    try {
+      const archivePath = join(directory, filename)
+      await writeFile(archivePath, Buffer.from(data, 'latin1'), { flag: 'wx', mode: 0o600 })
+      const result = await hermesCli.importProfile(archivePath)
+      ctx.body = { success: true, message: result.trim() }
+    } catch (err: any) {
+      ctx.status = 500
+      ctx.body = { error: err.message }
+    } finally {
+      await rm(directory, { recursive: true, force: true }).catch(() => {})
+    }
     return
   }
-  try {
-    const result = await hermesCli.importProfile(archivePath)
-    try { unlinkSync(archivePath) } catch { }
-    ctx.body = { success: true, message: result.trim() }
-  } catch (err: any) {
-    try { unlinkSync(archivePath) } catch { }
-    ctx.status = 500
-    ctx.body = { error: err.message }
-  }
+  ctx.status = 400
+  ctx.body = { error: 'No archive file found (.gz, .zip, .tgz)' }
 }

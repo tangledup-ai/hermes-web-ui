@@ -1,14 +1,17 @@
-import { readFile, writeFile, mkdir } from 'fs/promises'
+import { link, mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises'
 import { join } from 'path'
-import { randomBytes } from 'crypto'
-import { homedir } from 'os'
+import { randomBytes, timingSafeEqual } from 'crypto'
+import { config } from '../config'
 import { checkToken, recordTokenFailure, extractIp } from './login-limiter'
+import type { Context } from 'koa'
 
-const APP_HOME = join(homedir(), '.hermes-web-ui')
+const APP_HOME = config.appHome
 const TOKEN_FILE = join(APP_HOME, '.token')
 
-function generateToken(): string {
-  return randomBytes(32).toString('hex')
+async function readToken(): Promise<string> {
+  const token = (await readFile(TOKEN_FILE, 'utf-8')).trim()
+  if (!token) throw new Error('Studio authentication token file is empty')
+  return token
 }
 
 /**
@@ -24,14 +27,40 @@ export async function getToken(): Promise<string | null> {
   }
 
   try {
-    const token = await readFile(TOKEN_FILE, 'utf-8')
-    return token.trim()
-  } catch {
-    const token = generateToken()
-    await mkdir(APP_HOME, { recursive: true })
-    await writeFile(TOKEN_FILE, token + '\n', { mode: 0o600 })
-    return token
+    return await readToken()
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
   }
+
+  await mkdir(APP_HOME, { recursive: true })
+  const token = randomBytes(32).toString('hex')
+  const temporaryDir = await mkdtemp(join(APP_HOME, '.token-'))
+  const temporaryFile = join(temporaryDir, 'value')
+  try {
+    await writeFile(temporaryFile, token + '\n', { flag: 'wx', mode: 0o600 })
+    // Publish the complete credential without replacing another process's token.
+    await link(temporaryFile, TOKEN_FILE)
+    return token
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+    return await readToken()
+  } finally {
+    await rm(temporaryDir, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+export function acceptsToken(expected: string | null, provided: unknown): boolean {
+  if (expected === null) return true
+  if (typeof provided !== 'string' || !provided) return false
+  const expectedBytes = Buffer.from(expected)
+  const providedBytes = Buffer.from(provided)
+  return expectedBytes.length === providedBytes.length && timingSafeEqual(expectedBytes, providedBytes)
+}
+
+export function rejectUnauthorized(ctx: Context): void {
+  ctx.set('Content-Type', 'application/json')
+  ctx.status = 401
+  ctx.body = { error: 'Unauthorized' }
 }
 
 /**
@@ -40,17 +69,12 @@ export async function getToken(): Promise<string | null> {
  */
 export function requireAuth(token: string | null) {
   return async (ctx: any, next: () => Promise<void>) => {
-    if (!token) {
-      await next()
-      return
-    }
-
     const auth = ctx.headers.authorization || ''
     const provided = auth.startsWith('Bearer ')
       ? auth.slice(7)
       : (ctx.query.token as string) || ''
 
-    if (!provided || provided !== token) {
+    if (!acceptsToken(token, provided)) {
       // Skip auth for non-API paths (SPA static files)
       const lowerPath = ctx.path.toLowerCase()
       if (!lowerPath.startsWith('/api') && !lowerPath.startsWith('/v1') && !lowerPath.startsWith('/upload')) {
@@ -58,20 +82,17 @@ export function requireAuth(token: string | null) {
         return
       }
 
-      // Check rate limiter for token auth failures (separate IP counters from password login)
-      const ip = extractIp(ctx)
-      const result = checkToken(ip)
-      if (!result.allowed) {
-        ctx.status = result.status
-        ctx.set('Content-Type', 'application/json')
-        ctx.body = { error: 'Too many login attempts, please try again later' }
-        return
+      if (provided) {
+        const ip = extractIp(ctx)
+        const result = checkToken(ip)
+        if (!result.allowed) {
+          ctx.status = result.status
+          ctx.body = { error: 'Too many login attempts, please try again later' }
+          return
+        }
+        recordTokenFailure(ip)
       }
-
-      recordTokenFailure(ip)
-      ctx.status = 401
-      ctx.set('Content-Type', 'application/json')
-      ctx.body = { error: 'Unauthorized' }
+      rejectUnauthorized(ctx)
       return
     }
 

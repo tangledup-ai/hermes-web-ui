@@ -1,14 +1,29 @@
-import { readdir, readFile } from 'fs/promises'
-import { join, resolve } from 'path'
+import { readdir, readFile, stat } from 'fs/promises'
+import { join } from 'path'
 import { createHash } from 'crypto'
 import {
   readConfigYaml, writeConfigYaml,
-  safeReadFile, extractDescription, listFilesRecursive, getHermesDir,
+  extractDescription, listFilesRecursive, getHermesDir,
 } from '../../services/config-helpers'
 import { pinSkill } from '../../services/hermes/hermes-cli'
+import { resolveExistingChild } from '../../services/path-boundary'
+
+async function readSkillFile(root: string, path: string): Promise<Buffer | null> {
+  try {
+    const file = await resolveExistingChild(root, path)
+    return (await stat(file)).isFile() ? await readFile(file) : null
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'OUTSIDE_DIRECTORY') throw error
+    return null
+  }
+}
+
+async function readOptionalSkillText(root: string, path: string): Promise<string | undefined> {
+  return (await readSkillFile(root, path).catch(() => null))?.toString('utf8')
+}
 
 /** Read bundled manifest as a name→hash map from ~/.hermes/skills/.bundled_manifest */
-function readBundledManifest(manifestContent: string | null): Map<string, string> {
+function readBundledManifest(manifestContent: string | undefined): Map<string, string> {
   const map = new Map<string, string>()
   if (!manifestContent) return map
   for (const line of manifestContent.split('\n')) {
@@ -24,7 +39,7 @@ function readBundledManifest(manifestContent: string | null): Map<string, string
 }
 
 /** Read hub-installed skill names from ~/.hermes/skills/.hub/lock.json */
-function readHubInstalledNames(lockContent: string | null): Set<string> {
+function readHubInstalledNames(lockContent: string | undefined): Set<string> {
   if (!lockContent) return new Set()
   try {
     const data = JSON.parse(lockContent)
@@ -47,8 +62,9 @@ async function dirHash(directory: string): Promise<string> {
   const files = await listFilesRecursive(directory, '')
   files.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
   for (const f of files) {
+    const content = await readSkillFile(directory, join(directory, f.path)).catch(() => null)
+    if (!content) continue
     hasher.update(f.path)
-    const content = await readFile(join(directory, f.path))
     hasher.update(content)
   }
   const hash = hasher.digest('hex')
@@ -69,7 +85,7 @@ function getSkillSource(
 
 /** Read .usage.json as a name→stats map */
 interface UsageStats { patch_count: number; use_count: number; view_count: number; pinned: boolean }
-function readUsageStats(usageContent: string | null): Map<string, UsageStats> {
+function readUsageStats(usageContent: string | undefined): Map<string, UsageStats> {
   const map = new Map<string, UsageStats>()
   if (!usageContent) return map
   try {
@@ -105,8 +121,8 @@ async function scanSkillsDir(skillsDir: string, bundledManifest: Map<string, str
 
   for (const dirName of dirNames) {
     const catDir = join(skillsDir, dirName)
-    const hasDesc = await safeReadFile(join(catDir, 'DESCRIPTION.md'))
-    const hasSkillMd = await safeReadFile(join(catDir, 'SKILL.md'))
+    const hasDesc = await readOptionalSkillText(skillsDir, join(catDir, 'DESCRIPTION.md'))
+    const hasSkillMd = await readOptionalSkillText(skillsDir, join(catDir, 'SKILL.md'))
     const subEntries = await readdir(catDir, { withFileTypes: true })
     const subDirs = subEntries.filter(se => se.isDirectory())
 
@@ -136,7 +152,7 @@ async function scanSkillsDir(skillsDir: string, bundledManifest: Map<string, str
     const skills: any[] = []
     for (const se of subEntries) {
       if (!se.isDirectory()) continue
-      const skillMd = await safeReadFile(join(catDir, se.name, 'SKILL.md'))
+      const skillMd = await readOptionalSkillText(skillsDir, join(catDir, se.name, 'SKILL.md'))
       if (skillMd) {
         const source = getSkillSource(se.name, bundledManifest, hubNames)
         let modified = false
@@ -203,9 +219,9 @@ export async function list(ctx: any) {
     const disabledList: string[] = config.skills?.disabled || []
 
     // Read provenance sources
-    const bundledManifest = readBundledManifest(await safeReadFile(join(skillsDir, '.bundled_manifest')))
-    const hubNames = readHubInstalledNames(await safeReadFile(join(skillsDir, '.hub', 'lock.json')))
-    const usageStats = readUsageStats(await safeReadFile(join(skillsDir, '.usage.json')))
+    const bundledManifest = readBundledManifest(await readOptionalSkillText(skillsDir, join(skillsDir, '.bundled_manifest')))
+    const hubNames = readHubInstalledNames(await readOptionalSkillText(skillsDir, join(skillsDir, '.hub', 'lock.json')))
+    const usageStats = readUsageStats(await readOptionalSkillText(skillsDir, join(skillsDir, '.usage.json')))
 
     // Scan all skills (supports both two-level and three-level directory structures)
     const categories = await scanSkillsDir(skillsDir, bundledManifest, hubNames, disabledList, usageStats)
@@ -216,7 +232,7 @@ export async function list(ctx: any) {
     const archiveEntries = await readdir(archiveDir, { withFileTypes: true }).catch(() => [] as import('fs').Dirent[])
     for (const entry of archiveEntries) {
       if (!entry.isDirectory()) continue
-      const skillMd = await safeReadFile(join(archiveDir, entry.name, 'SKILL.md'))
+      const skillMd = await readOptionalSkillText(skillsDir, join(archiveDir, entry.name, 'SKILL.md'))
       if (skillMd) {
         const usage = usageStats.get(entry.name)
         archived.push({
@@ -264,41 +280,58 @@ export async function toggle(ctx: any) {
 
 export async function listFiles(ctx: any) {
   const { category, skill } = ctx.params
-  const hd = getHermesDir()
-  // Handle "misc" category: real skill dir is skills/<skill>, not skills/misc/<skill>
-  const realDir = category === 'misc' ? skill : join(category, skill)
-  const skillDir = join(hd, 'skills', realDir)
-  try {
-    const allFiles = await listFilesRecursive(skillDir, '')
-    const files = allFiles.filter(f => f.path !== 'SKILL.md')
-    ctx.body = { files }
-  } catch (err: any) {
-    ctx.status = 500
-    ctx.body = { error: err.message }
-  }
-}
-
-export async function readFile_(ctx: any) {
-  const filePath = (ctx.params as any).path
-  const hd = getHermesDir()
-  // Handle "misc" category: real skill dir is skills/<skill>, not skills/misc/<skill>
-  let realPath = filePath
-  if (filePath.startsWith('misc/')) {
-    realPath = filePath.slice(5)
-  }
-  const fullPath = resolve(join(hd, 'skills', realPath))
-  if (!fullPath.startsWith(join(hd, 'skills'))) {
+  const root = join(getHermesDir(), 'skills')
+  if (!category || !skill || /[\\/\u0000]/.test(category) || /[\\/\u0000]/.test(skill) ||
+      category === '..' || category === '.' || skill === '..' || skill === '.') {
     ctx.status = 403
     ctx.body = { error: 'Access denied' }
     return
   }
-  const content = await safeReadFile(fullPath)
-  if (content === null) {
-    ctx.status = 404
-    ctx.body = { error: 'File not found' }
+  // Handle "misc" category: real skill dir is skills/<skill>, not skills/misc/<skill>
+  const realDir = category === 'misc' ? skill : join(category, skill)
+  try {
+    const skillDir = await resolveExistingChild(root, join(root, realDir))
+    const allFiles = await listFilesRecursive(skillDir, '')
+    const files = allFiles.filter(f => f.path !== 'SKILL.md')
+    ctx.body = { files }
+  } catch (err: any) {
+    if (err.code === 'OUTSIDE_DIRECTORY') {
+      ctx.status = 403
+      ctx.body = { error: 'Access denied' }
+    } else if (err.code === 'ENOENT' || err.code === 'ENOTDIR') {
+      ctx.body = { files: [] }
+    } else {
+      ctx.status = 500
+      ctx.body = { error: err.message }
+    }
+  }
+}
+
+export async function readFile_(ctx: any) {
+  const filePath: string = ctx.params.path
+  const root = join(getHermesDir(), 'skills')
+  // Handle "misc" category: real skill dir is skills/<skill>, not skills/misc/<skill>
+  const parts = (filePath.startsWith('misc/') ? filePath.slice(5) : filePath).split('/')
+  if (parts.some(part => part === '..' || part === '.' || /[\\\u0000]/.test(part))) {
+    ctx.status = 403
+    ctx.body = { error: 'Access denied' }
     return
   }
-  ctx.body = { content }
+  try {
+    const content = await readSkillFile(root, join(root, ...parts))
+    if (content !== null) {
+      ctx.body = { content: content.toString('utf8') }
+      return
+    }
+  } catch (err: any) {
+    if (err.code === 'OUTSIDE_DIRECTORY') {
+      ctx.status = 403
+      ctx.body = { error: 'Access denied' }
+      return
+    }
+  }
+  ctx.status = 404
+  ctx.body = { error: 'File not found' }
 }
 
 export async function pin_(ctx: any) {

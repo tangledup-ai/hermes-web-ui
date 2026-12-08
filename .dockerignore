@@ -3,5 +3,13 @@
 node_modules
 dist
 hermes_data
+.hermes-web-ui
+packages/server/data
+**/.env
+**/.env.*
+**/.npmrc
+**/.token
+**/.token-*/
+**/.credentials
 *.log
 .DS_Store

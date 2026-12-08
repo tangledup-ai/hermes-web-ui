@@ -49,7 +49,7 @@ async function waitForGatewayReady(upstream: string, timeoutMs: number = 5000): 
 /** Resolve profile name from request */
 function resolveProfile(ctx: Context): string {
   // Use header/query from request, but fall back to authoritative source if not provided
-  const requestedProfile = ctx.get('x-hermes-profile') || (ctx.query.profile as string)
+  const requestedProfile = ctx.state?.profile?.name || ctx.get('x-hermes-profile') || (ctx.query.profile as string)
 
   if (requestedProfile) {
     return requestedProfile
@@ -70,11 +70,7 @@ function resolveUpstream(ctx: Context): string {
   if (!mgr) {
     throw new Error('GatewayManager not initialized')
   }
-  const profile = resolveProfile(ctx)
-  if (profile && profile !== 'default') {
-    return mgr.getUpstream(profile)
-  }
-  return mgr.getUpstream()
+  return mgr.getUpstream(resolveProfile(ctx))
 }
 
 function buildProxyHeaders(ctx: Context, upstream: string): Record<string, string> {
@@ -213,13 +209,13 @@ export async function proxy(ctx: Context) {
       }
     }
 
-    const requestInit: RequestInit = { method: ctx.req.method, headers, body }
+    const requestInit: RequestInit = { method: ctx.req.method, headers, body, signal: ctx.state?.gatewaySignal }
 
     let res: Response
     try {
       res = await fetch(url, requestInit)
     } catch (err: any) {
-      if (isTransientGatewayError(err) && await waitForGatewayReady(upstream)) {
+      if (!requestInit.signal?.aborted && isTransientGatewayError(err) && await waitForGatewayReady(upstream)) {
         res = await fetch(url, requestInit)
       } else {
         throw err

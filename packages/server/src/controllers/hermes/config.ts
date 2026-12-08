@@ -9,6 +9,7 @@ const PLATFORM_SECTIONS = new Set([
   'weixin', 'wecom', 'feishu', 'dingtalk',
   'approvals',
 ])
+const reservedKeys = new Set(['__proto__', 'constructor', 'prototype'])
 
 const configPath = () => getActiveConfigPath()
 const envPath = () => getActiveEnvPath()
@@ -39,7 +40,7 @@ for (const [envVar, [platform, cfgPath]] of Object.entries(envPlatformMap)) {
 }
 
 function parseEnv(raw: string): Record<string, string> {
-  const env: Record<string, string> = {}
+  const env: Record<string, string> = Object.create(null)
   for (const line of raw.split('\n')) {
     const trimmed = line.trim()
     if (!trimmed || trimmed.startsWith('#')) continue
@@ -62,13 +63,24 @@ function setNested(obj: Record<string, any>, path: string, value: any) {
 function deepMerge(target: Record<string, any>, source: Record<string, any>): Record<string, any> {
   for (const key of Object.keys(source)) {
     if (source[key] && typeof source[key] === 'object' && !Array.isArray(source[key]) &&
-        target[key] && typeof target[key] === 'object' && !Array.isArray(target[key])) {
+        Object.hasOwn(target, key) && target[key] && typeof target[key] === 'object' && !Array.isArray(target[key])) {
       target[key] = deepMerge(target[key], source[key])
     } else {
       target[key] = source[key]
     }
   }
   return target
+}
+
+function hasReservedKey(value: object): boolean {
+  const pending = [value]
+  while (pending.length > 0) {
+    for (const [key, child] of Object.entries(pending.pop()!)) {
+      if (reservedKeys.has(key)) return true
+      if (child && typeof child === 'object') pending.push(child)
+    }
+  }
+  return false
 }
 
 async function readEnvPlatforms(): Promise<Record<string, any>> {
@@ -118,12 +130,13 @@ export async function getConfig(ctx: any) {
     }
     const { section, sections } = ctx.query
     if (section) {
-      ctx.body = { [section as string]: config[section as string] || {} }
+      ctx.body = { [section as string]: Object.hasOwn(config, section) ? config[section] || {} : {} }
     } else if (sections) {
       const keys = (sections as string).split(',')
-      const result: Record<string, any> = {}
-      for (const key of keys) { result[key.trim()] = config[key.trim()] || {} }
-      ctx.body = result
+      ctx.body = Object.fromEntries(keys.map(rawKey => {
+        const key = rawKey.trim()
+        return [key, Object.hasOwn(config, key) ? config[key] || {} : {}]
+      }))
     } else {
       ctx.body = config
     }
@@ -137,9 +150,14 @@ export async function updateConfig(ctx: any) {
   if (!section || !values) {
     ctx.status = 400; ctx.body = { error: 'Missing section or values' }; return
   }
+  if (typeof section !== 'string' || typeof values !== 'object' || Array.isArray(values) ||
+      reservedKeys.has(section) || hasReservedKey(values)) {
+    ctx.status = 400; ctx.body = { error: 'Invalid section or values' }; return
+  }
   try {
     const config = await readConfig()
-    config[section] = deepMerge(config[section] || {}, values)
+    const current = Object.hasOwn(config, section) ? config[section] : undefined
+    config[section] = deepMerge(current || {}, values)
     await writeConfig(config)
     if (PLATFORM_SECTIONS.has(section)) { await restartGateway() }
     ctx.body = { success: true }
@@ -154,10 +172,10 @@ export async function updateCredentials(ctx: any) {
     ctx.status = 400; ctx.body = { error: 'Missing platform or values' }; return
   }
   try {
-    const envMap = platformEnvMap[platform]
-    if (!envMap) {
+    if (typeof platform !== 'string' || !Object.hasOwn(platformEnvMap, platform)) {
       ctx.status = 400; ctx.body = { error: `Unknown platform: ${platform}` }; return
     }
+    const envMap = platformEnvMap[platform]
     const config = await readConfig()
     let configChanged = false
     const flatValues: Record<string, any> = {}
@@ -167,19 +185,18 @@ export async function updateCredentials(ctx: any) {
       } else { flatValues[key] = val }
     }
     for (const [cfgPath, val] of Object.entries(flatValues)) {
+      if (!Object.hasOwn(envMap, cfgPath)) continue
       const envVar = envMap[cfgPath]
-      if (!envVar) continue
       if (val === undefined || val === null || val === '') {
         await saveEnvValue(envVar, '')
-        const parts = cfgPath.split('.')
-        let obj: any = config.platforms?.[platform]
+        const [key, nested] = cfgPath.split('.')
+        const obj = config.platforms?.[platform]
         if (obj) {
-          if (parts.length === 1) { delete obj[parts[0]] }
-          else {
-            let cur = obj
-            for (let i = 0; i < parts.length - 1; i++) { if (!cur[parts[i]]) break; cur = cur[parts[i]] }
-            delete cur[parts[parts.length - 1]]
-            if (obj.extra && Object.keys(obj.extra).length === 0) delete obj.extra
+          if (!nested) {
+            delete obj[key]
+          } else if (Object.hasOwn(obj, key) && obj[key] && typeof obj[key] === 'object') {
+            delete obj[key][nested]
+            if (Object.keys(obj[key]).length === 0) delete obj[key]
           }
           if (Object.keys(obj).length === 0) { if (!config.platforms) config.platforms = {}; delete config.platforms[platform] }
           configChanged = true

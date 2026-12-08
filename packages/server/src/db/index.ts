@@ -1,14 +1,11 @@
 import { DatabaseSync } from 'node:sqlite'
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'fs'
+import { closeSync, fchmodSync, mkdirSync, openSync, readFileSync, writeFileSync, existsSync } from 'fs'
 import { resolve } from 'path'
-import { homedir } from 'os'
+import { config } from '../config'
 
 const isDev = process.env.NODE_ENV !== 'production'
 
-// In WSL, always use home directory to avoid cross-filesystem issues
-const DB_DIR = isDev
-  ? resolve(process.cwd(), 'packages/server/data')
-  : resolve(homedir(), '.hermes-web-ui')
+const DB_DIR = config.dataDir
 const DB_PATH = resolve(DB_DIR, 'hermes-web-ui.db')
 const JSON_PATH = resolve(DB_DIR, 'hermes-web-ui.json')
 
@@ -30,7 +27,13 @@ let _db: DatabaseSync | null = null
 export function getDb(): DatabaseSync | null {
   if (!SQLITE_AVAILABLE) return null
   if (!_db) {
-    mkdirSync(DB_DIR, { recursive: true })
+    mkdirSync(DB_DIR, { recursive: true, mode: 0o700 })
+    const file = openSync(DB_PATH, 'a', 0o600)
+    try {
+      if (process.platform !== 'win32') fchmodSync(file, 0o600)
+    } finally {
+      closeSync(file)
+    }
     _db = new DatabaseSync(DB_PATH)
     // Use WAL mode for better concurrency and WSL compatibility
     if (isDev) {

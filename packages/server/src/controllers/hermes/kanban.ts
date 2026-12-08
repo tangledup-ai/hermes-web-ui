@@ -1,8 +1,9 @@
 import type { Context } from 'koa'
 import { readFile } from 'fs/promises'
-import { resolve, normalize } from 'path'
-import { homedir } from 'os'
+import { resolve } from 'path'
 import * as kanbanCli from '../../services/hermes/hermes-kanban'
+import { getHermesHome } from '../../services/hermes/hermes-profile'
+import { resolveExistingChild } from '../../services/path-boundary'
 import {
   searchSessionSummariesWithProfile,
   getSessionDetailFromDbWithProfile,
@@ -194,27 +195,25 @@ export async function assignees(ctx: Context) {
 }
 
 export async function readArtifact(ctx: Context) {
-  const filePath = ctx.query.path as string | undefined
-  if (!filePath) {
+  const filePath = ctx.query.path
+  if (typeof filePath !== 'string' || !filePath) {
     ctx.status = 400
     ctx.body = { error: 'path is required' }
     return
   }
 
-  const kanbanDir = resolve(homedir(), '.hermes', 'kanban', 'workspaces')
-  const resolved = resolve(normalize(filePath))
-
-  if (!resolved.startsWith(kanbanDir)) {
-    ctx.status = 403
-    ctx.body = { error: 'Path must be within kanban workspaces' }
-    return
-  }
+  const kanbanDir = resolve(getHermesHome(), 'kanban', 'workspaces')
+  const resolved = resolve(filePath)
 
   try {
-    const data = await readFile(resolved, 'utf-8')
+    const target = await resolveExistingChild(kanbanDir, resolved)
+    const data = await readFile(target, 'utf-8')
     ctx.body = { content: data, path: filePath }
   } catch (err: any) {
-    if (err.code === 'ENOENT') {
+    if (err.code === 'OUTSIDE_DIRECTORY') {
+      ctx.status = 403
+      ctx.body = { error: 'Path must be within kanban workspaces' }
+    } else if (err.code === 'ENOENT') {
       ctx.status = 404
       ctx.body = { error: 'File not found' }
     } else {

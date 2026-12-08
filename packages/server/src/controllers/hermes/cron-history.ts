@@ -3,6 +3,7 @@ import { readdir, stat, readFile } from 'fs/promises'
 import { join } from 'path'
 import { existsSync } from 'fs'
 import { getActiveProfileDir } from '../../services/hermes/hermes-profile'
+import { resolveExistingChild } from '../../services/path-boundary'
 
 const SYNTHETIC_RUN_FILE = '__scheduler_metadata__.md'
 
@@ -192,10 +193,8 @@ export async function listRuns(ctx: Context) {
       const targetDirs = jobId ? dirs.filter(d => d === jobId) : dirs
 
       for (const dir of targetDirs) {
-        const dirPath = join(cronOutput, dir)
         try {
-          const dirStat = await stat(dirPath)
-          if (!dirStat.isDirectory()) continue
+          const dirPath = await resolveExistingChild(cronOutput, join(cronOutput, dir))
 
           const files = await readdir(dirPath)
           // Sort by filename descending (newest first, since filenames are timestamps)
@@ -203,9 +202,10 @@ export async function listRuns(ctx: Context) {
 
           for (const file of sorted) {
             if (!file.endsWith('.md')) continue
-            const filePath = join(dirPath, file)
             try {
+              const filePath = await resolveExistingChild(dirPath, join(dirPath, file))
               const fileStat = await stat(filePath)
+              if (!fileStat.isFile()) continue
 
               runs.push({
                 jobId: dir,
@@ -250,7 +250,7 @@ export async function readRun(ctx: Context) {
   }
 
   // Prevent path traversal
-  if (jobId.includes('..') || fileName.includes('..') || jobId.includes('/') || fileName.includes('/')) {
+  if (jobId.includes('..') || fileName.includes('..') || /[\\/\u0000]/.test(jobId) || /[\\/\u0000]/.test(fileName)) {
     ctx.status = 400
     ctx.body = { error: 'Invalid path' }
     return
@@ -276,21 +276,28 @@ export async function readRun(ctx: Context) {
   }
 
   const cronOutput = getCronOutputDir()
-  const filePath = join(cronOutput, jobId, fileName)
-
-  if (!existsSync(filePath)) {
-    ctx.status = 404
-    ctx.body = { error: 'Run output not found' }
-    return
-  }
-
   try {
+    const jobPath = await resolveExistingChild(cronOutput, join(cronOutput, jobId))
+    const filePath = await resolveExistingChild(jobPath, join(jobPath, fileName))
+    if (!(await stat(filePath)).isFile()) {
+      ctx.status = 404
+      ctx.body = { error: 'Run output not found' }
+      return
+    }
     const content = await readFile(filePath, 'utf-8')
     const runTime = parseRunTimeFromFileName(fileName)
 
     ctx.body = { jobId, fileName, runTime, content } satisfies RunDetail
   } catch (err: any) {
-    ctx.status = 500
-    ctx.body = { error: err.message }
+    if (err.code === 'OUTSIDE_DIRECTORY') {
+      ctx.status = 403
+      ctx.body = { error: 'Access denied' }
+    } else if (err.code === 'ENOENT' || err.code === 'ENOTDIR') {
+      ctx.status = 404
+      ctx.body = { error: 'Run output not found' }
+    } else {
+      ctx.status = 500
+      ctx.body = { error: err.message }
+    }
   }
 }

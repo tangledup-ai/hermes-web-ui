@@ -3,7 +3,7 @@ import { readdir, stat } from 'fs/promises'
 import { existsSync, readFileSync } from 'fs'
 import { join } from 'path'
 import YAML from 'js-yaml'
-import { getActiveProfileDir, getActiveConfigPath, getActiveEnvPath, getActiveAuthPath } from './hermes/hermes-profile'
+import { getActiveProfileDir, getActiveConfigPath, getActiveEnvPath, getActiveAuthPath, profilePath } from './hermes/hermes-profile'
 import { logger } from './logger'
 
 // --- Provider env var mapping (from hermes providers.py HERMES_OVERLAYS + config.py) ---
@@ -70,8 +70,8 @@ export interface ModelGroup {
 
 const configPath = () => getActiveConfigPath()
 
-export async function readConfigYaml(): Promise<Record<string, any>> {
-  const raw = await safeReadFile(configPath())
+export async function readConfigYaml(profile?: string): Promise<Record<string, any>> {
+  const raw = await safeReadFile(profile === undefined ? configPath() : join(profilePath(profile), 'config.yaml'))
   if (!raw) return {}
   return (YAML.load(raw) as Record<string, any>) || {}
 }
@@ -88,6 +88,18 @@ export async function writeConfigYaml(config: Record<string, any>): Promise<void
 }
 
 // --- .env helpers ---
+
+export function readEnvAssignment(raw: string, key: string): string {
+  if (!key) return ''
+  for (const line of raw.split('\n')) {
+    const equals = line.indexOf('=')
+    if (equals > 0 && line.slice(0, equals).trimEnd() === key) {
+      const value = line.slice(equals + 1).trim()
+      if (value) return value
+    }
+  }
+  return ''
+}
 
 export async function saveEnvValue(key: string, value: string): Promise<void> {
   const envPath = getActiveEnvPath()

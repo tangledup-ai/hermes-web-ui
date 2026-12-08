@@ -14,10 +14,8 @@
 
 import { existsSync, readFileSync, writeFileSync } from 'fs'
 import { join } from 'path'
-import { homedir } from 'os'
+import { profilePath } from './hermes-profile'
 import yaml from 'js-yaml'
-
-const HERMES_BASE = join(homedir(), '.hermes')
 
 /**
  * 已知"独占型"平台的环境变量前缀正则
@@ -175,9 +173,7 @@ export interface SmartCloneCleanup {
  * @param profileName profile 名称（'default' → ~/.hermes/，其他 → ~/.hermes/profiles/<name>/）
  */
 export function smartCloneCleanup(profileName: string): SmartCloneCleanup {
-  const profileDir = profileName === 'default'
-    ? HERMES_BASE
-    : join(HERMES_BASE, 'profiles', profileName)
+  const profileDir = profilePath(profileName)
   const configResult = disableExclusivePlatformsInConfig(join(profileDir, 'config.yaml'))
   return {
     strippedCredentials: stripExclusivePlatformCredentials(join(profileDir, '.env')),

@@ -574,7 +574,7 @@ async function openSessionDb() {
   try {
     return new DatabaseSync(dbPath, { open: true, readOnly: true })
   } catch (err: any) {
-    console.error(`[sessions-db] Failed to open session db at ${dbPath}:`, err.message)
+    console.error('[sessions-db] Failed to open session db at %s: %s', dbPath, err.message)
     throw err
   }
 }

@@ -1,4 +1,5 @@
-import type { Context, Next } from 'koa'
+import type Koa from 'koa'
+import type { Middleware } from 'koa'
 
 // Shared route modules
 import { healthRoutes } from './health'
@@ -6,6 +7,10 @@ import { webhookRoutes } from './webhook'
 import { uploadRoutes } from './upload'
 import { updateRoutes } from './update'
 import { authPublicRoutes, authProtectedRoutes } from './auth'
+import { meetingAsrRoutes } from './meeting-asr'
+import { meetingStorageRoutes } from './meeting-storage'
+import { realtimeRoutes } from './realtime'
+import { speechPracticeRoutes } from './speech-practice'
 
 // Hermes route modules
 import { sessionRoutes } from './hermes/sessions'
@@ -27,19 +32,23 @@ import { jobRoutes } from './hermes/jobs'
 import { cronHistoryRoutes } from './hermes/cron-history'
 import { kanbanRoutes } from './hermes/kanban'
 import { ttsRoutes } from './hermes/tts'
-import { proxyRoutes, proxyMiddleware } from './hermes/proxy'
-import { groupChatRoutes, setGroupChatServer } from './hermes/group-chat'
+import { mcuPromptRoutes, sttRoutes } from './hermes/stt'
+import { proxyMiddleware } from './hermes/proxy'
+import { groupChatRoutes } from './hermes/group-chat'
+import { loginIdentity } from '../modules/studio/middleware/account-auth'
+import { trackRealtimeSession } from '../modules/studio/services/login-sessions'
 
 /**
  * Register all routes on the Koa app.
  * Public routes are registered first, then auth middleware,
  * then all protected routes. Returns the proxy middleware (must be mounted last).
  */
-export function registerRoutes(app: any, requireAuth: (ctx: Context, next: Next) => Promise<void>) {
+export function registerRoutes(app: Koa, requireAuth: Middleware) {
   // --- Public routes (no auth required) ---
   app.use(healthRoutes.routes())
   app.use(webhookRoutes.routes())
   app.use(authPublicRoutes.routes())
+  app.use(mcuPromptRoutes.routes())
 
   // --- Auth middleware: all routes below require authentication ---
   app.use(requireAuth)
@@ -68,8 +77,28 @@ export function registerRoutes(app: any, requireAuth: (ctx: Context, next: Next)
   app.use(cronHistoryRoutes.routes())        // Must be before proxy
   app.use(kanbanRoutes.routes())             // Must be before proxy
   app.use(ttsRoutes.routes())                // Must be before proxy
-  app.use(proxyRoutes.routes())
-
+  app.use(sttRoutes.routes())
+  app.use(meetingAsrRoutes.routes())
+  app.use(meetingStorageRoutes.routes())
+  app.use(realtimeRoutes.routes())
+  app.use(speechPracticeRoutes.routes())
   // Proxy catch-all middleware (must be last)
-  return proxyMiddleware
+  const fallback: Middleware = async (ctx, next) => {
+    if (ctx.state.studioPath) return next()
+    const identity = loginIdentity(ctx)
+    if (identity && (ctx.path.startsWith('/v1/') || ctx.path.startsWith('/api/hermes/'))) {
+      const abort = new AbortController()
+      ctx.state.gatewaySignal = abort.signal
+      const untrack = trackRealtimeSession(identity, () => {
+        abort.abort()
+        ctx.res.destroy()
+      })
+      ctx.res.once('close', () => {
+        untrack()
+        abort.abort()
+      })
+    }
+    await proxyMiddleware(ctx, next)
+  }
+  return fallback
 }

@@ -24,6 +24,7 @@ vi.mock('../../packages/server/src/controllers/hermes/sessions', () => ({
   getConversationMessages: getConversationMessagesMock,
   getConversationMessagesPaginated: getConversationMessagesPaginatedMock,
   list: listMock,
+  count: vi.fn(),
   listHermesSessions: listHermesSessionsMock,
   getHermesSession: getHermesSessionMock,
   search: searchMock,

@@ -4,14 +4,11 @@ import { NButton, NSpace, useMessage, useDialog } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import { useFilesStore } from '@/stores/hermes/files'
 import * as monaco from 'monaco-editor'
+import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker'
 
-// Configure Monaco workers using import.meta.url
 ;(self as any).MonacoEnvironment = {
-  getWorker(_: any, _label: string) {
-    return new Worker(
-      new URL('monaco-editor/esm/vs/editor/editor.worker.js', import.meta.url),
-      { type: 'module' }
-    )
+  getWorker() {
+    return new EditorWorker()
   },
 }
 

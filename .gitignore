@@ -6,7 +6,6 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
-package-lock.json
 node_modules
 dist
 dist-ssr
@@ -18,6 +17,8 @@ ROADMAP.md
 packages/server/data/
 packages/server/node_modules/
 .hermes-web-ui/
+.token
+.token-*/
 hermes_data/
 hermes-dependencies.md
 # Editor directories and files

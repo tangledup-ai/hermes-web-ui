@@ -1,26 +1,47 @@
 services:
   hermes-agent:
-    image: ${HERMES_AGENT_IMAGE:-nousresearch/hermes-agent:latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: hermes-runtime
+      args:
+        BASE_IMAGE: ${HERMES_AGENT_IMAGE:-nousresearch/hermes-agent@sha256:0baca7f8fc79c3cac0b06d3537e8d2e98b5ee1283f2d7d73a763d42cabfa579b}
+    image: ${HERMES_AGENT_RUNTIME_IMAGE:-hermes-agent-local:latest}
     container_name: ${HERMES_AGENT_CONTAINER_NAME:-hermes-agent}
+    command: ["gateway", "run"]
+    security_opt:
+      - no-new-privileges:true
     volumes:
-      - ${HERMES_DATA_DIR:-./hermes_data}:/home/agent/.hermes
-      - hermes-agent-src:/opt/hermes
+      - ${HERMES_DATA_DIR:-./hermes_data}:/opt/data
     environment:
-      - HERMES_HOME=/home/agent/.hermes
+      - HERMES_HOME=/opt/data
+      - HERMES_UID=${HERMES_UID:-10000}
+      - HERMES_GID=${HERMES_GID:-10000}
+      - API_SERVER_HOST=0.0.0.0
+      - API_SERVER_PORT=${API_SERVER_PORT:-8642}
+      - API_SERVER_KEY=${API_SERVER_KEY:-}
     stdin_open: true
     tty: true
     restart: unless-stopped
     ports:
-      - "8642-8670:8642-8670"
+      - "${HERMES_GATEWAY_BIND_HOST:-127.0.0.1}:8642-8670:8642-8670"
 
   hermes-webui:
     build:
       context: .
       dockerfile: Dockerfile
+      target: studio
       args:
-        BASE_IMAGE: ${HERMES_AGENT_IMAGE:-nousresearch/hermes-agent:latest}
+        BASE_IMAGE: ${HERMES_AGENT_IMAGE:-nousresearch/hermes-agent@sha256:0baca7f8fc79c3cac0b06d3537e8d2e98b5ee1283f2d7d73a763d42cabfa579b}
+        HERMES_UID: ${HERMES_UID:-10000}
+        HERMES_GID: ${HERMES_GID:-10000}
     image: ${WEBUI_IMAGE:-hermes-web-ui-local:latest}
     container_name: ${WEBUI_CONTAINER_NAME:-hermes-webui}
+    user: "${HERMES_UID:-10000}:${HERMES_GID:-10000}"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     entrypoint: ["node", "dist/server/index.js"]
     depends_on:
       - hermes-agent
@@ -29,14 +50,16 @@ services:
     volumes:
       - ${HERMES_DATA_DIR:-./hermes_data}:/home/agent/.hermes
       - ${HERMES_DATA_DIR:-./hermes_data}/hermes-web-ui:/home/agent/.hermes-web-ui
-      - hermes-agent-src:/opt/hermes
     environment:
       - PORT=${PORT:-6060}
+      - BIND_HOST=${BIND_HOST:-0.0.0.0}
       - HERMES_HOME=/home/agent/.hermes
+      - HERMES_WEB_UI_HOME=/home/agent/.hermes-web-ui
       - HERMES_BIN=${HERMES_BIN:-/opt/hermes/.venv/bin/hermes}
+      - HERMES_GATEWAY_HOST=hermes-agent
+      - API_SERVER_PORT=${API_SERVER_PORT:-8642}
+      - API_SERVER_KEY=${API_SERVER_KEY:-}
       - AUTH_DISABLED=${AUTH_DISABLED:-false}
+      - CORS_ORIGINS=${CORS_ORIGINS:-}
       - PATH=/opt/hermes/.venv/bin:/opt/data/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
     restart: unless-stopped
-
-volumes:
-  hermes-agent-src:

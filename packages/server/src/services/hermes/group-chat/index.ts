@@ -1,6 +1,7 @@
-import { Server, Socket, Namespace } from 'socket.io'
+import { Server, Socket, Namespace, type ServerOptions } from 'socket.io'
 import type { Server as HttpServer } from 'http'
-import { getToken } from '../../../services/auth'
+import { authenticateSocket } from '../../../modules/studio/middleware/socket-auth'
+import { acceptsRealtimeOrigin, corsOrigin } from '../../../modules/studio/middleware/client-origin'
 import { logger } from '../../../services/logger'
 import { getDb } from '../../../db'
 import { AgentClients } from './agent-clients'
@@ -423,10 +424,13 @@ export class GroupChatServer {
         this.storage.init()
         const servers = Array.isArray(httpServers) ? httpServers : [httpServers]
 
-        this.io = new Server(servers[0], {
-            cors: { origin: '*' }
-        })
-        servers.slice(1).forEach((httpServer) => this.io.attach(httpServer))
+        const options: Partial<ServerOptions> = {
+            cors: { origin: (origin, done) => done(null, corsOrigin(origin) ?? false) },
+            allowRequest: (request, done) => done(null, acceptsRealtimeOrigin(request)),
+            destroyUpgrade: false,
+        }
+        this.io = new Server(servers[0], options)
+        servers.slice(1).forEach((httpServer) => this.io.attach(httpServer, options))
         this.nsp = this.io.of('/group-chat')
         this.nsp.use(this.authMiddleware.bind(this))
         this.nsp.on('connection', this.onConnection.bind(this))
@@ -517,21 +521,20 @@ export class GroupChatServer {
     // ─── Auth ───────────────────────────────────────────────────
 
     private async authMiddleware(socket: Socket, next: (err?: Error) => void): Promise<void> {
-        const authToken = await getToken()
-        const token = socket.handshake.auth.token || socket.handshake.query.token || ''
-        if (authToken) {
-            if (token !== authToken) {
-                return next(new Error('Unauthorized'))
-            }
+        const token = socket.handshake.auth?.token || socket.handshake.query.token
+        try {
+            if (await authenticateSocket(socket, token)) return next()
+        } catch {
+            return next(new Error('Authentication unavailable'))
         }
-        next()
+        next(new Error('Unauthorized'))
     }
 
     // ─── Connection ─────────────────────────────────────────────
 
     private onConnection(socket: Socket): void {
         const auth = socket.handshake.auth as { userId?: string; name?: string; description?: string }
-        const userId = auth.userId || socket.id
+        const userId = socket.data.studioUserId ? String(socket.data.studioUserId) : auth.userId || socket.id
         const userName = auth.name || `User-${userId.slice(0, 6)}`
         const description = auth.description || ''
 

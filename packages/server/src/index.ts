@@ -1,24 +1,31 @@
-import Koa from 'koa'
-import cors from '@koa/cors'
-import bodyParser from '@koa/bodyparser'
-import serve from 'koa-static'
-import send from 'koa-send'
+import type Koa from 'koa'
 import os from 'os'
 import { resolve } from 'path'
 import { mkdir } from 'fs/promises'
 import { readFileSync } from 'fs'
 import { config } from './config'
-import { getToken, requireAuth } from './services/auth'
+import { getToken } from './services/auth'
 import { initLoginLimiter } from './services/login-limiter'
 import { initGatewayManager, getGatewayManagerInstance } from './services/gateway-bootstrap'
 import { bindShutdown } from './services/shutdown'
 import { setupTerminalWebSocket } from './routes/hermes/terminal'
 import { startVersionCheck } from './routes/health'
-import { registerRoutes } from './routes'
+import { createHttpApp } from './bootstrap/http'
+import { McuTurns } from './modules/speech/mcu-turns'
+import { mcuBackend } from './modules/speech/mcu-backend'
+import { registerMcuSocket } from './modules/speech/mcu-socket'
+import { asrWebSocketPath, diarizeWebSocketPath, setupMeetingAsrWebSocket } from './modules/meetings/asr-websocket'
+import { MeetingLive, registerMeetingLiveSocket } from './modules/meetings/live'
+import { MeetingFileJobs } from './modules/meetings/file-jobs'
+import { MeetingAssist } from './modules/meetings/assist'
+import { registerMeetingAssistSocket } from './modules/meetings/assist-socket'
+import { realtimeRequestUrl } from './modules/studio/middleware/client-origin'
+import { omniRealtimePath, setupOmniRealtime } from './modules/realtime/websocket'
 import { setGroupChatServer } from './routes/hermes/group-chat'
 import { setChatRunServer } from './routes/hermes/chat-run'
 import { GroupChatServer } from './services/hermes/group-chat'
 import { ChatRunSocket } from './services/hermes/chat-run-socket'
+import { getHermesHome } from './services/hermes/hermes-profile'
 import { logger } from './services/logger'
 
 // Injected by esbuild at build time; fallback to reading package.json in dev mode
@@ -75,12 +82,12 @@ function safeNetworkInterfaces() {
 
 export async function bootstrap() {
   console.log(`hermes-web-ui v${APP_VERSION} starting...`)
+  process.env.HERMES_HOME = getHermesHome()
   await mkdir(config.uploadDir, { recursive: true })
   await mkdir(config.dataDir, { recursive: true })
 
   const authToken = await getToken()
   await initLoginLimiter()
-  const app = new Koa()
 
   await initGatewayManager()
   console.log('[bootstrap] gateway manager initialized')
@@ -97,32 +104,12 @@ export async function bootstrap() {
   await syncAllHermesSessionsOnStartup()
   console.log('[bootstrap] Hermes session sync completed')
 
-  app.use(cors({ origin: config.corsOrigins }))
-  app.use(bodyParser())
-  console.log('[bootstrap] cors + bodyParser registered')
-
-  // Register all routes (handles auth internally)
-  const proxyMiddleware = registerRoutes(app, requireAuth(authToken))
-  app.use(proxyMiddleware)
-  console.log('[bootstrap] routes registered')
-
-  if (authToken) {
-    console.log(`Auth enabled — token: ${authToken}`)
-    logger.info('Auth enabled — token: %s', authToken)
-  }
-
-  // SPA fallback
-  const distDir = resolve(__dirname, '..', 'client')
-  app.use(serve(distDir))
-  app.use(async (ctx) => {
-    if (!ctx.path.startsWith('/api') &&
-      ctx.path !== '/health' &&
-      ctx.path !== '/upload' &&
-      ctx.path !== '/webhook') {
-      await send(ctx, 'index.html', { root: distDir })
-    }
-  })
-  console.log('[bootstrap] SPA fallback registered')
+  const mcuTurns = new McuTurns(mcuBackend)
+  const meetingLive = new MeetingLive()
+  const meetingFileJobs = new MeetingFileJobs()
+  const meetingAssist = new MeetingAssist()
+  const app = createHttpApp(authToken, resolve(__dirname, '..', 'client'), mcuTurns, meetingLive, meetingFileJobs, meetingAssist)
+  if (authToken) logger.info('Auth enabled')
 
   // Start server using the configured bind host. Default is IPv4 for WSL stability.
   const listenResult = await listenWithFallback(app, config.port, config.host)
@@ -130,11 +117,16 @@ export async function bootstrap() {
   servers = listenResult.servers
   console.log('[bootstrap] app.listen called')
 
-  setupTerminalWebSocket(servers)
+  const closeTerminal = setupTerminalWebSocket(servers)
+  const closeMeetingAsr = setupMeetingAsrWebSocket(servers, undefined, meetingLive)
+  const closeOmni = setupOmniRealtime(servers)
   console.log('[bootstrap] terminal websocket setup')
 
   // Group chat Socket.IO (must be after server is created)
   const groupChatServer = new GroupChatServer(servers)
+  registerMcuSocket(groupChatServer.getIO(), mcuTurns)
+  registerMeetingLiveSocket(groupChatServer.getIO(), meetingLive)
+  registerMeetingAssistSocket(groupChatServer.getIO(), meetingAssist)
   setGroupChatServer(groupChatServer)
   groupChatServer.setGatewayManager(getGatewayManagerInstance())
 
@@ -150,11 +142,12 @@ export async function bootstrap() {
   sessionDeleter.start(activeProfile)
   console.log('[bootstrap] session deleter started, profile=%s', activeProfile)
 
-  // Catch-all: destroy upgrade requests not handled by terminal or Socket.IO
+  // Catch-all: destroy upgrades outside the registered realtime endpoints.
   servers.forEach((httpServer) => {
     httpServer.on('upgrade', (req: any, socket: any) => {
-      const url = new URL(req.url || '', `http://${req.headers.host}`)
-      if (url.pathname !== '/api/hermes/terminal' && !url.pathname.startsWith('/socket.io/')) {
+      const path = realtimeRequestUrl(req)?.pathname
+      const terminalUpgrade = closeTerminal && path === '/api/hermes/terminal'
+      if (!terminalUpgrade && path !== asrWebSocketPath && path !== diarizeWebSocketPath && path !== omniRealtimePath && !path?.startsWith('/socket.io/')) {
         socket.destroy()
       }
     })
@@ -163,7 +156,7 @@ export async function bootstrap() {
   const interfaces = safeNetworkInterfaces()
   const localIp = Object.values(interfaces).flat().find(i => i?.family === 'IPv4' && !i?.internal)?.address || 'localhost'
   console.log(`Server: http://localhost:${config.port} (LAN: http://${localIp}:${config.port})`)
-  console.log(`Log: ~/.hermes-web-ui/logs/server.log`)
+  console.log(`Log: ${config.logFile}`)
   logger.info('Server: http://localhost:%d (LAN: http://%s:%d)', config.port, localIp, config.port)
 
   // Restore group chat agents after server is ready.
@@ -176,8 +169,13 @@ export async function bootstrap() {
     })
   })
 
-  bindShutdown(servers, groupChatServer, chatRunServer)
+  bindShutdown(servers, groupChatServer, chatRunServer, async () => {
+    meetingFileJobs.close()
+    meetingAssist.close()
+    await Promise.all([closeTerminal?.(), closeMeetingAsr(), closeOmni()])
+  })
   startVersionCheck()
+  if (process.connected) process.send?.({ type: 'studio-ready' }, () => {})
 }
 
 bootstrap()

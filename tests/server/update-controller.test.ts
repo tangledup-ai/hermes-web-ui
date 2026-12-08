@@ -36,15 +36,30 @@ describe('update controller', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.clearAllMocks()
+    vi.stubEnv('HERMES_WEB_UI_MANAGED_BY_IMAGE', 'false')
   })
 
   afterEach(() => {
     vi.useRealTimers()
+    vi.unstubAllEnvs()
     if (originalPort === undefined) {
       delete process.env.PORT
     } else {
       process.env.PORT = originalPort
     }
+  })
+
+  it('keeps image-managed installations on their image update path', async () => {
+    vi.stubEnv('HERMES_WEB_UI_MANAGED_BY_IMAGE', 'true')
+    const { handleUpdate, mocks } = await loadUpdateController()
+    const ctx = createMockCtx()
+
+    await handleUpdate(ctx)
+
+    expect(ctx.status).toBe(409)
+    expect(ctx.body).toMatchObject({ success: false })
+    expect(mocks.execFileSync).not.toHaveBeenCalled()
+    expect(mocks.spawn).not.toHaveBeenCalled()
   })
 
   it('updates using npm from PATH and restarts via global prefix', async () => {

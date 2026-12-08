@@ -1,4 +1,4 @@
-import { request } from './client'
+import { getApiKey, request } from './client'
 
 export interface AuthStatus {
   hasPasswordLogin: boolean
@@ -11,10 +11,19 @@ export async function fetchAuthStatus(): Promise<AuthStatus> {
   return res.json()
 }
 
+export async function fetchCurrentUsername(): Promise<string> {
+  const { user } = await request<{ user: { username: string } }>('/api/auth/me')
+  return user.username
+}
+
 export async function loginWithPassword(username: string, password: string): Promise<string> {
+  const previousToken = getApiKey()
   const res = await fetch('/api/auth/login', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...(previousToken ? { Authorization: `Bearer ${previousToken}` } : {}),
+    },
     body: JSON.stringify({ username, password }),
   })
   if (!res.ok) {

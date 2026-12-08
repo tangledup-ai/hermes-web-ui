@@ -21,6 +21,11 @@ const router = createRouter({
       component: () => import('@/views/hermes/HistoryView.vue'),
     },
     {
+      path: '/hermes/meeting',
+      name: 'hermes.meeting',
+      component: () => import('@/views/hermes/MeetingsView.vue'),
+    },
+    {
       path: '/hermes/jobs',
       name: 'hermes.jobs',
       component: () => import('@/views/hermes/JobsView.vue'),

@@ -39,9 +39,11 @@ async function loadModelContext() {
 describe('getModelContextLength', () => {
   beforeEach(() => {
     homeDir = mkdtempSync(join(tmpdir(), 'hwui-model-context-'))
+    vi.stubEnv('HERMES_HOME', hermesPath())
   })
 
   afterEach(() => {
+    vi.unstubAllEnvs()
     vi.doUnmock('os')
     if (homeDir) rmSync(homeDir, { recursive: true, force: true })
     homeDir = ''

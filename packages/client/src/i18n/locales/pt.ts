@@ -16,7 +16,7 @@ export default {
     invalidCredentials: 'Nome de usuario ou senha incorretos',
     tooManyAttempts: 'Muitas tentativas falhadas, por favor tente novamente mais tarde',
     passwordMismatch: 'As senhas nao conferem',
-    passwordTooShort: 'A senha deve ter pelo menos 6 caracteres',
+    passwordTooShort: 'A senha deve ter pelo menos 8 caracteres',
     setupSuccess: 'Login por senha configurado com sucesso',
     passwordChanged: 'Senha alterada com sucesso',
     passwordRemoved: 'Login por senha removido',

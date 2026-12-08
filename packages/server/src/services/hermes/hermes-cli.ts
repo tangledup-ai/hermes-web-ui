@@ -2,6 +2,7 @@ import { execFile, spawn } from 'child_process'
 import { existsSync } from 'fs'
 import { promisify } from 'util'
 import { logger } from '../logger'
+import { listProfileNames } from './hermes-profile'
 
 const execFileAsync = promisify(execFile)
 
@@ -377,10 +378,33 @@ export interface HermesProfileDetail {
   hasSoulMd: boolean
 }
 
+const PROFILE_REFRESH_MS = 3000
+let profileCatalog: { key: string; rows: HermesProfile[] } | undefined
+let profileRefresh: { key: string; promise: Promise<HermesProfile[]>; nextAt: number } | undefined
+
 /**
- * List all profiles
+ * Reuse the last catalog while the CLI refreshes model and gateway metadata.
+ * Profile additions and removals invalidate the catalog immediately.
  */
 export async function listProfiles(): Promise<HermesProfile[]> {
+  const key = listProfileNames().join(',')
+  const cached = profileCatalog?.key === key ? profileCatalog.rows : undefined
+  if (profileRefresh?.key !== key || Date.now() >= profileRefresh.nextAt) {
+    const pending = loadProfileCatalog().then(rows => {
+      if (profileRefresh?.promise === pending) profileCatalog = { key, rows }
+      return rows
+    }).finally(() => {
+      if (profileRefresh?.promise === pending) profileRefresh.nextAt = Date.now() + PROFILE_REFRESH_MS
+    })
+    profileRefresh = { key, promise: pending, nextAt: Infinity }
+    // A refresh failure leaves the last successful snapshot available.
+    void pending.catch(() => {})
+  }
+  const rows = cached ?? await profileRefresh.promise
+  return rows.map(row => ({ ...row }))
+}
+
+async function loadProfileCatalog(): Promise<HermesProfile[]> {
   try {
     const { stdout } = await execFileAsync(HERMES_BIN, ['profile', 'list'], {
       timeout: 10000,
@@ -394,14 +418,14 @@ export async function listProfiles(): Promise<HermesProfile[]> {
     for (const line of lines) {
       if (line.startsWith(' Profile') || line.match(/^ ─/)) continue
 
-      const match = line.match(/^\s+(◆)?(.+?)\s+(\S+)\s{2,}(\S+)\s{2,}(.*)$/)
+      const match = line.match(/^\s+(◆)?(.+?)\s+(\S+)\s{2,}(\S+)(?:\s{2,}(\S+))?(?:\s{2,}.*)?$/)
       if (match) {
         profiles.push({
           name: match[2],
           active: !!match[1],
           model: match[3],
           gateway: match[4],
-          alias: match[5].trim() === '—' ? '' : match[5].trim(),
+          alias: !match[5] || match[5] === '—' ? '' : match[5],
         })
       }
     }

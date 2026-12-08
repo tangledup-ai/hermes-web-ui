@@ -2,16 +2,17 @@
 import { spawn, execSync } from 'child_process'
 import { resolve, dirname, join } from 'path'
 import { fileURLToPath } from 'url'
-import { readFileSync, writeFileSync, unlinkSync, mkdirSync, openSync, chmodSync, statSync } from 'fs'
-import { randomBytes } from 'crypto'
+import { readFileSync, writeFileSync, unlinkSync, mkdirSync, openSync, closeSync, chmodSync, statSync } from 'fs'
 import { homedir } from 'os'
+import { createServer, isIPv6 } from 'node:net'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const serverEntry = resolve(__dirname, '..', 'dist', 'server', 'index.js')
 const pkgDir = resolve(__dirname, '..')
 const pkg = JSON.parse(readFileSync(resolve(pkgDir, 'package.json'), 'utf-8'))
 const VERSION = pkg.version
-const PID_DIR = resolve(homedir(), '.hermes-web-ui')
+const configuredHome = process.env.HERMES_WEB_UI_HOME?.trim() || process.env.HERMES_WEBUI_STATE_DIR?.trim()
+const PID_DIR = configuredHome ? resolve(configuredHome) : resolve(homedir(), '.hermes-web-ui')
 const PID_FILE = join(PID_DIR, 'server.pid')
 const LOG_FILE = join(PID_DIR, 'server.log')
 const TOKEN_FILE = join(PID_DIR, '.token')
@@ -27,25 +28,13 @@ function ensureNativeModules() {
 }
 
 function getToken() {
+  if (process.env.AUTH_DISABLED === '1' || process.env.AUTH_DISABLED === 'true') return null
+  if (process.env.AUTH_TOKEN) return process.env.AUTH_TOKEN
   try {
     return readFileSync(TOKEN_FILE, 'utf-8').trim()
   } catch {
     return null
   }
-}
-
-function ensureToken() {
-  // If AUTH_DISABLED or AUTH_TOKEN is set, let server handle it
-  if (process.env.AUTH_DISABLED === '1' || process.env.AUTH_DISABLED === 'true') return null
-  if (process.env.AUTH_TOKEN) return process.env.AUTH_TOKEN
-
-  let token = getToken()
-  if (!token) {
-    mkdirSync(dirname(TOKEN_FILE), { recursive: true })
-    token = randomBytes(32).toString('hex')
-    writeFileSync(TOKEN_FILE, token + '\n', { mode: 0o600 })
-  }
-  return token
 }
 
 function getNodeBinDir() {
@@ -148,44 +137,44 @@ function removePid() {
   try { unlinkSync(PID_FILE) } catch {}
 }
 
-function startDaemon(port) {
+function checkListenAddress(port, host) {
+  return new Promise((resolve, reject) => {
+    const probe = createServer()
+    probe.once('error', reject)
+    probe.listen({ port, host, exclusive: true }, () => probe.close(resolve))
+  })
+}
+
+function openBrowser(url) {
+  const command = process.platform === 'win32' ? 'rundll32.exe'
+    : process.platform === 'darwin' ? 'open' : 'xdg-open'
+  const args = process.platform === 'win32' ? ['url.dll,FileProtocolHandler', url] : [url]
+  const browser = spawn(command, args, { stdio: 'ignore', windowsHide: true })
+  browser.on('error', () => {})
+  browser.unref()
+}
+
+async function startDaemon(port) {
   const existing = getPid()
   if (existing && isRunning(existing)) {
     console.log(`  ✗ hermes-web-ui is already running (PID: ${existing})`)
     console.log(`    Use "hermes-web-ui stop" to stop it first`)
     process.exit(1)
   }
-  removePid()
-
-  // Check if port is already in use
+  const host = process.env.BIND_HOST?.trim() || '0.0.0.0'
   try {
-    const isWin = process.platform === 'win32'
-    let pids = ''
-    if (isWin) {
-      const out = execSync(`netstat -aon | findstr :${port}`, { encoding: 'utf-8' }).trim()
-      const lines = out.split('\n').filter(l => l.includes('LISTENING'))
-      pids = [...new Set(lines.map(l => l.trim().split(/\s+/).pop()).filter(Boolean))].join(' ')
-    } else {
-      pids = execSync(`lsof -ti:${port}`, { encoding: 'utf-8' }).trim()
-    }
-    if (pids) {
-      console.log(`  ⚠ Port ${port} is in use by PID(s): ${pids}, killing...`)
-      if (isWin) {
-        execSync(`taskkill /F /PID ${pids.split(' ').join(' /PID ')}`, { encoding: 'utf-8' })
-      } else {
-        execSync(`kill -9 ${pids}`, { encoding: 'utf-8' })
-      }
-      // Brief wait for port to be released
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500)
-    }
-  } catch {
-    // Port is free
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid port')
+    await checkListenAddress(port, host)
+  } catch (err) {
+    console.error(`  ✗ Cannot listen on ${host}:${port}: ${err.message}`)
+    process.exitCode = 1
+    return
   }
+  removePid()
 
   mkdirSync(PID_DIR, { recursive: true })
 
   ensureNativeModules()
-  const token = ensureToken()
 
   // Rotate log if over 3MB — keep last 2000 lines
   const MAX_LOG_SIZE = 3 * 1024 * 1024
@@ -204,74 +193,47 @@ function startDaemon(port) {
   const logStream = openSync(LOG_FILE, 'a')
   const child = spawn(process.execPath, [serverEntry], {
     detached: true,
-    stdio: ['ignore', logStream, logStream],
-    env: { ...process.env, NODE_ENV: 'production', PORT: String(port), AUTH_TOKEN: token },
+    stdio: ['ignore', logStream, logStream, 'ipc'],
+    env: { ...process.env, NODE_ENV: 'production', PORT: String(port) },
     windowsHide: true,
   })
+  closeSync(logStream)
 
-  child.on('error', (err) => {
-    console.error(`  ✗ Failed to start: ${err.message}`)
-    removePid()
-    process.exit(1)
-  })
+  const localHost = host === '0.0.0.0' ? '127.0.0.1' : host === '::' ? '::1' : host
+  const url = `http://${isIPv6(localHost) ? `[${localHost}]` : localHost}:${port}`
+  const timeout = setTimeout(() => {
+    console.error(`  ⚠ Server startup timed out after 30s. Check log: ${LOG_FILE}`)
+    detach()
+    process.exitCode = 1
+  }, 30000)
 
-  child.unref()
-  writePid(child.pid)
-
-  // Poll health endpoint until server is ready (setTimeout to avoid overlapping requests)
-  const healthUrl = `http://127.0.0.1:${port}/health`
-  const maxWait = 30000
-  const interval = 500
-  let waited = 0
-
-  console.log(`  ⏳ Starting hermes-web-ui (PID: ${child.pid}, port: ${port})...`)
-
-  function poll() {
-    waited += interval
-    if (!isRunning(child.pid)) {
-      console.log('  ✗ Failed to start hermes-web-ui')
-      console.log(`    Check log: ${LOG_FILE}`)
-      removePid()
-      process.exit(1)
-      return
-    }
-
-    fetch(healthUrl).then(res => {
-      if (res.ok) {
-        const url = token
-          ? `http://localhost:${port}/#/?token=${token}`
-          : `http://localhost:${port}`
-        console.log(`  ✓ hermes-web-ui started`)
-        console.log(`    ${url}`)
-        console.log(`    Log: ${LOG_FILE}`)
-        const isWin = process.platform === 'win32'
-        const cmd = isWin ? `start ${url}` : process.platform === 'darwin' ? `open ${url}` : `xdg-open ${url}`
-        try { execSync(cmd, { stdio: 'ignore' }) } catch {}
-      } else if (waited < maxWait) {
-        setTimeout(poll, interval)
-      } else {
-        console.log(`  ⚠ Server process is running but health check failed after ${maxWait / 1000}s`)
-        console.log(`    Check log: ${LOG_FILE}`)
-        const url = token
-          ? `http://localhost:${port}/#/?token=${token}`
-          : `http://localhost:${port}`
-        console.log(`    ${url}`)
-      }
-    }).catch(() => {
-      if (waited < maxWait) {
-        setTimeout(poll, interval)
-      } else {
-        console.log(`  ⚠ Server process is running but health check failed after ${maxWait / 1000}s`)
-        console.log(`    Check log: ${LOG_FILE}`)
-        const url = token
-          ? `http://localhost:${port}/#/?token=${token}`
-          : `http://localhost:${port}`
-        console.log(`    ${url}`)
-      }
-    })
+  function detach() {
+    clearTimeout(timeout)
+    child.off('exit', onStartupExit)
+    if (child.connected) child.disconnect()
+    child.unref()
   }
 
-  setTimeout(poll, interval)
+  function onStartupExit() {
+    detach()
+    if (getPid() === child.pid) removePid()
+    console.error(`  ✗ Failed to start hermes-web-ui. Check log: ${LOG_FILE}`)
+    process.exitCode = 1
+  }
+
+  child.once('error', onStartupExit)
+  child.once('exit', onStartupExit)
+  child.once('message', (message) => {
+    if (message?.type !== 'studio-ready') return
+    detach()
+    console.log(`  ✓ hermes-web-ui started\n    ${url}\n    Log: ${LOG_FILE}`)
+    const token = getToken()
+    openBrowser(token ? `${url}/#/?token=${encodeURIComponent(token)}` : url)
+  })
+  if (child.pid) {
+    writePid(child.pid)
+    console.log(`  ⏳ Starting hermes-web-ui (PID: ${child.pid}, port: ${port})...`)
+  }
 }
 
 function stopDaemon() {

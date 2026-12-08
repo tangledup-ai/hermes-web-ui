@@ -4,6 +4,8 @@ import * as ctrl from '../../controllers/hermes/profiles'
 export const profileRoutes = new Router()
 
 profileRoutes.get('/api/hermes/profiles', ctrl.list)
+profileRoutes.get('/api/app/profiles', ctrl.list)
+profileRoutes.get('/api/hermes/profiles/runtime-statuses', ctrl.runtimeStatuses)
 profileRoutes.post('/api/hermes/profiles', ctrl.create)
 profileRoutes.get('/api/hermes/profiles/:name', ctrl.get)
 profileRoutes.delete('/api/hermes/profiles/:name', ctrl.remove)

@@ -16,7 +16,7 @@ export default {
     invalidCredentials: 'Nombre de usuario o contrasena incorrectos',
     tooManyAttempts: 'Demasiados intentos fallidos, por favor intente mas tarde',
     passwordMismatch: 'Las contrasenas no coinciden',
-    passwordTooShort: 'La contrasena debe tener al menos 6 caracteres',
+    passwordTooShort: 'La contrasena debe tener al menos 8 caracteres',
     setupSuccess: 'Login con contrasena configurado correctamente',
     passwordChanged: 'Contrasena cambiada correctamente',
     passwordRemoved: 'Login con contrasena eliminado',

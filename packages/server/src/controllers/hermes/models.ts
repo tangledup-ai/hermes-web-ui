@@ -1,7 +1,7 @@
 import { readFile } from 'fs/promises'
 import { existsSync, readFileSync } from 'fs'
 import { getActiveEnvPath, getActiveAuthPath } from '../../services/hermes/hermes-profile'
-import { readConfigYaml, writeConfigYaml, fetchProviderModels, buildModelGroups, PROVIDER_ENV_MAP } from '../../services/config-helpers'
+import { readConfigYaml, writeConfigYaml, fetchProviderModels, buildModelGroups, PROVIDER_ENV_MAP, readEnvAssignment } from '../../services/config-helpers'
 import { buildProviderModelMap, PROVIDER_PRESETS } from '../../shared/providers'
 import { getCopilotModelsDetailed, resolveCopilotOAuthToken, type CopilotModelMeta } from '../../services/hermes/copilot-models'
 import { readAppConfig } from '../../services/app-config'
@@ -47,15 +47,10 @@ export async function getAvailable(ctx: any) {
     let envContent = ''
     try { envContent = await readFile(getActiveEnvPath(), 'utf-8') } catch { }
 
+    const envGetValue = (key: string): string => readEnvAssignment(envContent, key)
     const envHasValue = (key: string): boolean => {
-      if (!key) return false
-      const match = envContent.match(new RegExp(`^${key}\\s*=\\s*(.+)`, 'm'))
-      return !!match && match[1].trim() !== '' && !match[1].trim().startsWith('#')
-    }
-    const envGetValue = (key: string): string => {
-      if (!key) return ''
-      const match = envContent.match(new RegExp(`^${key}\\s*=\\s*(.+)`, 'm'))
-      return match?.[1]?.trim() || ''
+      const value = envGetValue(key)
+      return !!value && !value.startsWith('#')
     }
     const addGroup = (provider: string, label: string, base_url: string, models: string[], api_key: string, builtin?: boolean, model_meta?: Record<string, { preview?: boolean; disabled?: boolean }>) => {
       if (seenProviders.has(provider)) return

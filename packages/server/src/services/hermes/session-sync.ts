@@ -6,16 +6,15 @@
  * Uses sessions-db.ts query logic to properly aggregate session chains.
  */
 import { readdirSync, existsSync } from 'fs'
-import { resolve, join } from 'path'
-import { homedir } from 'os'
+import { join } from 'path'
 import { randomBytes } from 'crypto'
-import { getProfileDir } from './hermes-profile'
+import { getHermesHome, getProfileDir } from './hermes-profile'
 import { createSession, addMessage, updateSession } from '../../db/hermes/session-store'
 import { getDb } from '../../db/index'
 import { logger } from '../logger'
 import { listSessionSummaries as listHermesSessionSummaries } from '../../db/hermes/sessions-db'
 
-const HERMES_BASE = resolve(homedir(), '.hermes')
+const HERMES_BASE = getHermesHome()
 const PROFILES_DIR = join(HERMES_BASE, 'profiles')
 
 /**

@@ -1,193 +1,262 @@
 import type { Context } from 'koa'
-import { getCredentials, setCredentials, verifyCredentials, deleteCredentials } from '../services/credentials'
-import { getToken } from '../services/auth'
+import { buildCredentials, isLegacyPassword, passwordMatches } from '../services/credentials'
 import { checkPassword, recordPasswordFailure, recordPasswordSuccess, extractIp, getLockedIps, unlockIp, unlockAll } from '../services/login-limiter'
+import { listProfileNames } from '../services/hermes/hermes-profile'
+import { accessibleProfiles, currentProfile, loginIdentity } from '../modules/studio/middleware/account-auth'
+import { accountById, accountByUsername, changeAccount, createAccount, hasAccounts, initializeOwner, listAccounts, removeAccount, selectAccountProfile } from '../modules/studio/repositories/accounts'
+import type { Account, AccountRole, AccountStatus } from '../modules/studio/repositories/accounts'
+import { closeInvalidRealtimeSessions, currentLoginIdentity, ensureLegacyOwner, issueLoginSession, revokeLoginSession } from '../modules/studio/services/login-sessions'
+import { isBlockedPassword } from '../modules/studio/services/password-policy'
 
-/**
- * GET /api/auth/status
- * Check if username/password login is configured (public).
- */
+function publicAccount(user: Account) {
+  const { id, username, role, status, created_at, updated_at, last_login_at } = user
+  const activeProfile = currentProfile(user)
+  return { id, username, role, status, created_at, updated_at, last_login_at,
+    activeProfile, active_profile: activeProfile, profiles: accessibleProfiles(user) }
+}
+
+function fail(ctx: Context, status: number, error: string): void {
+  ctx.status = status
+  ctx.body = { error }
+}
+
+function credentialsBody(ctx: Context): Record<string, unknown> {
+  const value = ctx.request.body
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+}
+
+function validUsername(value: unknown): value is string {
+  return typeof value === 'string' && value.trim() === value && value.length >= 2 &&
+    value.length <= 128 && !/[\p{Cc}]/u.test(value) && !/^tp_/i.test(value)
+}
+
+function boundedPassword(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && Buffer.byteLength(value) <= 1024
+}
+
+function validNewPassword(value: unknown): value is string {
+  return boundedPassword(value) && Array.from(value).length >= 8
+}
+
+const blockedPasswordError = 'Choose a stronger password'
+
+const unknownAccount = { username: '', salt: 's2:' + '0'.repeat(32), password_hash: '0'.repeat(128), created_at: 0 }
+
 export async function authStatus(ctx: Context) {
-  const cred = await getCredentials()
-  ctx.body = {
-    hasPasswordLogin: !!cred,
-    username: cred?.username || null,
-  }
+  await ensureLegacyOwner()
+  const configured = hasAccounts()
+  ctx.body = { hasPasswordLogin: configured, hasUsers: configured, username: null, wechatLoginEnabled: false }
 }
 
-/**
- * POST /api/auth/login
- * Authenticate with username/password (public).
- * Returns the static token on success.
- */
 export async function login(ctx: Context) {
-  const { username, password } = ctx.request.body as { username?: string; password?: string }
-  if (!username || !password) {
-    ctx.status = 400
-    ctx.body = { error: 'Username and password are required' }
-    return
+  const { username, password } = credentialsBody(ctx)
+  if (typeof username !== 'string' || !username || username.length > 128 || !boundedPassword(password)) {
+    return fail(ctx, 400, 'Username and password are required')
   }
-
   const ip = extractIp(ctx)
-  const result = checkPassword(ip)
-  if (!result.allowed) {
-    ctx.status = result.status
-    ctx.body = { error: 'Too many login attempts, please try again later' }
-    return
-  }
+  const limit = checkPassword(ip)
+  if (!limit.allowed) return fail(ctx, limit.status, 'Too many login attempts, please try again later')
 
-  const valid = await verifyCredentials(username, password)
-  if (!valid) {
+  await ensureLegacyOwner()
+  let account = accountByUsername(username)
+  const valid = await passwordMatches(account ?? unknownAccount, password)
+  if (!valid || account?.status !== 'active') {
     recordPasswordFailure(ip)
-    ctx.status = 401
-    ctx.body = { error: 'Invalid username or password' }
-    return
+    return fail(ctx, 401, 'Invalid username or password')
   }
 
-  const token = await getToken()
-  if (!token) {
-    ctx.status = 500
-    ctx.body = { error: 'Auth is disabled on this server' }
-    return
+  if (isLegacyPassword(account)) {
+    const { password_hash, salt } = await buildCredentials(account.username, password)
+    if (!changeAccount({ ...account, password_hash, salt }, true)) return fail(ctx, 401, 'Invalid username or password')
+    account = accountById(account.id)
+    if (!account) return fail(ctx, 401, 'Invalid username or password')
+    closeInvalidRealtimeSessions()
   }
-
+  const previousToken = /^Bearer (\S+)$/i.exec(ctx.get('authorization'))?.[1]
+  const token = await issueLoginSession(account, previousToken)
+  if (!token) return fail(ctx, 401, 'Invalid username or password')
   recordPasswordSuccess(ip)
-  ctx.body = { token }
+  ctx.set('Cache-Control', 'no-store')
+  ctx.body = { token, userId: account.id, profiles: accessibleProfiles(account), activeProfile: currentProfile(account) }
 }
 
-/**
- * POST /api/auth/setup
- * Set up username/password (protected).
- */
 export async function setupPassword(ctx: Context) {
-  const { username, password } = ctx.request.body as { username?: string; password?: string }
-  if (!username || !password) {
-    ctx.status = 400
-    ctx.body = { error: 'Username and password are required' }
-    return
+  await ensureLegacyOwner()
+  if (hasAccounts()) return fail(ctx, 400, 'Password login is managed by user accounts')
+  const { username, password } = credentialsBody(ctx)
+  if (!validUsername(username) || !validNewPassword(password)) {
+    return fail(ctx, 400, 'A valid username and a password of at least 8 characters are required')
   }
-  if (username.length < 2) {
-    ctx.status = 400
-    ctx.body = { error: 'Username must be at least 2 characters' }
-    return
+  if (isBlockedPassword(password, username)) return fail(ctx, 400, blockedPasswordError)
+  const credentials = await buildCredentials(username, password)
+  initializeOwner(credentials)
+  if (accountByUsername(username)?.password_hash !== credentials.password_hash) {
+    return fail(ctx, 409, 'Studio is already configured')
   }
-  if (password.length < 6) {
-    ctx.status = 400
-    ctx.body = { error: 'Password must be at least 6 characters' }
-    return
-  }
-
-  await setCredentials(username, password)
+  closeInvalidRealtimeSessions()
   ctx.body = { success: true }
 }
 
-/**
- * POST /api/auth/change-password
- * Change password (protected).
- */
+export function currentUser(ctx: Context) {
+  const user = loginIdentity(ctx)?.user
+  if (!user) return fail(ctx, 404, 'User not found')
+  ctx.set('Cache-Control', 'no-store')
+  ctx.body = { user: publicAccount(user) }
+}
+
+export function logout(ctx: Context) {
+  const identity = loginIdentity(ctx)
+  if (!identity) return fail(ctx, 401, 'Unauthorized')
+  revokeLoginSession(identity)
+  ctx.body = { success: true }
+}
+
+export function selectProfile(ctx: Context) {
+  updateActiveProfile(ctx, credentialsBody(ctx).profile)
+}
+
+export function selectLegacyProfile(ctx: Context) {
+  updateActiveProfile(ctx, credentialsBody(ctx).name)
+}
+
+function updateActiveProfile(ctx: Context, profile: unknown) {
+  const user = loginIdentity(ctx)?.user
+  if (!user) return fail(ctx, 401, 'Unauthorized')
+  if (typeof profile !== 'string' || !accessibleProfiles(user).includes(profile)) {
+    return fail(ctx, 403, 'Profile is not available for this user')
+  }
+  if (!selectAccountProfile(user, profile)) return fail(ctx, 409, 'Account has changed')
+  ctx.body = { success: true, activeProfile: profile }
+}
+
 export async function changePassword(ctx: Context) {
-  const { currentPassword, newPassword } = ctx.request.body as { currentPassword?: string; newPassword?: string }
-  if (!currentPassword || !newPassword) {
-    ctx.status = 400
-    ctx.body = { error: 'Current password and new password are required' }
-    return
+  const identity = loginIdentity(ctx)
+  if (!identity) return fail(ctx, 401, 'Unauthorized')
+  const { user } = identity
+  const { currentPassword, newPassword } = credentialsBody(ctx)
+  if (!boundedPassword(currentPassword) || !validNewPassword(newPassword)) {
+    return fail(ctx, 400, 'Current password and a new password of at least 8 characters are required')
   }
-  if (newPassword.length < 6) {
-    ctx.status = 400
-    ctx.body = { error: 'New password must be at least 6 characters' }
-    return
-  }
-
-  const cred = await getCredentials()
-  if (!cred) {
-    ctx.status = 400
-    ctx.body = { error: 'Password login not configured' }
-    return
-  }
-
-  // Verify current password — use the username from stored credentials
-  const valid = await verifyCredentials(cred.username, currentPassword)
-  if (!valid) {
-    ctx.status = 400
-    ctx.body = { error: 'Current password is incorrect' }
-    return
-  }
-
-  await setCredentials(cred.username, newPassword)
+  if (!(await passwordMatches(user, currentPassword))) return fail(ctx, 400, 'Current password is incorrect')
+  if (isBlockedPassword(newPassword, user.username)) return fail(ctx, 400, blockedPasswordError)
+  const { password_hash, salt } = await buildCredentials(user.username, newPassword)
+  if (!currentLoginIdentity(identity)) return fail(ctx, 401, 'Unauthorized')
+  if (!changeAccount({ ...user, password_hash, salt }, true)) return fail(ctx, 409, 'Account has changed')
+  closeInvalidRealtimeSessions()
   ctx.body = { success: true }
 }
 
-/**
- * POST /api/auth/change-username
- * Change username (protected).
- */
 export async function changeUsername(ctx: Context) {
-  const { currentPassword, newUsername } = ctx.request.body as { currentPassword?: string; newUsername?: string }
-  if (!currentPassword || !newUsername) {
-    ctx.status = 400
-    ctx.body = { error: 'Current password and new username are required' }
-    return
-  }
-  if (newUsername.length < 2) {
-    ctx.status = 400
-    ctx.body = { error: 'Username must be at least 2 characters' }
-    return
-  }
-
-  const cred = await getCredentials()
-  if (!cred) {
-    ctx.status = 400
-    ctx.body = { error: 'Password login not configured' }
-    return
-  }
-
-  const valid = await verifyCredentials(cred.username, currentPassword)
-  if (!valid) {
-    ctx.status = 400
-    ctx.body = { error: 'Current password is incorrect' }
-    return
-  }
-
-  // Update username, keep the same password
-  await setCredentials(newUsername, currentPassword)
+  const identity = loginIdentity(ctx)
+  if (!identity) return fail(ctx, 401, 'Unauthorized')
+  const { user } = identity
+  const { currentPassword, newUsername } = credentialsBody(ctx)
+  if (!boundedPassword(currentPassword) || !validUsername(newUsername)) return fail(ctx, 400, 'Invalid username or password')
+  if (!(await passwordMatches(user, currentPassword))) return fail(ctx, 400, 'Current password is incorrect')
+  if (!currentLoginIdentity(identity)) return fail(ctx, 401, 'Unauthorized')
+  const existing = accountByUsername(newUsername)
+  if (existing && existing.id !== user.id) return fail(ctx, 409, 'Username already exists')
+  if (!changeAccount({ ...user, username: newUsername }, true)) return fail(ctx, 409, 'Account has changed')
+  closeInvalidRealtimeSessions()
   ctx.body = { success: true }
 }
 
-/**
- * DELETE /api/auth/password
- * Remove username/password login (protected).
- */
-export async function removePassword(ctx: Context) {
-  await deleteCredentials()
-  ctx.body = { success: true }
+export function removePassword(ctx: Context) {
+  fail(ctx, 400, 'Password login cannot be removed for user accounts')
 }
 
-/**
- * GET /api/auth/locked-ips
- * List all currently locked IPs (protected).
- */
-export async function listLockedIps(ctx: Context) {
-  const locks = getLockedIps()
-  ctx.body = { locks }
+function accountList() {
+  return listAccounts().map(publicAccount)
 }
 
-/**
- * DELETE /api/auth/locked-ips?ip=xxx
- * Unlock a specific IP. No ip param = unlock all.
- */
-export async function unlockIpHandler(ctx: Context) {
-  const ip = ctx.query.ip as string
-  if (ip) {
-    const found = unlockIp(ip)
-    if (!found) {
-      ctx.status = 404
-      ctx.body = { error: 'IP not locked' }
-      return
-    }
+export function listManagedUsers(ctx: Context) {
+  ctx.body = { users: accountList(), profiles: listProfileNames() }
+}
+
+interface Settings {
+  role: AccountRole
+  status: AccountStatus
+  profiles: string[]
+  activeProfile: string | null
+}
+
+function readSettings(body: Record<string, unknown>, user?: Account): Settings | null {
+  const { role = user?.role ?? 'admin', status = user?.status ?? 'active',
+    profiles = user ? JSON.parse(user.profiles) : [], defaultProfile = user?.active_profile ?? null } = body
+  const known = listProfileNames()
+  if ((role !== 'super_admin' && role !== 'admin') || (status !== 'active' && status !== 'disabled') ||
+      !Array.isArray(profiles) || profiles.some(profile => typeof profile !== 'string' || !known.includes(profile))) return null
+  const activeProfile = typeof defaultProfile === 'string' && (role === 'super_admin' ? known : profiles).includes(defaultProfile)
+    ? defaultProfile : null
+  if ('defaultProfile' in body && defaultProfile !== null && !activeProfile) return null
+  return { role, status, profiles: [...new Set<string>(profiles)], activeProfile }
+}
+
+export async function createManagedUser(ctx: Context) {
+  const body = credentialsBody(ctx)
+  const { username, password } = body
+  const settings = readSettings(body)
+  if (!validUsername(username) || !validNewPassword(password) || !settings) {
+    return fail(ctx, 400, 'Invalid user account or profile settings')
+  }
+  if (isBlockedPassword(password, username)) return fail(ctx, 400, blockedPasswordError)
+  const credentials = await buildCredentials(username, password)
+  if (!isCurrentManager(ctx)) return fail(ctx, 403, 'Super administrator privileges are required')
+  if (accountByUsername(username)) return fail(ctx, 409, 'Username already exists')
+  const user = createAccount(credentials, settings.role, settings.status, settings.profiles, settings.activeProfile)
+  ctx.body = { user: publicAccount(user), users: accountList() }
+}
+
+function isCurrentManager(ctx: Context): boolean {
+  const identity = loginIdentity(ctx)
+  return Boolean(identity && currentLoginIdentity(identity)?.user.role === 'super_admin')
+}
+
+export async function updateManagedUser(ctx: Context) {
+  const user = accountById(Number(ctx.params.id))
+  if (!user) return fail(ctx, 404, 'User not found')
+  const body = credentialsBody(ctx)
+  const { username = user.username, password } = body
+  const settings = readSettings(body, user)
+  if (!validUsername(username) || !settings || ('password' in body && !validNewPassword(password))) {
+    return fail(ctx, 400, 'Invalid user account or profile settings')
+  }
+  if (typeof password === 'string' && isBlockedPassword(password, username)) return fail(ctx, 400, blockedPasswordError)
+  if (user.id === loginIdentity(ctx)?.user.id && settings.status === 'disabled') {
+    return fail(ctx, 400, 'You cannot disable your own account')
+  }
+  const credentials = typeof password === 'string' ? await buildCredentials(username, password) : user
+  if (!isCurrentManager(ctx)) return fail(ctx, 403, 'Super administrator privileges are required')
+  const existing = accountByUsername(username)
+  if (existing && existing.id !== user.id) {
+    return fail(ctx, 409, 'Username already exists')
+  }
+  const updated = { ...user, username, salt: credentials.salt, password_hash: credentials.password_hash,
+    role: settings.role, status: settings.status, profiles: JSON.stringify(settings.profiles), active_profile: settings.activeProfile }
+  if (!changeAccount(updated, true)) return fail(ctx, 409, 'Account changed or active super administrator is required')
+  closeInvalidRealtimeSessions()
+  ctx.body = { user: publicAccount(accountById(user.id)!), users: accountList() }
+}
+
+export function deleteManagedUser(ctx: Context) {
+  const id = Number(ctx.params.id)
+  if (!accountById(id)) return fail(ctx, 404, 'User not found')
+  if (id === loginIdentity(ctx)?.user.id) return fail(ctx, 400, 'You cannot delete your own account')
+  if (!removeAccount(id)) return fail(ctx, 409, 'At least one active super administrator is required')
+  closeInvalidRealtimeSessions()
+  ctx.body = { success: true, users: accountList() }
+}
+
+export function listLockedIps(ctx: Context) {
+  ctx.body = { locks: getLockedIps() }
+}
+
+export function unlockIpHandler(ctx: Context) {
+  const ip = ctx.query.ip
+  if (typeof ip === 'string' && ip) {
+    if (!unlockIp(ip)) return fail(ctx, 404, 'IP not locked')
     ctx.body = { success: true }
     return
   }
-  // No IP specified — unlock all
-  const count = unlockAll()
-  ctx.body = { success: true, count }
+  ctx.body = { success: true, count: unlockAll() }
 }

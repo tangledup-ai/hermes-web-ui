@@ -32,8 +32,9 @@
 
 import { spawn, type ChildProcess } from 'child_process'
 import { resolve, join } from 'path'
-import { homedir } from 'os'
-import { readFileSync, writeFileSync, existsSync, readdirSync } from 'fs'
+import { listProfileNames, profilePath } from './hermes-profile'
+import { listProfiles as listHermesProfiles } from './hermes-cli'
+import { readFileSync, writeFileSync, existsSync } from 'fs'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import { createServer } from 'net'
@@ -46,8 +47,17 @@ const execFileAsync = promisify(execFile)
 // 常量 & 环境检测
 // ============================
 
-const HERMES_BASE = resolve(homedir(), '.hermes')
 const HERMES_BIN = process.env.HERMES_BIN?.trim() || 'hermes'
+const configuredGatewayHost = process.env.HERMES_GATEWAY_HOST?.trim()
+
+function isLocalGateway(host: string): boolean {
+  return ['localhost', '127.0.0.1', '0.0.0.0', '::', '::1'].includes(host)
+}
+
+function gatewayPort(value: unknown, fallback: number): number {
+  const port = Number(value)
+  return Number.isInteger(port) && port > 0 && port <= 65535 ? port : fallback
+}
 
 /**
  * 检测系统的 init 系统（服务管理器）
@@ -126,7 +136,8 @@ function formatHostForUrl(host: string): string {
 }
 
 function buildHttpUrl(host: string, port: number): string {
-  return `http://${formatHostForUrl(host)}:${port}`
+  const address = host === '0.0.0.0' ? '127.0.0.1' : host === '::' ? '::1' : host
+  return `http://${formatHostForUrl(address)}:${port}`
 }
 
 // ============================
@@ -151,46 +162,41 @@ export class GatewayManager {
   // Profile 目录 & 配置读取
   // ============================
 
-  /** 获取 profile 的 home 目录路径 */
-  private profileDir(name: string): string {
-    if (name === 'default') return HERMES_BASE
-    return join(HERMES_BASE, 'profiles', name)
-  }
-
   /**
    * 从 profile 的 config.yaml 读取 api_server 端口和主机
    * 读取路径：platforms.api_server.extra.port / extra.host
    */
   private readProfilePort(name: string): { port: number; host: string } {
-    const configPath = join(this.profileDir(name), 'config.yaml')
-    const defaultHost = initSystem === 'container' ? 'hermes-agent' : '127.0.0.1'
-
-    if (!existsSync(configPath)) return { port: 8642, host: defaultHost }
+    const configPath = join(profilePath(name), 'config.yaml')
+    const defaultHost = configuredGatewayHost || (initSystem === 'container' ? 'hermes-agent' : '127.0.0.1')
+    const defaultPort = name === 'default' && configuredGatewayHost ? gatewayPort(process.env.API_SERVER_PORT, 8642) : 8642
+    const fallback = { port: defaultPort, host: defaultHost }
+    if (!existsSync(configPath)) return fallback
 
     try {
       const content = readFileSync(configPath, 'utf-8')
       const cfg = yaml.load(content) as any || {}
 
+      const apiServer = cfg?.gateway?.api_server
       const extra = cfg?.platforms?.api_server?.extra
-      const rawPort = extra?.port || 8642
-      const port = typeof rawPort === 'number' ? rawPort : parseInt(rawPort, 10) || 8642
-      const host = extra?.host || defaultHost
-      // 端口超出合法范围时回退到默认值
-      return { port: port > 0 && port <= 65535 ? port : 8642, host }
+      const profileHost = apiServer?.host ?? extra?.host
+      const host = configuredGatewayHost || (typeof profileHost === 'string' && profileHost) || defaultHost
+      return { port: gatewayPort(apiServer?.port ?? extra?.port, defaultPort), host }
     } catch {
-      return { port: 8642, host: defaultHost }
+      return fallback
     }
   }
 
   /** 从 profile 的 gateway.pid 文件读取 PID（JSON 格式 { "pid": 12345 }） */
   private readPidFile(name: string): number | null {
-    const pidPath = join(this.profileDir(name), 'gateway.pid')
+    const pidPath = join(profilePath(name), 'gateway.pid')
     if (!existsSync(pidPath)) return null
 
     try {
       const content = readFileSync(pidPath, 'utf-8').trim()
       const data = JSON.parse(content)
-      return typeof data.pid === 'number' ? data.pid : parseInt(data.pid, 10) || null
+      const pid = Number(data.pid)
+      return Number.isSafeInteger(pid) && pid > 1 ? pid : null
     } catch {
       return null
     }
@@ -216,6 +222,7 @@ export class GatewayManager {
       const res = await fetch(`${url.replace(/\/$/, '')}/health`, {
         signal: AbortSignal.timeout(timeoutMs),
       })
+      await res.body?.cancel()
       return res.ok
     } catch {
       return false
@@ -276,15 +283,13 @@ export class GatewayManager {
    *   platforms:
    *     api_server:
    *       enabled: true
-   *       key: ''
-   *       cors_origins: '*'
    *       extra:
    *         port: <port>
    *         host: <host>
    * 同时清理旧的顶层 port/host（避免 Hermes 读取错误）
    */
   private writeProfilePort(name: string, port: number, host: string): void {
-    const configPath = join(this.profileDir(name), 'config.yaml')
+    const configPath = join(profilePath(name), 'config.yaml')
     try {
       const content = existsSync(configPath) ? readFileSync(configPath, 'utf-8') : ''
       const cfg = (yaml.load(content) as any) || {}
@@ -294,8 +299,6 @@ export class GatewayManager {
       if (!cfg.platforms.api_server.extra) cfg.platforms.api_server.extra = {}
 
       cfg.platforms.api_server.enabled = true
-      cfg.platforms.api_server.key = ''
-      cfg.platforms.api_server.cors_origins = '*'
       cfg.platforms.api_server.extra.port = port
       cfg.platforms.api_server.extra.host = host
 
@@ -377,8 +380,10 @@ export class GatewayManager {
   /** 读取 profile 的 API_SERVER_KEY（从 .env 文件） */
   getApiKey(profileName?: string): string | null {
     const name = profileName || this.activeProfile
+    const configuredKey = configuredGatewayHost && name === 'default' && process.env.API_SERVER_KEY?.trim()
+    if (configuredKey) return configuredKey
     try {
-      const envPath = join(this.profileDir(name), '.env')
+      const envPath = join(profilePath(name), '.env')
       if (!existsSync(envPath)) return null
       const content = readFileSync(envPath, 'utf-8')
       const match = content.match(/^API_SERVER_KEY\s*=\s*"?([^"\n]+)"?/m)
@@ -398,31 +403,14 @@ export class GatewayManager {
 
   /** 列出所有已知 profile 名称（通过 hermes CLI 或文件系统扫描） */
   async listProfiles(): Promise<string[]> {
+    const known = listProfileNames()
     try {
-      const { stdout } = await execFileAsync(HERMES_BIN, ['profile', 'list'], {
-        timeout: 10000,
-        windowsHide: true,
-      })
-      const profiles: string[] = []
-      for (const line of stdout.trim().split('\n')) {
-        if (line.startsWith(' Profile') || line.match(/^ ─/)) continue
-        const match = line.match(/^\s+(?:◆)?(.+?)\s+/)
-        if (match) profiles.push(match[1])
-      }
-      return profiles
+      const profiles = (await listHermesProfiles()).map(profile => profile.name).filter(name => known.includes(name))
+      if (profiles.length > 0) return profiles
     } catch {
-      // CLI 不可用时回退到文件系统扫描
-      const profiles = ['default']
-      const profilesDir = join(HERMES_BASE, 'profiles')
-      if (existsSync(profilesDir)) {
-        for (const entry of readdirSync(profilesDir, { withFileTypes: true })) {
-          if (entry.isDirectory() && existsSync(join(profilesDir, entry.name, 'config.yaml'))) {
-            profiles.push(entry.name)
-          }
-        }
-      }
-      return profiles
+      // The local directory catalog also works when the CLI is unavailable.
     }
+    return known.filter(name => name === 'default' || existsSync(join(profilePath(name), 'config.yaml')))
   }
 
   /**
@@ -435,9 +423,11 @@ export class GatewayManager {
    *   ④ 否则 → 标记为未运行（不杀进程，由 startAll 处理）
    */
   async detectStatus(name: string): Promise<GatewayStatus> {
-    const pid = this.readPidFile(name)
     const { port, host } = this.readProfilePort(name)
     const url = buildHttpUrl(host, port)
+    if (!isLocalGateway(host)) return { profile: name, port, host, url, running: await this.checkHealth(url, 5000) }
+
+    const pid = this.readPidFile(name)
 
     if (pid && this.isProcessAlive(pid) && await this.checkHealth(url)) {
       this.gateways.set(name, { pid, port, host, url })
@@ -465,8 +455,13 @@ export class GatewayManager {
    * 启动前自动调用 resolvePort() 确保端口可用且配置完整
    */
   async start(name: string): Promise<GatewayStatus> {
+    if (!isLocalGateway(this.readProfilePort(name).host)) {
+      const status = await this.detectStatus(name)
+      if (status.running) return status
+      throw new Error('Remote gateway is managed by its deployment')
+    }
     const { port, host } = await this.resolvePort(name)
-    const hermesHome = this.profileDir(name)
+    const hermesHome = profilePath(name)
     const url = buildHttpUrl(host, port)
 
     if (needsRunMode) {
@@ -541,6 +536,9 @@ export class GatewayManager {
    * 返回前等待 health check 确认网关已真正停止
    */
   async stop(name: string, timeoutMs = 10000): Promise<void> {
+    if (!isLocalGateway(this.readProfilePort(name).host)) {
+      throw new Error('Remote gateway is managed by its deployment')
+    }
     // 记录当前 URL，用于确认停止
     const gw = this.gateways.get(name)
     const url = gw?.url || (() => {
@@ -551,7 +549,7 @@ export class GatewayManager {
     if (!needsRunMode) {
       // 正常系统：通过 hermes CLI 停止系统服务
       try {
-        const hermesHome = this.profileDir(name)
+        const hermesHome = profilePath(name)
         const env = { ...process.env, HERMES_HOME: hermesHome }
         await execFileAsync(HERMES_BIN, ['gateway', 'stop'], {
           timeout: 10000,
@@ -605,7 +603,7 @@ export class GatewayManager {
     for (const name of profiles) {
       const status = await this.detectStatus(name)
       if (status.running) {
-        logger.info('%s: running (PID: %s, port: %d)', name, status.pid, status.port)
+        logger.info('%s: running on port %d', name, status.port)
       } else {
         logger.debug('%s: stopped', name)
       }
@@ -625,6 +623,12 @@ export class GatewayManager {
     // Phase 1: 顺序处理
     const toStart: string[] = []
     for (const name of profiles) {
+      const { host } = this.readProfilePort(name)
+      if (!isLocalGateway(host)) {
+        logger.info('%s: remote profile (host=%s), skipping auto-start', name, host)
+        continue
+      }
+
       const existing = this.gateways.get(name)
       if (existing && this.isProcessAlive(existing.pid)) {
         logger.info('%s: already running (PID: %d)', name, existing.pid)
@@ -639,13 +643,6 @@ export class GatewayManager {
       }
 
       await this.resolvePort(name)
-
-      // Skip remote profiles — local hermes command cannot start remote gateways
-      const { host } = this.readProfilePort(name)
-      if (host && host !== '127.0.0.1' && host !== 'localhost') {
-        logger.info('%s: remote profile (host=%s), skipping auto-start', name, host)
-        continue
-      }
 
       toStart.push(name)
     }

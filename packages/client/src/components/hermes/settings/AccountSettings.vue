@@ -2,7 +2,8 @@
 import { ref, onMounted } from "vue";
 import { NButton, NInput, NModal, NForm, NFormItem, NPopconfirm, useMessage } from "naive-ui";
 import { useI18n } from "vue-i18n";
-import { fetchAuthStatus, setupPassword, changePassword, changeUsername, removePassword, fetchLockedIps, unlockSpecificIp, unlockAllIps } from "@/api/auth";
+import { fetchAuthStatus, fetchCurrentUsername, loginWithPassword, setupPassword, changePassword, changeUsername, removePassword, fetchLockedIps, unlockSpecificIp, unlockAllIps } from "@/api/auth";
+import { clearApiKey, setApiKey } from '@/api/client'
 import type { LockedIp } from "@/api/auth";
 
 const { t } = useI18n();
@@ -33,7 +34,7 @@ onMounted(async () => {
   try {
     const status = await fetchAuthStatus();
     hasPasswordLogin.value = status.hasPasswordLogin;
-    username.value = status.username;
+    username.value = status.hasPasswordLogin ? await fetchCurrentUsername() : status.username;
   } catch { /* ignore */ }
 });
 
@@ -42,13 +43,15 @@ async function handleSetup() {
     message.error(t("login.passwordMismatch"));
     return;
   }
-  if (setupPasswordVal.value.length < 6) {
+  if (Array.from(setupPasswordVal.value).length < 8) {
     message.error(t("login.passwordTooShort"));
     return;
   }
   loading.value = true;
   try {
     await setupPassword(setupUsername.value, setupPasswordVal.value);
+    clearApiKey();
+    setApiKey(await loginWithPassword(setupUsername.value, setupPasswordVal.value));
     hasPasswordLogin.value = true;
     username.value = setupUsername.value;
     showSetupModal.value = false;
@@ -68,7 +71,7 @@ async function handleChangePassword() {
     message.error(t("login.passwordMismatch"));
     return;
   }
-  if (newPasswordVal.value.length < 6) {
+  if (Array.from(newPasswordVal.value).length < 8) {
     message.error(t("login.passwordTooShort"));
     return;
   }

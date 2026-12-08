@@ -30,7 +30,7 @@ onMounted(async () => {
   try {
     const status = await fetchAuthStatus();
     hasPasswordLogin.value = status.hasPasswordLogin;
-    if (status.hasPasswordLogin && !urlToken) {
+    if (status.hasPasswordLogin) {
       loginMethod.value = "password";
     }
   } catch {
@@ -70,6 +70,11 @@ async function handleTokenLogin() {
     if (res.status === 429 || res.status === 503) {
       errorMsg.value = t("login.tooManyAttempts");
       loading.value = false;
+      return;
+    }
+
+    if (!res.ok) {
+      errorMsg.value = t("login.connectionFailed");
       return;
     }
 

@@ -1,0 +1,135 @@
+--- a/lib/cf-h1-proxy.c
++++ b/lib/cf-h1-proxy.c
+@@ -288,10 +288,7 @@
+   struct SingleRequest *k = &data->req;
+   (void)cf;
+ 
+-  if((checkprefix("WWW-Authenticate:", header) &&
+-      (401 == k->httpcode)) ||
+-     (checkprefix("Proxy-authenticate:", header) &&
+-      (407 == k->httpcode))) {
++  if(checkprefix("Proxy-authenticate:", header) && (407 == k->httpcode)) {
+ 
+     bool proxy = (k->httpcode == 407);
+     char *auth = Curl_copy_header_value(header);
+--- a/lib/cf-h2-proxy.c
++++ b/lib/cf-h2-proxy.c
+@@ -998,10 +998,7 @@
+     return CURLE_OK;
+   }
+ 
+-  if(ts->resp->status == 401) {
+-    auth_reply = Curl_dynhds_cget(&ts->resp->headers, "WWW-Authenticate");
+-  }
+-  else if(ts->resp->status == 407) {
++  if(ts->resp->status == 407) {
+     auth_reply = Curl_dynhds_cget(&ts->resp->headers, "Proxy-Authenticate");
+   }
+ 
+--- a/lib/cw-out.c
++++ b/lib/cw-out.c
+@@ -33,6 +33,7 @@
+ #include "sendf.h"
+ #include "cw-out.h"
+ #include "cw-pause.h"
++#include "ftplistparser.h"
+ 
+ /* The last 3 #include files should be in this order */
+ #include "curl_printf.h"
+@@ -73,6 +74,7 @@
+ typedef enum {
+   CW_OUT_NONE,
+   CW_OUT_BODY,
++  CW_OUT_FTP_LIST,
+   CW_OUT_HDS
+ } cw_out_type;
+ 
+@@ -177,6 +179,14 @@
+      * to the client as it comes without delay */
+     *pmin_write = 0;
+     break;
++#ifndef CURL_DISABLE_FTP
++  case CW_OUT_FTP_LIST:
++    *pwcb = Curl_ftp_parselist;
++    *pwcb_data = data;
++    *pmax_write = CURL_MAX_WRITE_SIZE;
++    *pmin_write = 0;
++    break;
++#endif
+   case CW_OUT_HDS:
+     *pwcb = data->set.fwrite_header ? data->set.fwrite_header :
+              (data->set.writeheader ? data->set.fwrite_func : NULL);
+@@ -414,7 +424,15 @@
+ 
+   if((type & CLIENTWRITE_BODY) ||
+      ((type & CLIENTWRITE_HEADER) && data->set.include_header)) {
+-    result = cw_out_do_write(ctx, data, CW_OUT_BODY, flush_all, buf, blen);
++    cw_out_type output = CW_OUT_BODY;
++#ifndef CURL_DISABLE_FTP
++    if((type & CLIENTWRITE_BODY) && data->conn &&
++       (data->conn->handler->protocol & (CURLPROTO_FTP | CURLPROTO_FTPS)) &&
++       data->state.wildcardmatch && data->wildcard &&
++       (data->wildcard->state == CURLWC_MATCHING))
++      output = CW_OUT_FTP_LIST;
++#endif
++    result = cw_out_do_write(ctx, data, output, flush_all, buf, blen);
+     if(result)
+       return result;
+   }
+--- a/lib/ftp.c
++++ b/lib/ftp.c
+@@ -3845,15 +3845,6 @@
+     goto fail;
+   }
+ 
+-  /* backup old write_function */
+-  ftpwc->backup.write_function = data->set.fwrite_func;
+-  /* parsing write function */
+-  data->set.fwrite_func = Curl_ftp_parselist;
+-  /* backup old file descriptor */
+-  ftpwc->backup.file_descriptor = data->set.out;
+-  /* let the writefunc callback know the transfer */
+-  data->set.out = data;
+-
+   infof(data, "Wildcard - Parsing started");
+   return CURLE_OK;
+ 
+@@ -3886,13 +3877,7 @@
+       return result;
+ 
+     case CURLWC_MATCHING: {
+-      /* In this state is LIST response successfully parsed, so lets restore
+-         previous WRITEFUNCTION callback and WRITEDATA pointer */
+       struct ftp_wc *ftpwc = wildcard->ftpwc;
+-      data->set.fwrite_func = ftpwc->backup.write_function;
+-      data->set.out = ftpwc->backup.file_descriptor;
+-      ftpwc->backup.write_function = ZERO_NULL;
+-      ftpwc->backup.file_descriptor = NULL;
+       wildcard->state = CURLWC_DOWNLOADING;
+ 
+       if(Curl_ftp_parselist_geterror(ftpwc->parser)) {
+--- a/lib/ftp.h
++++ b/lib/ftp.h
+@@ -90,11 +90,6 @@
+ 
+ struct ftp_wc {
+   struct ftp_parselist_data *parser;
+-
+-  struct {
+-    curl_write_callback write_function;
+-    FILE *file_descriptor;
+-  } backup;
+ };
+ 
+ typedef enum {
+--- a/lib/http2.c
++++ b/lib/http2.c
+@@ -911,6 +911,8 @@
+     struct h2_stream_ctx *second_stream;
+     http2_data_setup(cf, second, &second_stream);
+     second->state.priority.weight = data->state.priority.weight;
++    if(data->share)
++      (void)curl_easy_setopt(second, CURLOPT_SHARE, (CURLSH *)data->share);
+   }
+   return second;
+ }

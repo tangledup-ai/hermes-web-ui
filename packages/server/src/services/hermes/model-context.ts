@@ -1,12 +1,12 @@
 import { resolve, join } from 'path'
-import { homedir } from 'os'
+import { getHermesHome, getProfileDir } from './hermes-profile'
 import { readFileSync, existsSync, statSync } from 'fs'
 import yaml from 'js-yaml'
 import { PROVIDER_PRESETS } from '../../shared/providers'
 import { getDb } from '../../db'
 import { MODEL_CONTEXT_TABLE } from '../../db/hermes/schemas'
 
-const HERMES_BASE = resolve(homedir(), '.hermes')
+const HERMES_BASE = getHermesHome()
 const MODELS_DEV_CACHE = resolve(HERMES_BASE, 'models_dev_cache.json')
 const DEFAULT_CONTEXT_LENGTH = 200_000
 
@@ -81,14 +81,6 @@ function loadModelsDevCache(): Record<string, ProviderEntry> | null {
   } catch {
     return _cache // return stale cache on error
   }
-}
-
-// --- Profile helpers ---
-
-function getProfileDir(profile?: string): string {
-  if (!profile || profile === 'default') return HERMES_BASE
-  const dir = join(HERMES_BASE, 'profiles', profile)
-  return existsSync(dir) ? dir : HERMES_BASE
 }
 
 function getDefaultModel(config: any): string | null {

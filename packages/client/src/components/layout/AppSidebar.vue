@@ -4,6 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 import { useI18n } from "vue-i18n";
 import { NButton, NModal, useMessage } from "naive-ui";
 import { useAppStore } from "@/stores/hermes/app";
+import { getApiKey, request } from '@/api/client'
 import ModelSelector from "./ModelSelector.vue";
 import ProfileSelector from "./ProfileSelector.vue";
 import LanguageSwitch from "./LanguageSwitch.vue";
@@ -43,7 +44,17 @@ async function handleUpdate() {
   }
 }
 
-function handleLogout() {
+async function handleLogout() {
+  if (getApiKey().split('.').length === 3) {
+    try {
+      await request('/api/auth/logout', { method: 'POST', signal: AbortSignal.timeout(5000) })
+    } catch {
+      if (getApiKey()) {
+        message.error(t('common.saveFailed'))
+        return
+      }
+    }
+  }
   localStorage.clear();
   router.replace({ name: 'login' });
 }
@@ -93,6 +104,13 @@ function openChangelog() {
               <polyline points="12 6 12 12 16 14" />
             </svg>
             <span>{{ t("sidebar.history") }}</span>
+          </button>
+          <button class="nav-item" :class="{ active: selectedKey === 'hermes.meeting' }" @click="handleNav('hermes.meeting')">
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="5" width="18" height="14" rx="2" />
+              <path d="M7 12h2l2-3 2 6 2-3h2" />
+            </svg>
+            <span>{{ t('meetings.title') }}</span>
           </button>
           <button class="nav-item" :class="{ active: selectedKey === 'hermes.groupChat' }" @click="handleNav('hermes.groupChat')">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">

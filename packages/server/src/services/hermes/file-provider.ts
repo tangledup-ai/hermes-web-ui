@@ -1,11 +1,12 @@
-import { readFile, stat as fsStat, readdir, mkdir, rm, rename, copyFile as fsCopyFile, writeFile as fsWriteFile } from 'fs/promises'
-import { resolve, normalize, isAbsolute, basename } from 'path'
+import { lstat, readFile, realpath, stat as fsStat, readdir, mkdir, rm, rename, copyFile as fsCopyFile, writeFile as fsWriteFile } from 'fs/promises'
+import { resolve, normalize, isAbsolute, basename, dirname } from 'path'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
 import { existsSync, readFileSync } from 'fs'
 import YAML from 'js-yaml'
 import { config } from '../../config'
 import { getActiveProfileDir, getActiveEnvPath } from './hermes-profile'
+import { isChild } from '../path-boundary'
 
 const execFileAsync = promisify(execFile)
 
@@ -66,15 +67,13 @@ export interface TerminalConfig {
  */
 export function validatePath(filePath: string): string {
   if (!filePath) throw Object.assign(new Error('Missing file path'), { code: 'missing_path' })
-  const resolved = resolve(filePath)
-  const normalized = normalize(resolved)
-  if (normalized.includes('..')) {
+  if (typeof filePath !== 'string' || filePath.includes('\0') || filePath.split(/[\\/]/).includes('..')) {
     throw Object.assign(new Error('Invalid file path'), { code: 'invalid_path' })
   }
-  if (!isAbsolute(normalized)) {
+  if (!isAbsolute(filePath)) {
     throw Object.assign(new Error('Path must be absolute'), { code: 'invalid_path' })
   }
-  return normalized
+  return normalize(filePath)
 }
 
 /**
@@ -83,9 +82,7 @@ export function validatePath(filePath: string): string {
 export function isInUploadDir(filePath: string): boolean {
   const normalized = normalize(resolve(filePath))
   const uploadNormalized = normalize(resolve(config.uploadDir))
-  return normalized.startsWith(uploadNormalized + '/')
-    || normalized.startsWith(uploadNormalized + '\\')
-    || normalized === uploadNormalized
+  return normalized === uploadNormalized || isChild(uploadNormalized, normalized)
 }
 
 /**
@@ -106,15 +103,42 @@ export function resolveHermesPath(relativePath: string): string {
   if (!relativePath || relativePath === '.' || relativePath === '/') {
     return homeDir
   }
-  const normalized = normalize(relativePath).replace(/\\/g, '/')
-  if (normalized.startsWith('..') || normalized.includes('/../') || normalized.startsWith('/')) {
+  if (typeof relativePath !== 'string' || relativePath.includes('\0')) {
+    throw Object.assign(new Error('Invalid file path'), { code: 'invalid_path' })
+  }
+  const normalized = relativePath.replace(/\\/g, '/')
+  if (normalized.split('/').includes('..') || normalized.startsWith('/') || /^[A-Za-z]:/.test(normalized)) {
     throw Object.assign(new Error('Invalid file path'), { code: 'invalid_path' })
   }
   const resolved = resolve(homeDir, normalized)
-  if (!resolved.startsWith(homeDir)) {
+  if (resolved !== homeDir && !isChild(homeDir, resolved)) {
     throw Object.assign(new Error('Path traversal detected'), { code: 'invalid_path' })
   }
   return resolved
+}
+
+export async function resolveWorkspacePath(provider: FileProvider, relativePath: string, writable = false): Promise<string> {
+  const root = getActiveProfileDir()
+  const path = resolveHermesPath(relativePath)
+  const denied = () => Object.assign(new Error('Path is outside the permitted workspace or is protected'), { code: 'permission_denied' })
+  if (writable && (path === root || isSensitivePath(relativePath))) throw denied()
+  if (provider.type !== 'local' || path === root) return path
+
+  const actualRoot = await realpath(root)
+  let existing = path
+  while (existing !== root) {
+    try {
+      await lstat(existing)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      existing = dirname(existing)
+      continue
+    }
+    const actual = await realpath(existing)
+    if (!isChild(actualRoot, actual) || (writable && isSensitivePath(actual))) throw denied()
+    break
+  }
+  return path
 }
 
 // --- Local ---
@@ -150,6 +174,7 @@ export class LocalFileProvider implements FileProvider {
     for (const entry of entries) {
       try {
         const fullPath = resolve(p, entry.name)
+        if (entry.isSymbolicLink() && !isChild(await realpath(homeDir), await realpath(fullPath))) continue
         const s = await fsStat(fullPath)
         const relPath = fullPath.startsWith(homeDir)
           ? fullPath.slice(homeDir.length + 1)
@@ -412,18 +437,23 @@ export class SSHFileProvider implements FileProvider {
   private host: string
   private user: string
   private keyPath?: string
+  private knownHostsPath?: string
 
-  constructor(host: string, user: string, keyPath?: string) {
+  constructor(host: string, user: string, keyPath?: string, knownHostsPath?: string) {
     this.host = host
     this.user = user
     this.keyPath = keyPath
+    this.knownHostsPath = knownHostsPath
   }
 
   private sshArgs(): string[] {
-    // StrictHostKeyChecking disabled for automated tooling with user-configured hosts
-    const args = ['-o', 'StrictHostKeyChecking=no', '-o', 'BatchMode=yes']
+    const args = ['-o', 'StrictHostKeyChecking=yes', '-o', 'BatchMode=yes']
+    if (this.knownHostsPath) {
+      const path = this.knownHostsPath.replace(/["\\]/g, '\\$&')
+      args.push('-o', `UserKnownHostsFile="${path}"`)
+    }
     if (this.keyPath) args.push('-i', this.keyPath)
-    args.push(`${this.user}@${this.host}`)
+    args.push('--', `${this.user}@${this.host}`)
     return args
   }
 
@@ -731,12 +761,12 @@ export function getTerminalConfig(): TerminalConfig {
 /**
  * Read SSH env vars from hermes .env file.
  */
-function getSSHEnvVars(): { host?: string; user?: string; key?: string } {
+function getSSHEnvVars(): { host?: string; user?: string; key?: string; knownHosts?: string } {
   try {
     const envPath = getActiveEnvPath()
     if (!existsSync(envPath)) return {}
     const raw = readFileSync(envPath, 'utf-8')
-    const vars: Record<string, string> = {}
+    const vars: Record<string, string> = Object.create(null)
     for (const line of raw.split('\n')) {
       const trimmed = line.trim()
       if (!trimmed || trimmed.startsWith('#')) continue
@@ -752,6 +782,7 @@ function getSSHEnvVars(): { host?: string; user?: string; key?: string } {
       host: vars.TERMINAL_SSH_HOST,
       user: vars.TERMINAL_SSH_USER,
       key: vars.TERMINAL_SSH_KEY,
+      knownHosts: vars.TERMINAL_SSH_KNOWN_HOSTS,
     }
   } catch {
     return {}
@@ -817,7 +848,7 @@ export async function createFileProvider(): Promise<FileProvider> {
           { code: 'backend_error' },
         )
       }
-      provider = new SSHFileProvider(ssh.host, ssh.user, ssh.key)
+      provider = new SSHFileProvider(ssh.host, ssh.user, ssh.key, ssh.knownHosts)
       break
     }
     case 'singularity': {

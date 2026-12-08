@@ -13,6 +13,9 @@ const { mockReadFile, mockExecFile } = vi.hoisted(() => ({
 
 vi.mock('fs/promises', () => ({ readFile: mockReadFile }))
 vi.mock('child_process', () => ({ execFile: mockExecFile }))
+vi.mock('../../packages/server/src/services/logger', () => ({
+  logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}))
 
 import {
   resolveCopilotOAuthToken,

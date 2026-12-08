@@ -1,8 +1,12 @@
-import { WebSocketServer } from 'ws'
+import { WebSocketServer, type WebSocket } from 'ws'
 import type { Server as HttpServer } from 'http'
 import { accessSync, chmodSync, constants as fsConstants, existsSync } from 'fs'
 import { dirname, join } from 'path'
 import { getToken } from '../../services/auth'
+import { authorizeRealtime } from '../../modules/studio/middleware/account-auth'
+import { acceptsRealtimeOrigin, realtimeRequestUrl } from '../../modules/studio/middleware/client-origin'
+import { isRealtimeSessionActive, recordLoginActivity, trackRealtimeSession } from '../../modules/studio/services/login-sessions'
+import type { RealtimeIdentity } from '../../modules/studio/services/login-sessions'
 import { logger } from '../../services/logger'
 
 let pty: any = null
@@ -117,28 +121,38 @@ export function setupTerminalWebSocket(httpServers: HttpServer | HttpServer[]) {
   }
 
   const wss = new WebSocketServer({ noServer: true })
+  const identities = new WeakMap<WebSocket, RealtimeIdentity>()
   const defaultShell = findShell()
   const servers = Array.isArray(httpServers) ? httpServers : [httpServers]
 
   servers.forEach((httpServer) => {
     httpServer.on('upgrade', async (req, socket, head) => {
-      const url = new URL(req.url || '', `http://${req.headers.host}`)
-      if (url.pathname !== '/api/hermes/terminal') {
+      const url = realtimeRequestUrl(req)
+      if (url?.pathname !== '/api/hermes/terminal') {
+        return
+      }
+      if (!acceptsRealtimeOrigin(req)) {
+        socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n')
         return
       }
 
-      // Auth check
-      const authToken = await getToken()
-      if (authToken) {
-        const token = url.searchParams.get('token') || ''
-        if (token !== authToken) {
+      let identity: RealtimeIdentity | null
+      try {
+        identity = await authorizeRealtime(url.searchParams.get('token'), await getToken())
+        if (!identity) {
           socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n')
           socket.destroy()
           return
         }
+      } catch {
+        socket.end('HTTP/1.1 503 Service Unavailable\r\n\r\n')
+        return
       }
 
+      const authenticated = identity
       wss.handleUpgrade(req, socket, head, (ws) => {
+        identities.set(ws, authenticated)
+        ws.once('close', trackRealtimeSession(authenticated, () => ws.terminate()))
         wss.emit('connection', ws, req)
       })
     })
@@ -186,6 +200,8 @@ export function setupTerminalWebSocket(httpServers: HttpServer | HttpServer[]) {
     // ─── Message handler ────────────────────────────────────────
 
     ws.on('message', (raw) => {
+      const identity = identities.get(ws)
+      if (!identity || !isRealtimeSessionActive(identity)) return ws.terminate()
       const msg = Buffer.isBuffer(raw) ? raw.toString('utf8') : String(raw)
 
       // JSON control message
@@ -195,17 +211,18 @@ export function setupTerminalWebSocket(httpServers: HttpServer | HttpServer[]) {
           handleControl(parsed)
         } catch {
           // Not valid JSON, fall through to raw input
-          writeRaw(msg)
+          writeRaw(msg, identity)
         }
         return
       }
 
-      writeRaw(msg)
+      writeRaw(msg, identity)
     })
 
-    function writeRaw(data: string) {
+    function writeRaw(data: string, identity: RealtimeIdentity) {
       const session = conn.activeSessionId ? conn.sessions.get(conn.activeSessionId) : null
-      if (session) {
+      if (session && data) {
+        recordLoginActivity(identity)
         session.pty.write(data)
       }
     }
@@ -327,4 +344,8 @@ export function setupTerminalWebSocket(httpServers: HttpServer | HttpServer[]) {
   })
 
   logger.info('WebSocket ready at /terminal (shell: %s, transport: node-pty)', defaultShell)
+  return () => new Promise<void>(resolve => {
+    for (const ws of wss.clients) ws.terminate()
+    wss.close(() => resolve())
+  })
 }
