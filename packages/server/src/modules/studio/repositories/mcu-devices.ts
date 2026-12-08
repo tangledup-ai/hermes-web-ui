@@ -24,7 +24,7 @@ export function listMcuDevices(userId: number) {
     SELECT id, name, device_code, created_at FROM studio_mcu_devices
     WHERE user_id = ? ORDER BY id DESC
   `).all(userId)
-  return rows.map(row => ({ ...row, is_official: false }))
+  return rows.map(({ id, name, device_code, created_at }) => ({ id, name, device_code, created_at, is_official: false }))
 }
 
 export function registerMcuDevice(userId: number, name: string, code: string) {

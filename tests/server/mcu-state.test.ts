@@ -7,7 +7,7 @@ const match = { status: 409 }
 const stream = { mimeType: 'audio/x-ima-adpcm', frameFormat: 'hadp-chunk-v1', sampleRate: 16000, channels: 1, bitsPerSample: 16 }
 const wav = pcmWave(Buffer.alloc(3200, 1))
 let turns: McuTurns
-let peer: { session: string; device: string; instance: string; profile: string; emit: ReturnType<typeof vi.fn> }
+let peer: { userId: number; session: string; device: string; instance: string; profile: string; emit: ReturnType<typeof vi.fn> }
 const backend = { recognize: vi.fn(), reply: vi.fn(), speak: vi.fn() }
 
 beforeEach(() => {
@@ -16,7 +16,7 @@ beforeEach(() => {
   backend.reply.mockResolvedValue('assistant text')
   backend.speak.mockResolvedValue(wav.bytes)
   turns = new McuTurns(backend)
-  peer = { session: 'session', device: 'device', instance: 'instance', profile: 'default', emit: vi.fn() }
+  peer = { userId: 1, session: 'session', device: 'device', instance: 'instance', profile: 'default', emit: vi.fn() }
   turns.register(peer)
 })
 

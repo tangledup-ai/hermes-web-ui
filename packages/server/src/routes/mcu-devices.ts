@@ -2,6 +2,7 @@ import Router from '@koa/router'
 import type { Context, Middleware } from 'koa'
 import { loginIdentity } from '../modules/studio/middleware/account-auth'
 import { listMcuDevices, registerMcuDevice, removeMcuDevice, renameMcuDevice } from '../modules/studio/repositories/mcu-devices'
+import type { McuTurns } from '../modules/speech/mcu-turns'
 
 export const mcuDeviceRoutes = new Router()
 const collection = '/api/mcu-devices'
@@ -37,7 +38,10 @@ function deviceRoute(action: (ctx: Context, userId: number, id: number) => void)
 }
 
 function respond(ctx: Context, userId: number) {
-  ctx.body = { devices: listMcuDevices(userId) }
+  const online = (ctx.state.mcuTurns as McuTurns).onlineDeviceCodes(userId)
+  ctx.body = { devices: listMcuDevices(userId).map(device => ({
+    ...device, lan_connected: typeof device.device_code === 'string' && online.has(device.device_code),
+  })) }
 }
 
 mcuDeviceRoutes.get(collection, accountRoute(respond))

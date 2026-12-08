@@ -9654,6 +9654,7 @@
                 "name",
                 "device_code",
                 "is_official",
+                "lan_connected",
                 "created_at"
               ],
               "properties": {
@@ -9665,6 +9666,9 @@
                 },
                 "device_code": {
                   "type": "string"
+                },
+                "lan_connected": {
+                  "type": "boolean"
                 },
                 "is_official": {
                   "type": "boolean"

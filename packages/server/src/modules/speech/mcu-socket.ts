@@ -39,7 +39,7 @@ async function bind(socket: Socket): Promise<Binding> {
     throw new Error('MCU profile is not available')
   }
   const peer: McuPeer = {
-    session: identity.sessionId, profile, device, instance: instanceId,
+    userId: identity.user.id, session: identity.sessionId, profile, device, instance: instanceId,
     emit: (event, payload) => { socket.emit(event, payload) },
   }
   return { peer, identity, token }

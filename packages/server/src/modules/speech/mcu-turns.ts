@@ -14,6 +14,7 @@ export interface McuBackend {
 }
 
 export interface McuPeer {
+  userId: number
   session: string
   profile: string
   device: string
@@ -23,6 +24,7 @@ export interface McuPeer {
 
 interface Connection {
   peer: McuPeer
+  deviceConnected: boolean
   history: TurnMessage[]
   accepted: Set<string>
   turn?: Turn
@@ -52,7 +54,7 @@ export class McuTurns {
 
   register(peer: McuPeer): void {
     if (this.connections.size >= 16) throw new SpeechError(429, 'Too many MCU connections')
-    this.connections.set(peer, { peer, history: [], accepted: new Set() })
+    this.connections.set(peer, { peer, deviceConnected: false, history: [], accepted: new Set() })
   }
 
   disconnect(peer: McuPeer): void {
@@ -63,6 +65,14 @@ export class McuTurns {
 
   getAudio(filename: string): Buffer | undefined {
     return this.audio.get(filename)
+  }
+
+  onlineDeviceCodes(userId: number): Set<string> {
+    const online = new Set<string>()
+    for (const { peer, deviceConnected } of this.connections.values()) {
+      if (peer.userId === userId && deviceConnected) online.add(peer.device)
+    }
+    return online
   }
 
   acceptHttp(session: string, profile: string, device: string, recording: Recording, id: string, speak: boolean): string {
@@ -79,6 +89,11 @@ export class McuTurns {
     const connection = this.connections.get(peer)
     if (!connection) throw new SpeechError(401, 'MCU connection is unavailable')
     if (name === 'mcu.ready' || name === 'mcu.status') {
+      if (typeof payload.deviceConnected === 'boolean') {
+        connection.deviceConnected = payload.deviceConnected
+      } else if (name === 'mcu.ready' && payload.deviceConnected === undefined) {
+        connection.deviceConnected = true
+      }
       if (payload.deviceConnected === false) this.interrupt(connection)
       return
     }

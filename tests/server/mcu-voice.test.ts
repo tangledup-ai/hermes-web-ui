@@ -246,6 +246,46 @@ it('accepts HTTP PTT only for a connected session, isolates devices and preserve
   }
 })
 
+async function registerDevice(deviceCode: string, bearer = token) {
+  const response = await request('/api/mcu-devices', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: '台架设备', device_code: deviceCode }),
+  }, bearer)
+  expect(response.status).toBe(200)
+}
+
+async function isDeviceOnline(deviceCode: string, bearer = token) {
+  const response = await request('/api/mcu-devices', {}, bearer)
+  expect(response.status).toBe(200)
+  const { devices } = await response.json() as { devices: { device_code: string; lan_connected: boolean }[] }
+  const device = devices.find(item => item.device_code === deviceCode)
+  expect(device).toBeDefined()
+  return device?.lan_connected
+}
+
+it('reports live MCU presence only for the owning account and active gateway', async () => {
+  await registerDevice('dev-1')
+  await registerDevice('dev-1', delegated)
+  const first = await connect()
+  const second = await connect({ instanceId: 'gateway-2' })
+  try {
+    expect(await isDeviceOnline('dev-1')).toBe(false)
+    await first.emit('mcu.ready', { deviceConnected: false })
+    expect(await isDeviceOnline('dev-1')).toBe(false)
+    await first.emit('mcu.status', { deviceConnected: true })
+    expect(await isDeviceOnline('dev-1')).toBe(true)
+    expect(await isDeviceOnline('dev-1', delegated)).toBe(false)
+    await second.emit('mcu.ready', {})
+    await first.emit('mcu.status', { deviceConnected: false })
+    expect(await isDeviceOnline('dev-1')).toBe(true)
+    second.socket.close()
+    await vi.waitFor(async () => expect(await isDeviceOnline('dev-1')).toBe(false))
+  } finally {
+    first.socket.close()
+    second.socket.close()
+  }
+})
+
 it('rejects malformed handshake, events and stream frames, and revokes connected gateways', async () => {
   await expect(connect({ token: 'not-a-login' })).rejects.toThrow('Unauthorized')
   await expect(connect({ token: ['not-a-login'] })).rejects.toThrow('Unauthorized')
@@ -253,6 +293,7 @@ it('rejects malformed handshake, events and stream frames, and revokes connected
   await expect(connect({ instanceId: '' })).rejects.toThrow('Unauthorized')
   await expect(connect({ profile: 'absent' })).rejects.toThrow('profile')
   await expect(connect({}, { Origin: 'https://invalid.example' })).rejects.toThrow('Unauthorized')
+  await registerDevice('dev-1')
   const peer = await connect({ token: restoreToken })
   try {
     expect(await peer.emit('mcu.ready', { agentRuntime: 'ekko' })).toMatchObject({ ok: false })
@@ -274,9 +315,12 @@ it('rejects malformed handshake, events and stream frames, and revokes connected
     await status(peer, interactionId, 'failed')
     expect(requests.length).toBe(0)
     const disconnected = once(peer.socket, 'disconnect')
+    expect(await peer.emit('mcu.ready', { deviceConnected: true })).toEqual({ ok: true })
+    expect(await isDeviceOnline('dev-1')).toBe(true)
     const logged = (await sessions.authenticateLoginToken(restoreToken))!
     sessions.revokeLoginSession(logged)
     await disconnected
+    expect(await isDeviceOnline('dev-1')).toBe(false)
   } finally {
     peer.socket.close()
   }
@@ -362,8 +406,9 @@ it.runIf(Boolean(xiaozhi && whisper && whisperAudio))('round trips the existing 
   const logger = createLogger({ level: 'warn', sink: { write(line: string) { diagnostics.push(line) } } })
   const device = new DeviceServer({ port: 0, host: '127.0.0.1', token: 'fixture-device-key', logger })
   await device.listen()
+  const deviceCode = 'actual-xiaozhi-gateway'
   const bridge = createBridge({
-    deviceServer: device, studioUrl: base, studioToken: token, instanceId: 'actual-xiaozhi-gateway',
+    deviceServer: device, studioUrl: base, studioToken: token, instanceId: deviceCode, deviceCode,
     profile: 'default', agentRuntime: 'hermes', logger,
   })
   let closeClient: (() => void) | undefined
@@ -388,7 +433,9 @@ it.runIf(Boolean(xiaozhi && whisper && whisperAudio))('round trips the existing 
       })
     }
     expect((await updateProfile('custom', whisper!)).status).toBe(200)
+    await registerDevice(deviceCode)
     await bridge.start()
+    expect(await isDeviceOnline(deviceCode)).toBe(false)
     const { client, ready } = await runDeviceSession(device.address().port, { token: 'fixture-device-key' })
     closeClient = client.close
     summarizeDevice = () => JSON.stringify({
@@ -396,6 +443,7 @@ it.runIf(Boolean(xiaozhi && whisper && whisperAudio))('round trips the existing 
       audioPackets: client.binary.length,
     })
     await ready()
+    await vi.waitFor(async () => expect(await isDeviceOnline(deviceCode)).toBe(true), { timeout: 5000 })
     await client.sendJson({ type: 'listen', state: 'start', mode: 'manual' })
     await client.waitForJson((message: any) => message.type === 'agent' && message.status === 'listening', 5000)
     const pcm = localPcm(identifyAudio(await readFile(whisperAudio!), 'audio/wav'))
@@ -415,6 +463,8 @@ it.runIf(Boolean(xiaozhi && whisper && whisperAudio))('round trips the existing 
     expect(client.json).toContainEqual(expect.objectContaining({ type: 'tts', state: 'sentence_start', text: expectedAnswer }))
     expect(client.binary.length).toBeGreaterThan(0)
     expect(client.json.some((message: any) => message.type === 'tts' && message.state === 'stop')).toBe(true)
+    client.close()
+    await vi.waitFor(async () => expect(await isDeviceOnline(deviceCode)).toBe(false), { timeout: 5000 })
   } catch (err) {
     throw new Error(`XiaoZhi round trip failed. ${diagnostics.join('').slice(0, 1800)} ${summarizeDevice()}`, { cause: err })
   } finally {
