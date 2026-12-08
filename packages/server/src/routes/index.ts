@@ -11,6 +11,7 @@ import { meetingAsrRoutes } from './meeting-asr'
 import { meetingStorageRoutes } from './meeting-storage'
 import { realtimeRoutes } from './realtime'
 import { speechPracticeRoutes } from './speech-practice'
+import { mcuDeviceRoutes } from './mcu-devices'
 
 // Hermes route modules
 import { sessionRoutes } from './hermes/sessions'
@@ -82,6 +83,7 @@ export function registerRoutes(app: Koa, requireAuth: Middleware) {
   app.use(meetingStorageRoutes.routes())
   app.use(realtimeRoutes.routes())
   app.use(speechPracticeRoutes.routes())
+  app.use(mcuDeviceRoutes.routes())
   // Proxy catch-all middleware (must be last)
   const fallback: Middleware = async (ctx, next) => {
     if (ctx.state.studioPath) return next()

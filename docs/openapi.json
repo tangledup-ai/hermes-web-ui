@@ -130,6 +130,195 @@
     }
   ],
   "paths": {
+    "/api/mcu-devices": {
+      "get": {
+        "tags": [
+          "MCU Devices"
+        ],
+        "summary": "List saved MCU devices",
+        "operationId": "listMcuDevices",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current account MCU registry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McuDeviceList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Studio session required"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "MCU Devices"
+        ],
+        "summary": "Register an MCU device",
+        "operationId": "registerMcuDevice",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current account MCU registry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McuDeviceList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Studio session required"
+          },
+          "400": {
+            "description": "Invalid request"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "device_code"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "device_code": {
+                    "type": "string",
+                    "maxLength": 128
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/mcu-devices/{id}": {
+      "patch": {
+        "tags": [
+          "MCU Devices"
+        ],
+        "summary": "Rename a saved MCU device",
+        "operationId": "renameMcuDevice",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current account MCU registry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McuDeviceList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Studio session required"
+          },
+          "400": {
+            "description": "Invalid request"
+          },
+          "404": {
+            "description": "MCU device not found"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 128
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "MCU Devices"
+        ],
+        "summary": "Remove a saved MCU device",
+        "operationId": "removeMcuDevice",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current account MCU registry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McuDeviceList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Studio session required"
+          },
+          "400": {
+            "description": "Invalid request"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ]
+      }
+    },
     "/api/app/profiles": {
       "get": {
         "tags": [
@@ -9449,7 +9638,47 @@
         "bearerFormat": "API Token"
       }
     },
-    "schemas": {},
+    "schemas": {
+      "McuDeviceList": {
+        "type": "object",
+        "required": [
+          "devices"
+        ],
+        "properties": {
+          "devices": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "device_code",
+                "is_official",
+                "created_at"
+              ],
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "device_code": {
+                  "type": "string"
+                },
+                "is_official": {
+                  "type": "boolean"
+                },
+                "created_at": {
+                  "type": "integer",
+                  "format": "int64"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "responses": {
       "Unauthorized": {
         "description": "Unauthorized - Invalid or missing authentication token",

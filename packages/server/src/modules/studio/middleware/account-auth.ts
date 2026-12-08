@@ -105,6 +105,11 @@ export function requireAccountOrBootstrap(serverToken: string | null): Middlewar
     }
 
     if (selfService.has(`${ctx.method} ${path}`)) return authorized()
+    const devicePath = path.toLowerCase().replace(/\/$/, '')
+    if ((devicePath === '/api/mcu-devices' && ['GET', 'HEAD', 'POST'].includes(ctx.method)) ||
+        (/^\/api\/mcu-devices\/[^/]+$/.test(devicePath) && ['PATCH', 'DELETE'].includes(ctx.method))) {
+      return authorized()
+    }
     if (identity.user.role === 'admin' && ctx.method === 'PUT' && path === '/api/hermes/profiles/active') return authorized()
     if (ctx.method === 'GET' && profileCollection.has(path)) return authorized()
     const body = ctx.request.body as { profile?: unknown } | undefined
