@@ -319,6 +319,110 @@
         ]
       }
     },
+    "/api/mcu-devices/{id}/remote-connect": {
+      "post": {
+        "tags": [
+          "MCU Devices"
+        ],
+        "summary": "Connect a saved device to the configured Relay",
+        "operationId": "connectMcuDeviceRemote",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated device and current account MCU registry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McuDeviceRelayResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid device ID"
+          },
+          "401": {
+            "description": "Studio session required"
+          },
+          "403": {
+            "description": "Device is not authorized for the Relay"
+          },
+          "404": {
+            "description": "MCU device not found for the account"
+          },
+          "409": {
+            "description": "Remote connection was cancelled"
+          },
+          "502": {
+            "description": "Relay verification or handshake failed"
+          },
+          "503": {
+            "description": "Remote relay is not configured"
+          }
+        }
+      }
+    },
+    "/api/mcu-devices/{id}/remote-disconnect": {
+      "post": {
+        "tags": [
+          "MCU Devices"
+        ],
+        "summary": "Disconnect a saved device from the Relay",
+        "operationId": "disconnectMcuDeviceRemote",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated device and current account MCU registry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McuDeviceRelayResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid device ID"
+          },
+          "401": {
+            "description": "Studio session required"
+          },
+          "404": {
+            "description": "MCU device not found for the account"
+          }
+        }
+      }
+    },
     "/api/app/profiles": {
       "get": {
         "tags": [
@@ -9655,7 +9759,8 @@
                 "device_code",
                 "is_official",
                 "lan_connected",
-                "created_at"
+                "created_at",
+                "remote_connected"
               ],
               "properties": {
                 "id": {
@@ -9671,16 +9776,39 @@
                   "type": "boolean"
                 },
                 "is_official": {
-                  "type": "boolean"
+                  "type": "boolean",
+                  "description": "Device is assigned to this account in the deployment Relay configuration"
                 },
                 "created_at": {
                   "type": "integer",
                   "format": "int64"
+                },
+                "remote_connected": {
+                  "type": "boolean",
+                  "description": "Outbound Relay socket is connected"
                 }
               }
             }
           }
         }
+      },
+      "McuDeviceRelayResponse": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/McuDeviceList"
+          },
+          {
+            "type": "object",
+            "required": [
+              "device"
+            ],
+            "properties": {
+              "device": {
+                "$ref": "#/components/schemas/McuDeviceList/properties/devices/items"
+              }
+            }
+          }
+        ]
       }
     },
     "responses": {

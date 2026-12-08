@@ -12,10 +12,11 @@ import { mcuBackend } from '../modules/speech/mcu-backend'
 import { MeetingLive } from '../modules/meetings/live'
 import { MeetingFileJobs } from '../modules/meetings/file-jobs'
 import { MeetingAssist } from '../modules/meetings/assist'
+import { McuRelay } from '../modules/studio/services/mcu-relay'
 
 export function createHttpApp(
   authToken: string | null, clientDir: string, mcuTurns = new McuTurns(mcuBackend), meetingLive = new MeetingLive(),
-  meetingFileJobs = new MeetingFileJobs(), meetingAssist = new MeetingAssist(),
+  meetingFileJobs = new MeetingFileJobs(), meetingAssist = new MeetingAssist(), mcuRelay = McuRelay.fromEnvironment(),
 ): Koa {
   const app = new Koa()
   app.use(cors({ origin: ctx => corsOrigin(ctx.get('Origin')) ?? '' }))
@@ -28,6 +29,7 @@ export function createHttpApp(
   app.use(legacyPaths)
   app.use(async (ctx, next) => {
     ctx.state.mcuTurns = mcuTurns
+    ctx.state.mcuRelay = mcuRelay
     ctx.state.meetingLive = meetingLive
     ctx.state.meetingFileJobs = meetingFileJobs
     ctx.state.meetingAssist = meetingAssist

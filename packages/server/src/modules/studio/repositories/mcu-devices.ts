@@ -39,6 +39,12 @@ export function renameMcuDevice(userId: number, id: number, name: string) {
     .run(name, userId, id).changes > 0
 }
 
+export function mcuDeviceCode(userId: number, id: number): string | undefined {
+  const row = deviceDb().prepare('SELECT device_code FROM studio_mcu_devices WHERE user_id = ? AND id = ?')
+    .get(userId, id)
+  return row?.device_code as string | undefined
+}
+
 export function removeMcuDevice(userId: number, id: number) {
   deviceDb().prepare('DELETE FROM studio_mcu_devices WHERE user_id = ? AND id = ?').run(userId, id)
 }

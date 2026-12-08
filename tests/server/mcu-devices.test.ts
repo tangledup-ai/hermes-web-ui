@@ -40,6 +40,7 @@ it('persists the MCU registry and confines every operation to its login account'
     expect(await (await send('POST', '', first, input)).json()).toEqual({ devices: [device] })
     expect(await (await send('GET', '', second)).json()).toEqual({ devices: [] })
     const item = '/' + device.id
+    expect((await send('POST', item + '/remote-connect')).status).toBe(503)
     expect((await send('PATCH', item, second, { name: 'outside owner' })).status).toBe(404)
     expect((await send('PATCH', item, first, { name: 'x'.repeat(129) })).status).toBe(400)
     expect(await (await send('DELETE', item, second)).json()).toEqual({ devices: [] })
