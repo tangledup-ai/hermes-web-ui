@@ -16,11 +16,18 @@ const maxSamples = 16_000 * 3
 const maxEncodedBytes = headerBytes + Math.ceil((maxSamples - 1) / 2)
 
 export function readMcuFrame(data: unknown, bytes: unknown, checksum: unknown): Buffer {
-  if (typeof data !== 'string' || data.length > Math.ceil(maxEncodedBytes / 3) * 4) {
+  let encoded: Buffer
+  if (typeof data === 'string') {
+    if (data.length > Math.ceil(maxEncodedBytes / 3) * 4) throw new SpeechError(400, 'Invalid MCU audio frame')
+    encoded = Buffer.from(data, 'base64')
+    if (encoded.toString('base64') !== data) throw new SpeechError(400, 'Invalid MCU audio frame checksum or length')
+  } else if (Buffer.isBuffer(data) || data instanceof Uint8Array || data instanceof ArrayBuffer) {
+    encoded = Buffer.isBuffer(data) ? data : data instanceof ArrayBuffer ? Buffer.from(data) : Buffer.from(data.buffer, data.byteOffset, data.byteLength)
+    if (encoded.length > maxEncodedBytes) throw new SpeechError(400, 'Invalid MCU audio frame')
+  } else {
     throw new SpeechError(400, 'Invalid MCU audio frame')
   }
-  const encoded = Buffer.from(data, 'base64')
-  if (encoded.toString('base64') !== data || encoded.length !== bytes || crc32(encoded) !== checksum) {
+  if (encoded.length !== bytes || crc32(encoded) !== checksum) {
     throw new SpeechError(400, 'Invalid MCU audio frame checksum or length')
   }
   return encoded

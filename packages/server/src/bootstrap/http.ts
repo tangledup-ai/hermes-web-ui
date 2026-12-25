@@ -13,10 +13,12 @@ import { MeetingLive } from '../modules/meetings/live'
 import { MeetingFileJobs } from '../modules/meetings/file-jobs'
 import { MeetingAssist } from '../modules/meetings/assist'
 import { McuRelay } from '../modules/studio/services/mcu-relay'
+import { verifyAccountCredentials } from '../controllers/auth'
 
 export function createHttpApp(
   authToken: string | null, clientDir: string, mcuTurns = new McuTurns(mcuBackend), meetingLive = new MeetingLive(),
-  meetingFileJobs = new MeetingFileJobs(), meetingAssist = new MeetingAssist(), mcuRelay = McuRelay.fromEnvironment(),
+  meetingFileJobs = new MeetingFileJobs(), meetingAssist = new MeetingAssist(),
+  mcuRelay = McuRelay.fromEnvironment(mcuTurns, verifyAccountCredentials),
 ): Koa {
   const app = new Koa()
   app.use(cors({ origin: ctx => corsOrigin(ctx.get('Origin')) ?? '' }))

@@ -4,14 +4,10 @@ import { acceptsRealtimeOrigin } from '../studio/middleware/client-origin'
 import { authenticateLoginToken, currentLoginIdentity, recordLoginActivity, trackRealtimeSession } from '../studio/services/login-sessions'
 import type { LoginIdentity } from '../studio/services/login-sessions'
 import { SpeechError } from './errors'
+import { mcuInboundEvents } from './mcu-turns'
 import type { McuEvent, McuPeer, McuTurns } from './mcu-turns'
 
 const peerName = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/
-const supported = [
-  'mcu.ready', 'mcu.status', 'mcu.interrupt', 'mcu.session.clear',
-  'voice.stream.start', 'voice.stream.chunk', 'voice.stream.end', 'voice.stream.abort',
-  'audio.done', 'audio.interrupted', 'audio.dropped',
-] as const
 
 function eventPayload(value: unknown): McuEvent | undefined {
   return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as McuEvent : undefined
@@ -77,7 +73,7 @@ export function registerMcuSocket(io: Server, turns: McuTurns): void {
       untrack()
       turns.disconnect(peer)
     })
-    for (const name of supported) {
+    for (const name of mcuInboundEvents) {
       socket.on(name, (input: unknown, reply?: (answer: McuEvent) => void) => {
         const payload = eventPayload(input)
         const current = permitted()

@@ -622,6 +622,31 @@
         }
       }
     },
+    "/api/auth/mcu-login": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Create mcu-login",
+        "description": "POST /api/auth/mcu-login",
+        "operationId": "mcuLogin",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
     "/api/auth/me": {
       "get": {
         "tags": [

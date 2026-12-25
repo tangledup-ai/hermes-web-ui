@@ -48,36 +48,93 @@ export async function authStatus(ctx: Context) {
   ctx.body = { hasPasswordLogin: configured, hasUsers: configured, username: null, wechatLoginEnabled: false }
 }
 
-export async function login(ctx: Context) {
-  const { username, password } = credentialsBody(ctx)
+export type CredentialsCheckResult =
+  | { ok: true; account: Account }
+  | { ok: false; status: number; error: string }
+
+export async function verifyAccountCredentials(username: unknown, password: unknown, ip: string): Promise<CredentialsCheckResult> {
   if (typeof username !== 'string' || !username || username.length > 128 || !boundedPassword(password)) {
-    return fail(ctx, 400, 'Username and password are required')
+    return { ok: false, status: 400, error: 'Username and password are required' }
   }
-  const ip = extractIp(ctx)
   const limit = checkPassword(ip)
-  if (!limit.allowed) return fail(ctx, limit.status, 'Too many login attempts, please try again later')
+  if (!limit.allowed) return { ok: false, status: limit.status, error: 'Too many login attempts, please try again later' }
 
   await ensureLegacyOwner()
   let account = accountByUsername(username)
   const valid = await passwordMatches(account ?? unknownAccount, password)
   if (!valid || account?.status !== 'active') {
     recordPasswordFailure(ip)
-    return fail(ctx, 401, 'Invalid username or password')
+    return { ok: false, status: 401, error: 'Invalid username or password' }
   }
 
   if (isLegacyPassword(account)) {
     const { password_hash, salt } = await buildCredentials(account.username, password)
-    if (!changeAccount({ ...account, password_hash, salt }, true)) return fail(ctx, 401, 'Invalid username or password')
+    if (!changeAccount({ ...account, password_hash, salt }, true)) {
+      return { ok: false, status: 401, error: 'Invalid username or password' }
+    }
     account = accountById(account.id)
-    if (!account) return fail(ctx, 401, 'Invalid username or password')
+    if (!account) return { ok: false, status: 401, error: 'Invalid username or password' }
     closeInvalidRealtimeSessions()
   }
-  const previousToken = /^Bearer (\S+)$/i.exec(ctx.get('authorization'))?.[1]
-  const token = await issueLoginSession(account, previousToken)
-  if (!token) return fail(ctx, 401, 'Invalid username or password')
   recordPasswordSuccess(ip)
+  return { ok: true, account }
+}
+
+export async function login(ctx: Context) {
+  const { username, password } = credentialsBody(ctx)
+  const checked = await verifyAccountCredentials(username, password, extractIp(ctx))
+  if (!checked.ok) return fail(ctx, checked.status, checked.error)
+
+  const previousToken = /^Bearer (\S+)$/i.exec(ctx.get('authorization'))?.[1]
+  const token = await issueLoginSession(checked.account, previousToken)
+  if (!token) return fail(ctx, 401, 'Invalid username or password')
   ctx.set('Cache-Control', 'no-store')
-  ctx.body = { token, userId: account.id, profiles: accessibleProfiles(account), activeProfile: currentProfile(account) }
+  ctx.body = {
+    token,
+    userId: checked.account.id,
+    profiles: accessibleProfiles(checked.account),
+    activeProfile: currentProfile(checked.account),
+  }
+}
+
+export async function mcuLogin(ctx: Context) {
+  const body = credentialsBody(ctx)
+  const { account, password, id, device_code: deviceCode, remote, relayMode, url } = body
+  if (url !== undefined && (typeof url !== 'string' || url.trim())) {
+    return fail(ctx, 400, 'Custom relay URL is not supported')
+  }
+  const wantsRemote = relayMode === 'remote' || remote === true
+  const code = typeof deviceCode === 'string' ? deviceCode.trim() : ''
+  if (wantsRemote && (!code || code.length > 128)) {
+    return fail(ctx, 400, 'Valid device_code is required for remote MCU login')
+  }
+  const checked = await verifyAccountCredentials(account, password, extractIp(ctx))
+  if (!checked.ok) return fail(ctx, checked.status, checked.error)
+
+  const connectionId = typeof id === 'string' && id.trim() ? id.trim().slice(0, 128) : (code || 'mcu')
+  ctx.set('Cache-Control', 'no-store')
+  if (wantsRemote) {
+    const relay = ctx.state.mcuRelay as { eligible(userId: number, code: string): boolean; issueVoiceToken(userId: number, code: string): string | null } | undefined
+    if (!relay?.eligible(checked.account.id, code)) {
+      return fail(ctx, 403, 'The device is not authorized for this relay')
+    }
+    const voiceToken = relay.issueVoiceToken(checked.account.id, code)
+    if (!voiceToken) return fail(ctx, 409, 'Remote relay is not connected')
+    ctx.body = {
+      token: voiceToken,
+      profiles: accessibleProfiles(checked.account),
+      relay: { connected: true, remote: true, id: connectionId, device_code: code },
+    }
+    return
+  }
+
+  const token = await issueLoginSession(checked.account)
+  if (!token) return fail(ctx, 401, 'Invalid username or password')
+  ctx.body = {
+    token,
+    profiles: accessibleProfiles(checked.account),
+    relay: { connected: false, id: connectionId, ...(code ? { device_code: code } : {}) },
+  }
 }
 
 export async function setupPassword(ctx: Context) {

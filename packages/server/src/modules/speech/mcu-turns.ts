@@ -6,6 +6,11 @@ import { decodeHadp, readMcuFrame } from './mcu-audio'
 import { promptUrl } from './mcu-prompts'
 
 export type McuEvent = Record<string, unknown>
+export const mcuInboundEvents = [
+  'mcu.ready', 'mcu.status', 'mcu.interrupt', 'mcu.session.clear',
+  'voice.stream.start', 'voice.stream.chunk', 'voice.stream.end', 'voice.stream.abort',
+  'audio.done', 'audio.interrupted', 'audio.dropped',
+] as const
 export type TurnMessage = { role: 'user' | 'assistant'; content: string }
 export interface McuBackend {
   recognize(profile: string, recording: Recording, signal: AbortSignal): Promise<string>
@@ -19,7 +24,8 @@ export interface McuPeer {
   profile: string
   device: string
   instance: string
-  emit(event: string, payload: McuEvent): void
+  remote?: boolean
+  emit(event: string, payload: McuEvent, signal?: AbortSignal): void
 }
 
 interface Connection {
@@ -67,17 +73,25 @@ export class McuTurns {
     return this.audio.get(filename)
   }
 
+  failPlayback(peer: McuPeer, interactionId: unknown, segmentId: unknown): void {
+    const connection = this.connections.get(peer)
+    const turn = connection?.turn
+    if (!connection || !turn || turn.id !== interactionId || turn.phase !== 'playback' || turn.playback !== segmentId) return
+    this.status(connection, turn, 'failed')
+    this.release(connection, turn)
+  }
+
   onlineDeviceCodes(userId: number): Set<string> {
     const online = new Set<string>()
     for (const { peer, deviceConnected } of this.connections.values()) {
-      if (peer.userId === userId && deviceConnected) online.add(peer.device)
+      if (peer.userId === userId && deviceConnected && !peer.remote) online.add(peer.device)
     }
     return online
   }
 
   acceptHttp(session: string, profile: string, device: string, recording: Recording, id: string, speak: boolean): string {
     const peers = [...this.connections.values()].filter(({ peer }) =>
-      peer.session === session && peer.profile === profile && (!device || peer.device === device || peer.instance === device))
+      !peer.remote && peer.session === session && peer.profile === profile && (!device || peer.device === device || peer.instance === device))
     if (peers.length !== 1) throw new SpeechError(409, 'MCU voice destination is unavailable or ambiguous')
     if (this.working >= 4) throw new SpeechError(429, 'Too many active MCU voice requests')
     const turn = this.start(peers[0], id || `mcu-voice-${randomUUID()}`, speak)
@@ -256,7 +270,7 @@ export class McuTurns {
       peer.emit('audio.enqueue', {
         interactionId: turn.id, segmentId: turn.playback, text: reply, mimeType: 'audio/wav',
         url: `/api/studio/mcu/audio/${turn.playback}.wav`, completionManagedByServer: true,
-      })
+      }, signal)
     } catch {
       if (signal.aborted) return
       this.status(connection, turn, 'failed')

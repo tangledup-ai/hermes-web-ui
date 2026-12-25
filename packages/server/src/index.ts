@@ -15,6 +15,7 @@ import { McuTurns } from './modules/speech/mcu-turns'
 import { mcuBackend } from './modules/speech/mcu-backend'
 import { registerMcuSocket } from './modules/speech/mcu-socket'
 import { McuRelay } from './modules/studio/services/mcu-relay'
+import { verifyAccountCredentials } from './controllers/auth'
 import { asrWebSocketPath, diarizeWebSocketPath, setupMeetingAsrWebSocket } from './modules/meetings/asr-websocket'
 import { MeetingLive, registerMeetingLiveSocket } from './modules/meetings/live'
 import { MeetingFileJobs } from './modules/meetings/file-jobs'
@@ -106,7 +107,7 @@ export async function bootstrap() {
   console.log('[bootstrap] Hermes session sync completed')
 
   const mcuTurns = new McuTurns(mcuBackend)
-  const mcuRelay = McuRelay.fromEnvironment()
+  const mcuRelay = McuRelay.fromEnvironment(mcuTurns, verifyAccountCredentials)
   const meetingLive = new MeetingLive()
   const meetingFileJobs = new MeetingFileJobs()
   const meetingAssist = new MeetingAssist()

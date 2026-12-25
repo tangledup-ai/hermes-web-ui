@@ -76,6 +76,11 @@ const router = createRouter({
       component: () => import('@/views/hermes/GatewaysView.vue'),
     },
     {
+      path: '/hermes/devices',
+      name: 'hermes.devices',
+      component: () => import('@/views/hermes/DevicesView.vue'),
+    },
+    {
       path: '/hermes/channels',
       name: 'hermes.channels',
       component: () => import('@/views/hermes/ChannelsView.vue'),

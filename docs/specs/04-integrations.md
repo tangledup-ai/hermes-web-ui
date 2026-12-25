@@ -29,3 +29,9 @@ Studio 进程读取 `QUANT_MCU_RELAY_ORIGIN` 和 `QUANT_MCU_RELAY_BINDINGS`。�
 重复连接请求复用同一设备的待完成请求或当前连接。显式断开、删除设备、登录会话撤销、Relay 替换连接和 Studio 停机后关闭对应连接。网络断开后状态恢复离线，可通过相同接口重新连接。本轮覆盖远程连接管理，Relay 转发的设备登录、音频和播放事件仍需接入和联调。
 
 本机 Socket.IO 中继夹具验证了拒绝跨账号操作、设备码校验、重定向拒绝、握手失败后重试、并发请求合并、取消待建连接、主动断开和撤销清理。全量 603 项通过，包括小智网关及本机 Whisper 的局域网回归。名录、路由和 Relay 服务 V8 分支覆盖率为 96.84%（92/95），Relay 服务为 94.82%。类型检查、服务端构建、5 项契约工具测试通过，Semgrep 扫描 6 个服务端文件报告 0 项告警。冻结 HTTP 参考匹配数增至 166/718。候选服务端 SHA-256 为 `c5933032855ce7d7d2610c3250979382c6a042e5fcd0491c03e1bbe92d8d064f`。正式 Relay 凭据和 H618 远程链路待联调。
+
+### Relay 远程语音、MCU 登录与 Web 管理界面
+
+- **远程认证与语音闭环**：`POST /api/auth/mcu-login`（[OpenAPI](../openapi.json)）与 `McuRelay` 的 `http.request` 转发仅放行该路径，复用账号密码校验、限流与设备绑定，签发仅限当前 Relay 连接使用的短期语音令牌（Studio 会话令牌留在本地）。`McuRelay` 将远程 `McuPeer`（`remote: true`，排除在 `lan_connected` 和本地 HTTP 投递之外）接入 `McuTurns`，覆盖 `voice.stream.start/chunk/end/abort`、HADP 校验、同源校验的 Relay 音频上传、`audio.enqueue` 及 `audio.done/interrupted/dropped` 回执，并在上传失败时回收回合缓冲、在会话撤销/中断时取消在途上传。
+- **Web 管理界面**：新增 `/hermes/devices`（`DevicesView.vue`、`api/hermes/mcu-devices.ts`、侧边栏入口及 `en`/`zh` 文案），支持 MCU 设备增删改名、通道/局域网/远程状态展示与远程连接控制。
+- **验证状态**：本机 Socket.IO 中继夹具测试（`tests/server/mcu-relay-voice.test.ts`）、前端 API 单测（`tests/client/mcu-devices-api.test.ts`）、`tsc`、`vue-tsc`、服务端与客户端构建、5 项契约工具测试及全量 Vitest（90 文件，599 passed / 6 skipped）通过；正式 Relay 凭据与 H618 真机联调待部署环境配置后验收。

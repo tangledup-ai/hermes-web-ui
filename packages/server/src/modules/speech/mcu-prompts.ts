@@ -1,4 +1,4 @@
-import { createReadStream, existsSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Context } from 'koa'
 
@@ -9,6 +9,13 @@ const root = existsSync(fromBundle) ? fromBundle : join(__dirname, 'prompts')
 
 export function promptUrl(name: typeof names[number]): string {
   return `/api/studio/mcu/audio/${name}-24k.s16le.pcm`
+}
+
+export function readPromptAudio(filename: string): Buffer | undefined {
+  if (!filenames.has(filename)) return undefined
+  const path = join(root, filename)
+  const asset = statSync(path, { throwIfNoEntry: false })
+  return asset?.isFile() ? readFileSync(path) : undefined
 }
 
 export async function getPromptAudio(ctx: Context) {
