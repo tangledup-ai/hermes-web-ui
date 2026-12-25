@@ -1,0 +1,215 @@
+export type ThemeFontKey = 'system' | 'serif' | 'mono'
+
+export interface ThemeCustomization {
+  presetId?: string
+  fontFamily?: ThemeFontKey
+  fontSize?: number
+  radius?: number
+  accentColor?: string
+  backgroundColor?: string
+  cardColor?: string
+  textColor?: string
+  borderColor?: string
+}
+
+export interface ThemePreset {
+  id: string
+  labelKey: string
+  dark: boolean
+  swatches: [string, string, string]
+  customization: ThemeCustomization
+}
+
+export const MIN_THEME_FONT_SIZE = 12
+export const MAX_THEME_FONT_SIZE = 18
+
+export const THEME_FONTS: Record<ThemeFontKey, string> = {
+  system: 'Inter, system-ui, -apple-system, sans-serif',
+  serif: 'Georgia, "Noto Serif SC", "Noto Serif", serif',
+  mono: '"JetBrains Mono", "Fira Code", Consolas, monospace',
+}
+
+export const THEME_PRESETS: ThemePreset[] = [
+  {
+    id: 'default-ink',
+    labelKey: 'theme.presetDefault',
+    dark: false,
+    swatches: ['#fafafa', '#ffffff', '#333333'],
+    customization: { presetId: 'default-ink', radius: 8, fontSize: 14, fontFamily: 'system' },
+  },
+  {
+    id: 'warm-paper',
+    labelKey: 'theme.presetWarmPaper',
+    dark: false,
+    swatches: ['#f6f1e7', '#fffcf6', '#8b5e34'],
+    customization: {
+      presetId: 'warm-paper',
+      backgroundColor: '#f6f1e7',
+      cardColor: '#fffcf6',
+      textColor: '#2c2218',
+      accentColor: '#8b5e34',
+      borderColor: '#e2d7c5',
+      radius: 10,
+      fontFamily: 'serif',
+    },
+  },
+  {
+    id: 'slate-blue',
+    labelKey: 'theme.presetSlateBlue',
+    dark: false,
+    swatches: ['#f3f6fa', '#ffffff', '#2563eb'],
+    customization: {
+      presetId: 'slate-blue',
+      backgroundColor: '#f3f6fa',
+      cardColor: '#ffffff',
+      textColor: '#0f172a',
+      accentColor: '#2563eb',
+      borderColor: '#dbe3ee',
+      radius: 10,
+      fontFamily: 'system',
+    },
+  },
+  {
+    id: 'forest-ink',
+    labelKey: 'theme.presetForestInk',
+    dark: false,
+    swatches: ['#f3f7f4', '#ffffff', '#1f6f54'],
+    customization: {
+      presetId: 'forest-ink',
+      backgroundColor: '#f3f7f4',
+      cardColor: '#ffffff',
+      textColor: '#16251f',
+      accentColor: '#1f6f54',
+      borderColor: '#d5e2d9',
+      radius: 8,
+      fontFamily: 'system',
+    },
+  },
+  {
+    id: 'midnight-violet',
+    labelKey: 'theme.presetMidnightViolet',
+    dark: true,
+    swatches: ['#141622', '#1d2030', '#8b5cf6'],
+    customization: {
+      presetId: 'midnight-violet',
+      backgroundColor: '#141622',
+      cardColor: '#1d2030',
+      textColor: '#e5e7eb',
+      accentColor: '#8b5cf6',
+      borderColor: '#2e334d',
+      radius: 10,
+      fontFamily: 'system',
+    },
+  },
+]
+
+function parseHex(hex: string): [number, number, number] | null {
+  const clean = hex.trim().replace(/^#/, '')
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) return null
+  return [
+    parseInt(clean.slice(0, 2), 16),
+    parseInt(clean.slice(2, 4), 16),
+    parseInt(clean.slice(4, 6), 16),
+  ]
+}
+
+export function isValidHexColor(value: unknown): value is string {
+  return typeof value === 'string' && parseHex(value) !== null
+}
+
+export function toRgbComponents(hex: string): string {
+  const rgb = parseHex(hex)
+  return rgb ? `${rgb[0]}, ${rgb[1]}, ${rgb[2]}` : '51, 51, 51'
+}
+
+export function mixHex(hexA: string, hexB: string, weightA: number): string {
+  const a = parseHex(hexA)
+  const b = parseHex(hexB)
+  if (!a || !b) return hexA
+  const w = Math.max(0, Math.min(1, weightA))
+  const channel = (i: number) => Math.round(a[i] * w + b[i] * (1 - w)).toString(16).padStart(2, '0')
+  return `#${channel(0)}${channel(1)}${channel(2)}`
+}
+
+export interface ResolvedThemeTokens {
+  background: string
+  card: string
+  text: string
+  textSecondary: string
+  textMuted: string
+  accent: string
+  border: string
+  radius: number
+  fontSize: number
+  fontFamily: string
+}
+
+export function resolveThemeTokens(
+  customization: ThemeCustomization,
+  dark: boolean,
+  comic = false,
+): ResolvedThemeTokens {
+  const background = isValidHexColor(customization.backgroundColor)
+    ? customization.backgroundColor
+    : dark ? '#1a1a1a' : '#fafafa'
+  const card = isValidHexColor(customization.cardColor)
+    ? customization.cardColor
+    : dark ? '#2a2a2a' : '#ffffff'
+  const text = isValidHexColor(customization.textColor)
+    ? customization.textColor
+    : dark ? '#e0e0e0' : '#1a1a1a'
+  const accent = isValidHexColor(customization.accentColor)
+    ? customization.accentColor
+    : dark ? '#e0e0e0' : '#333333'
+  const border = isValidHexColor(customization.borderColor)
+    ? customization.borderColor
+    : comic ? (dark ? '#666666' : '#1a1a1a') : (dark ? '#3a3a3a' : '#e0e0e0')
+  const radius = typeof customization.radius === 'number' && Number.isFinite(customization.radius)
+    ? Math.max(0, Math.min(20, Math.round(customization.radius)))
+    : 8
+  const fontSize = typeof customization.fontSize === 'number' && Number.isFinite(customization.fontSize)
+    ? Math.max(MIN_THEME_FONT_SIZE, Math.min(MAX_THEME_FONT_SIZE, Math.round(customization.fontSize)))
+    : 14
+  const fontFamily = comic
+    ? "'Comic Neue', 'Comic Sans MS', cursive, sans-serif"
+    : THEME_FONTS[customization.fontFamily || 'system'] || THEME_FONTS.system
+
+  return {
+    background,
+    card,
+    text,
+    textSecondary: mixHex(text, background, 0.72),
+    textMuted: mixHex(text, background, 0.48),
+    accent,
+    border,
+    radius,
+    fontSize,
+    fontFamily,
+  }
+}
+
+export function applyThemeCssVariables(
+  customization: ThemeCustomization,
+  dark: boolean,
+  comic = false,
+): void {
+  if (typeof document === 'undefined') return
+  const tokens = resolveThemeTokens(customization, dark, comic)
+  const root = document.documentElement.style
+  root.setProperty('--bg-primary', tokens.background)
+  root.setProperty('--bg-card', tokens.card)
+  root.setProperty('--bg-sidebar', tokens.card)
+  root.setProperty('--bg-input', tokens.card)
+  root.setProperty('--theme-content-bg', tokens.background)
+  root.setProperty('--theme-surface-bg', tokens.card)
+  root.setProperty('--text-primary', tokens.text)
+  root.setProperty('--text-secondary', tokens.textSecondary)
+  root.setProperty('--text-muted', tokens.textMuted)
+  root.setProperty('--accent-primary', tokens.accent)
+  root.setProperty('--accent-primary-rgb', toRgbComponents(tokens.accent))
+  root.setProperty('--border-color', tokens.border)
+  root.setProperty('--radius-md', `${tokens.radius}px`)
+  root.setProperty('--radius-sm', `${Math.max(2, Math.round(tokens.radius * 0.75))}px`)
+  root.setProperty('--font-size-base', `${tokens.fontSize}px`)
+  root.setProperty('--font-ui', tokens.fontFamily)
+}
