@@ -147,6 +147,26 @@ export default {
   },
 
   // 侧边栏
+  xiaozhiConnection: {
+    title: '小智局域网网关',
+    refresh: '刷新',
+    error: '加载小智状态失败',
+    connected: '已连接',
+    online: '在线',
+    offline: '离线',
+    gateway: '网关',
+    unconfigured: '未配置',
+    setup: '设备配网 OTA 地址：',
+    copy: '复制 OTA 地址',
+    copied: '已复制',
+    takePhoto: '拍照测试',
+    photoHint: '需要小智摄像头设备保持局域网在线。',
+    photoError: '摄像头拍照失败',
+    photoAlt: '小智摄像头照片',
+    downloadPhoto: '下载照片',
+    voiceSettings: '前往设置配置语音识别与合成',
+  },
+
   mcuDevices: {
     title: 'MCU 设备',
     subtitle: '管理已登记的硬件设备、局域网在线状态和远程 Relay 连接。',

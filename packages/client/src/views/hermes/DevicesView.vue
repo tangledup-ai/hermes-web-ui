@@ -3,6 +3,7 @@ import { computed, h, onMounted, ref } from 'vue'
 import { NButton, NDataTable, NForm, NFormItem, NInput, NModal, NSpace, NTag, useDialog, useMessage } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
+import XiaozhiConnection from '@/components/hermes/XiaozhiConnection.vue'
 import {
   connectMcuDeviceRemote,
   createMcuDevice,
@@ -233,6 +234,7 @@ onMounted(() => {
     </header>
 
     <div class="devices-content">
+      <XiaozhiConnection />
       <NDataTable
         :columns="columns"
         :data="devices"

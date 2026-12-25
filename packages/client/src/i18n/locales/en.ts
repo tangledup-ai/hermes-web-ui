@@ -147,6 +147,26 @@ export default {
   },
 
   // Sidebar
+  xiaozhiConnection: {
+    title: 'XiaoZhi LAN Gateway',
+    refresh: 'Refresh',
+    error: 'Failed to load XiaoZhi status',
+    connected: 'Connected',
+    online: 'Online',
+    offline: 'Offline',
+    gateway: 'Gateway',
+    unconfigured: 'Not configured',
+    setup: 'Provisioning OTA URL:',
+    copy: 'Copy OTA URL',
+    copied: 'Copied',
+    takePhoto: 'Capture Photo',
+    photoHint: 'Requires an online XiaoZhi camera device.',
+    photoError: 'Failed to capture camera photo',
+    photoAlt: 'XiaoZhi camera capture',
+    downloadPhoto: 'Download photo',
+    voiceSettings: 'Configure STT / TTS in Settings',
+  },
+
   mcuDevices: {
     title: 'MCU Devices',
     subtitle: 'Manage registered hardware devices, LAN presence, and remote Relay connections.',

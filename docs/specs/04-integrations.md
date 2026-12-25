@@ -35,3 +35,9 @@ Studio 进程读取 `QUANT_MCU_RELAY_ORIGIN` 和 `QUANT_MCU_RELAY_BINDINGS`。�
 - **远程认证与语音闭环**：`POST /api/auth/mcu-login`（[OpenAPI](../openapi.json)）与 `McuRelay` 的 `http.request` 转发仅放行该路径，复用账号密码校验、限流与设备绑定，签发仅限当前 Relay 连接使用的短期语音令牌（Studio 会话令牌留在本地）。`McuRelay` 将远程 `McuPeer`（`remote: true`，排除在 `lan_connected` 和本地 HTTP 投递之外）接入 `McuTurns`，覆盖 `voice.stream.start/chunk/end/abort`、HADP 校验、同源校验的 Relay 音频上传、`audio.enqueue` 及 `audio.done/interrupted/dropped` 回执，并在上传失败时回收回合缓冲、在会话撤销/中断时取消在途上传。
 - **Web 管理界面**：新增 `/hermes/devices`（`DevicesView.vue`、`api/hermes/mcu-devices.ts`、侧边栏入口及 `en`/`zh` 文案），支持 MCU 设备增删改名、通道/局域网/远程状态展示与远程连接控制。
 - **验证状态**：本机 Socket.IO 中继夹具测试（`tests/server/mcu-relay-voice.test.ts`）、前端 API 单测（`tests/client/mcu-devices-api.test.ts`）、`tsc`、`vue-tsc`、服务端与客户端构建、5 项契约工具测试及全量 Vitest（90 文件，599 passed / 6 skipped）通过；正式 Relay 凭据与 H618 真机联调待部署环境配置后验收。
+
+### 小智局域网网关配网与摄像头接口
+
+- **配网与状态**：新增 `/api/studio/xiaozhi/ota/:code`（及固件兼容别名 `/api/xiaozhi/ota/:code`）与 `GET /api/studio/xiaozhi/status`，从 `$HERMES_WEB_UI_HOME/devices/xiaozhi.json` 读取配网凭据，使用 `timingSafeEqual` 校验 `setupCode` 并自动选择局域网 IPv4 地址。
+- **摄像头拍照与视觉分析**：新增 `/api/studio/xiaozhi/camera/upload`、`.../analyze`（及 `/api/xiaozhi/*` 别名）、`POST /api/studio/xiaozhi/camera/capture` 与 `GET /api/studio/xiaozhi/photos/:id`，内置纯 Buffer JPEG 头部与分辨率校验（上限 3MB / 400 万像素），管理接口受 `requireSuperAdmin` 保护；前端在 [DevicesView.vue](../../packages/client/src/views/hermes/DevicesView.vue) 集成 [XiaozhiConnection.vue](../../packages/client/src/components/hermes/XiaozhiConnection.vue)。
+- **验证状态**：新增 [xiaozhi.test.ts](../../tests/server/xiaozhi.test.ts) 覆盖 OTA 配网、状态权限隔离、JPEG 上传读取与视觉 SSE 解析，并与全量测试及构建一并验证通过。

@@ -12,6 +12,7 @@ import { meetingStorageRoutes } from './meeting-storage'
 import { realtimeRoutes } from './realtime'
 import { speechPracticeRoutes } from './speech-practice'
 import { mcuDeviceRoutes } from './mcu-devices'
+import { xiaozhiPublicRoutes, xiaozhiProtectedRoutes } from './xiaozhi'
 
 // Hermes route modules
 import { sessionRoutes } from './hermes/sessions'
@@ -50,6 +51,7 @@ export function registerRoutes(app: Koa, requireAuth: Middleware) {
   app.use(webhookRoutes.routes())
   app.use(authPublicRoutes.routes())
   app.use(mcuPromptRoutes.routes())
+  app.use(xiaozhiPublicRoutes.routes())
 
   // --- Auth middleware: all routes below require authentication ---
   app.use(requireAuth)
@@ -84,6 +86,7 @@ export function registerRoutes(app: Koa, requireAuth: Middleware) {
   app.use(realtimeRoutes.routes())
   app.use(speechPracticeRoutes.routes())
   app.use(mcuDeviceRoutes.routes())
+  app.use(xiaozhiProtectedRoutes.routes())
   // Proxy catch-all middleware (must be last)
   const fallback: Middleware = async (ctx, next) => {
     if (ctx.state.studioPath) return next()
