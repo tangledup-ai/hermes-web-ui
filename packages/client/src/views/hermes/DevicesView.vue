@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, h, onMounted, ref } from 'vue'
-import { NButton, NDataTable, NForm, NFormItem, NInput, NModal, NSpace, NTabPane, NTabs, NTag, useDialog, useMessage } from 'naive-ui'
+import { NAlert, NButton, NDataTable, NForm, NFormItem, NInput, NModal, NSpace, NTabPane, NTabs, NTag, useDialog, useMessage } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
+import { getApiKey } from '@/api/client'
 import XiaozhiConnection from '@/components/hermes/XiaozhiConnection.vue'
 import {
   connectMcuDeviceRemote,
@@ -19,6 +20,7 @@ const message = useMessage()
 const dialog = useDialog()
 
 const activeTab = ref<'mcu' | 'xiaozhi'>('mcu')
+const hasStudioSession = computed(() => getApiKey().split('.').length === 3)
 const loading = ref(false)
 const saving = ref(false)
 const editing = ref(false)
@@ -120,7 +122,7 @@ const columns = computed<DataTableColumns<McuDevice>>(() => [
 ])
 
 async function loadDevices() {
-  if (loading.value) return
+  if (loading.value || !hasStudioSession.value) return
   loading.value = true
   try {
     const response = await fetchMcuDevices()
@@ -234,16 +236,21 @@ onMounted(() => {
               <p>{{ t('mcuDevices.subtitle') }}</p>
             </div>
             <div class="panel-actions">
-              <NButton size="small" :loading="loading" @click="loadDevices">
+              <NButton size="small" :loading="loading" :disabled="!hasStudioSession" @click="loadDevices">
                 {{ t('mcuDevices.refresh') }}
               </NButton>
-              <NButton size="small" type="primary" @click="openAddModal">
+              <NButton size="small" type="primary" :disabled="!hasStudioSession" @click="openAddModal">
                 {{ t('mcuDevices.add') }}
               </NButton>
             </div>
           </header>
 
-          <div class="mcu-device-table">
+          <div v-if="!hasStudioSession" class="mcu-session-notice">
+            <NAlert type="info" :bordered="false">
+              {{ t('mcuDevices.accountRequired') }}
+            </NAlert>
+          </div>
+          <div v-else class="mcu-device-table">
             <NDataTable
               size="small"
               :columns="columns"
@@ -411,6 +418,10 @@ onMounted(() => {
   }
 }
 
+.mcu-session-notice {
+  padding: 20px;
+}
+
 .xiaozhi-tab-body {
   height: 100%;
   overflow-y: auto;
@@ -425,7 +436,11 @@ onMounted(() => {
   }
 
   .mcu-device-table,
-  .xiaozhi-tab-body {
+  .mcu-session-notice {
+  padding: 20px;
+}
+
+.xiaozhi-tab-body {
     padding: 12px;
   }
 }

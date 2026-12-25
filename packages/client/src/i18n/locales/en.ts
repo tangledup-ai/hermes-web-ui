@@ -242,6 +242,7 @@ export default {
     remoteDisconnected: 'Remote Relay disconnected',
     remoteActionFailed: 'Remote Relay operation failed',
     loadFailed: 'Failed to load devices',
+    accountRequired: 'MCU device registry requires a Studio account login session (sign in with username and password).',
   },
 
   sidebar: {

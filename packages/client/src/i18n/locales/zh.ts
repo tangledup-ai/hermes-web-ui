@@ -242,6 +242,7 @@ export default {
     remoteDisconnected: '远程 Relay 已断开',
     remoteActionFailed: '远程 Relay 操作失败',
     loadFailed: '加载设备列表失败',
+    accountRequired: 'MCU 设备名录需要 Studio 账号登录会话（请先设置或使用账号密码登录）。',
   },
 
   sidebar: {

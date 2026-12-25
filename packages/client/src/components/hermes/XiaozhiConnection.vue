@@ -38,14 +38,13 @@ async function refresh() {
   if (loading.value) return
   loading.value = true
   try {
-    const [device, speech, voice] = await Promise.all([
+    const [device, speech] = await Promise.all([
       request<NonNullable<typeof state.value>>('/api/studio/xiaozhi/status'),
       request<NonNullable<typeof stt.value>>('/api/studio/stt/profile-status').catch(() => undefined),
-      request<{ activeProvider: string }>('/api/studio/tts/settings').catch(() => undefined),
     ])
     state.value = device
     stt.value = speech
-    tts.value = voice?.activeProvider || ''
+    tts.value = 'edge'
     error.value = false
   } catch {
     error.value = true
