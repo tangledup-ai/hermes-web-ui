@@ -39,4 +39,11 @@ describe('theme customization tokens and Naive UI overrides', () => {
     expect(toRgbComponents('#2563eb')).toBe('37, 99, 235')
     expect(mixHex('#ffffff', '#000000', 0.5)).toBe('#808080')
   })
+
+  it('resolves glassmorphism opacity and blur defaults when a wallpaper is present', () => {
+    const tokens = resolveThemeTokens({ backgroundImage: 'data:image/png;base64,AAAA', surfaceBlur: 32, surfaceOpacity: 0.1 }, true, false)
+    expect(tokens.hasWallpaper).toBe(true)
+    expect(tokens.surfaceBlur).toBe(24)
+    expect(tokens.surfaceOpacity).toBe(0.4)
+  })
 })

@@ -1,0 +1,48 @@
+// Ekko Studio-inspired glassmorphic surface and wallpaper rules.
+$surface-cards: '.n-card:not(.n-modal), .n-data-table-wrapper, .n-table, .gateway-card, .provider-card, .profile-card, .job-card, .kanban-task-card, .platform-card, .stat-card, .theme-section, .xiaozhi-connection, .daily-trend, .model-breakdown';
+$surface-overlays: '.n-modal, .n-dialog, .n-drawer, .n-popover:not(.n-tooltip), .n-dropdown-menu, .n-base-select-menu, .n-notification';
+$surface-inputs: '.n-input, .n-base-selection, .search-input';
+
+html.theme-glass {
+  :is(#{$surface-cards}) {
+    background: var(--theme-surface-bg) !important;
+    -webkit-backdrop-filter: var(--theme-surface-filter);
+    backdrop-filter: var(--theme-surface-filter);
+  }
+
+  .sidebar {
+    background: var(--theme-sidebar-bg) !important;
+    -webkit-backdrop-filter: var(--theme-surface-filter);
+    backdrop-filter: var(--theme-surface-filter);
+  }
+
+  :is(#{$surface-overlays}) {
+    background: var(--theme-overlay-bg) !important;
+    -webkit-backdrop-filter: var(--theme-surface-filter);
+    backdrop-filter: var(--theme-surface-filter);
+  }
+
+  :is(#{$surface-inputs}) {
+    background: var(--theme-surface-bg);
+  }
+}
+
+html.theme-has-custom-background {
+  .app-layout,
+  .main-content,
+  .chat-view,
+  .devices-view,
+  .theme-view,
+  .settings-view,
+  .gateways-view,
+  .meetings-view {
+    background: transparent !important;
+  }
+
+  .page-header,
+  .devices-tabs .n-tabs-nav {
+    background: var(--theme-surface-bg) !important;
+    -webkit-backdrop-filter: var(--theme-surface-filter);
+    backdrop-filter: var(--theme-surface-filter);
+  }
+}

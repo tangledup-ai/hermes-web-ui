@@ -1,18 +1,27 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { NButton, NInput, NInputNumber, NSelect, NSlider, NSpace, NTag, useMessage } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import { useTheme, type BrightnessMode, type ThemeStyle } from '@/composables/useTheme'
 import {
   MAX_THEME_FONT_SIZE,
+  MAX_WALLPAPER_BYTES,
   MIN_THEME_FONT_SIZE,
   THEME_PRESETS,
   resolveThemeTokens,
   type ThemeFontKey,
 } from '@/styles/theme-customization'
 
+const SUPPORTED_WALLPAPER_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+])
+
 const { t } = useI18n()
 const message = useMessage()
+const fileInput = ref<HTMLInputElement | null>(null)
 const {
   brightness,
   style,
@@ -49,6 +58,42 @@ function handleReset() {
   resetCustomization()
   message.success(t('theme.resetDone'))
 }
+
+function triggerWallpaperUpload() {
+  fileInput.value?.click()
+}
+
+function handleWallpaperSelected(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  if (!SUPPORTED_WALLPAPER_TYPES.has(file.type)) {
+    message.error(t('theme.wallpaperTypeError'))
+    return
+  }
+  if (file.size > MAX_WALLPAPER_BYTES) {
+    message.error(t('theme.wallpaperSizeError'))
+    return
+  }
+  const reader = new FileReader()
+  reader.onload = () => {
+    if (typeof reader.result === 'string') {
+      updateCustomization({
+        backgroundImage: reader.result,
+        surfaceOpacity: customization.value.surfaceOpacity ?? 0.78,
+        surfaceBlur: customization.value.surfaceBlur ?? 12,
+        overlayOpacity: customization.value.overlayOpacity ?? 0.25,
+      })
+      message.success(t('theme.wallpaperApplied'))
+    }
+  }
+  reader.readAsDataURL(file)
+}
+
+function clearWallpaper() {
+  updateCustomization({ backgroundImage: undefined })
+}
 </script>
 
 <template>
@@ -64,6 +109,9 @@ function handleReset() {
     <div class="theme-content">
       <section class="theme-section preview-card" :style="{
         backgroundColor: tokens.background,
+        backgroundImage: tokens.hasWallpaper ? `url(${customization.backgroundImage})` : undefined,
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
         color: tokens.text,
         borderColor: tokens.border,
         borderRadius: `${tokens.radius}px`,
@@ -71,7 +119,8 @@ function handleReset() {
         fontSize: `${tokens.fontSize}px`,
       }">
         <div class="preview-inner" :style="{
-          backgroundColor: tokens.card,
+          backgroundColor: `rgba(var(--bg-card-rgb), ${tokens.surfaceOpacity})`,
+          backdropFilter: tokens.surfaceBlur > 0 ? `blur(${tokens.surfaceBlur}px)` : undefined,
           borderColor: tokens.border,
           borderRadius: `${tokens.radius}px`,
         }">
@@ -141,6 +190,44 @@ function handleReset() {
               :min="0"
               :max="20"
               @update:value="(v: number) => updateCustomization({ radius: v })"
+            />
+          </div>
+        </div>
+      </section>
+
+      <section class="theme-section">
+        <h3 class="section-title">{{ t('theme.glassTitle') }}</h3>
+        <div class="wallpaper-actions">
+          <input ref="fileInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" style="display: none" @change="handleWallpaperSelected" />
+          <NButton size="small" type="primary" @click="triggerWallpaperUpload">{{ t('theme.uploadWallpaper') }}</NButton>
+          <NButton v-if="tokens.hasWallpaper" size="small" @click="clearWallpaper">{{ t('theme.clearWallpaper') }}</NButton>
+        </div>
+        <div class="control-grid">
+          <div class="control-item">
+            <label>{{ t('theme.surfaceOpacity') }} ({{ Math.round(tokens.surfaceOpacity * 100) }}%)</label>
+            <NSlider
+              :value="Math.round(tokens.surfaceOpacity * 100)"
+              :min="40"
+              :max="100"
+              @update:value="(v: number) => updateCustomization({ surfaceOpacity: v / 100 })"
+            />
+          </div>
+          <div class="control-item">
+            <label>{{ t('theme.surfaceBlur') }} ({{ tokens.surfaceBlur }}px)</label>
+            <NSlider
+              :value="tokens.surfaceBlur"
+              :min="0"
+              :max="24"
+              @update:value="(v: number) => updateCustomization({ surfaceBlur: v })"
+            />
+          </div>
+          <div class="control-item">
+            <label>{{ t('theme.overlayOpacity') }} ({{ Math.round(tokens.overlayOpacity * 100) }}%)</label>
+            <NSlider
+              :value="Math.round(tokens.overlayOpacity * 100)"
+              :min="0"
+              :max="65"
+              @update:value="(v: number) => updateCustomization({ overlayOpacity: v / 100 })"
             />
           </div>
         </div>
@@ -310,6 +397,13 @@ function handleReset() {
 .preset-label {
   font-size: 13px;
   font-weight: 500;
+}
+
+.wallpaper-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
 }
 
 .control-grid {
