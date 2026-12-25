@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, h, onMounted, ref } from 'vue'
-import { NButton, NDataTable, NForm, NFormItem, NInput, NModal, NSpace, NTag, useDialog, useMessage } from 'naive-ui'
+import { NButton, NDataTable, NForm, NFormItem, NInput, NModal, NSpace, NTabPane, NTabs, NTag, useDialog, useMessage } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
 import XiaozhiConnection from '@/components/hermes/XiaozhiConnection.vue'
@@ -18,6 +18,7 @@ const { t } = useI18n()
 const message = useMessage()
 const dialog = useDialog()
 
+const activeTab = ref<'mcu' | 'xiaozhi'>('mcu')
 const loading = ref(false)
 const saving = ref(false)
 const editing = ref(false)
@@ -64,19 +65,19 @@ const columns = computed<DataTableColumns<McuDevice>>(() => [
   {
     title: t('mcuDevices.lanStatus'),
     key: 'lan_connected',
-    width: 100,
+    width: 96,
     render: row => statusTag(row.lan_connected),
   },
   {
     title: t('mcuDevices.remoteStatus'),
     key: 'remote_connected',
-    width: 100,
+    width: 96,
     render: row => statusTag(row.remote_connected),
   },
   {
     title: t('mcuDevices.actions'),
     key: 'actions',
-    width: 230,
+    width: 220,
     render: row =>
       h(NSpace, { size: 4, wrap: false }, {
         default: () => [
@@ -221,36 +222,63 @@ onMounted(() => {
     <header class="page-header">
       <div class="header-main">
         <h2 class="header-title">{{ t('mcuDevices.title') }}</h2>
-        <p class="header-subtitle">{{ t('mcuDevices.subtitle') }}</p>
       </div>
-      <NSpace :size="8">
-        <NButton size="small" :loading="loading" @click="loadDevices">
-          {{ t('mcuDevices.refresh') }}
-        </NButton>
-        <NButton size="small" type="primary" @click="openAddModal">
-          {{ t('mcuDevices.add') }}
-        </NButton>
-      </NSpace>
     </header>
 
-    <div class="devices-content">
-      <XiaozhiConnection />
-      <NDataTable
-        :columns="columns"
-        :data="devices"
-        :loading="loading"
-        :row-key="(row: McuDevice) => row.id"
-        :scroll-x="720"
-      />
-    </div>
+    <NTabs v-model:value="activeTab" class="devices-tabs" type="line" animated pane-class="devices-tab-pane">
+      <NTabPane name="mcu" :tab="t('mcuDevices.tabMcu')" display-directive="if">
+        <section class="mcu-devices-panel">
+          <header class="panel-header">
+            <div class="panel-heading">
+              <h3>{{ t('mcuDevices.tabMcu') }}</h3>
+              <p>{{ t('mcuDevices.subtitle') }}</p>
+            </div>
+            <div class="panel-actions">
+              <NButton size="small" :loading="loading" @click="loadDevices">
+                {{ t('mcuDevices.refresh') }}
+              </NButton>
+              <NButton size="small" type="primary" @click="openAddModal">
+                {{ t('mcuDevices.add') }}
+              </NButton>
+            </div>
+          </header>
+
+          <div class="mcu-device-table">
+            <NDataTable
+              size="small"
+              :columns="columns"
+              :data="devices"
+              :loading="loading"
+              bordered
+              :single-line="false"
+              :row-key="(row: McuDevice) => row.id"
+              :scroll-x="720"
+              flex-height
+            />
+          </div>
+        </section>
+      </NTabPane>
+
+      <NTabPane name="xiaozhi" :tab="t('mcuDevices.tabXiaozhi')" display-directive="if">
+        <div class="xiaozhi-tab-body">
+          <XiaozhiConnection />
+        </div>
+      </NTabPane>
+    </NTabs>
 
     <NModal v-model:show="showAddModal" preset="card" :title="t('mcuDevices.addTitle')" style="max-width: 440px">
       <NForm label-placement="top">
         <NFormItem :label="t('mcuDevices.name')">
-          <NInput v-model:value="form.name" :placeholder="t('mcuDevices.namePlaceholder')" maxlength="128" />
+          <NInput v-model:value="form.name" :placeholder="t('mcuDevices.namePlaceholder')" maxlength="128" :disabled="saving" />
         </NFormItem>
         <NFormItem :label="t('mcuDevices.deviceCode')" required>
-          <NInput v-model:value="form.device_code" :placeholder="t('mcuDevices.deviceCodePlaceholder')" maxlength="128" />
+          <NInput
+            v-model:value="form.device_code"
+            :placeholder="t('mcuDevices.deviceCodePlaceholder')"
+            maxlength="128"
+            :disabled="saving"
+            @keydown.enter.prevent="submitDevice"
+          />
         </NFormItem>
       </NForm>
       <template #footer>
@@ -264,7 +292,13 @@ onMounted(() => {
     <NModal v-model:show="showEditModal" preset="card" :title="t('mcuDevices.editTitle')" style="max-width: 440px">
       <NForm label-placement="top">
         <NFormItem :label="t('mcuDevices.name')">
-          <NInput v-model:value="editForm.name" :placeholder="t('mcuDevices.namePlaceholder')" maxlength="128" />
+          <NInput
+            v-model:value="editForm.name"
+            :placeholder="t('mcuDevices.namePlaceholder')"
+            maxlength="128"
+            :disabled="editing"
+            @keydown.enter.prevent="submitEdit"
+          />
         </NFormItem>
       </NForm>
       <template #footer>
@@ -282,6 +316,7 @@ onMounted(() => {
 
 .devices-view {
   height: calc(100 * var(--vh));
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
@@ -290,32 +325,108 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  padding: 16px 24px;
+  padding: 14px 20px;
   border-bottom: 1px solid $border-color;
   background-color: $bg-card;
 }
 
-.header-main {
-  min-width: 0;
-}
-
 .header-title {
   margin: 0;
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 600;
 }
 
-.header-subtitle {
-  margin: 4px 0 0;
-  font-size: 12px;
-  color: $text-muted;
+.devices-tabs {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+
+  :deep(.n-tabs-nav) {
+    padding: 0 20px;
+    border-bottom: 1px solid $border-color;
+    background-color: $bg-card;
+  }
+
+  :deep(.n-tabs-pane-wrapper),
+  :deep(.devices-tab-pane) {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: 100%;
+  }
 }
 
-.devices-content {
-  flex: 1;
+.mcu-devices-panel {
+  height: 100%;
   min-height: 0;
-  overflow: auto;
-  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+}
+
+.panel-header {
+  flex: 0 0 auto;
+  padding: 14px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid $border-color;
+}
+
+.panel-heading {
+  min-width: 0;
+
+  h3 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    color: $text-primary;
+  }
+
+  p {
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: $text-muted;
+  }
+}
+
+.panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.mcu-device-table {
+  flex: 1 1 auto;
+  height: 0;
+  min-height: 0;
+  padding: 16px 20px 20px;
+  overflow: hidden;
+
+  :deep(.n-data-table),
+  :deep(.n-data-table-base-table),
+  :deep(.n-data-table-base-table-body) {
+    height: 100%;
+  }
+}
+
+.xiaozhi-tab-body {
+  height: 100%;
+  overflow-y: auto;
+  padding: 20px;
+}
+
+@media (max-width: $breakpoint-mobile) {
+  .panel-header {
+    align-items: flex-start;
+    flex-direction: column;
+    padding: 12px;
+  }
+
+  .mcu-device-table,
+  .xiaozhi-tab-body {
+    padding: 12px;
+  }
 }
 </style>

@@ -168,8 +168,10 @@ export default {
   },
 
   mcuDevices: {
-    title: 'MCU Devices',
+    title: 'Devices & Connections',
     subtitle: 'Manage registered hardware devices, LAN presence, and remote Relay connections.',
+    tabMcu: 'MCU Devices',
+    tabXiaozhi: 'XiaoZhi LAN Gateway',
     refresh: 'Refresh',
     add: 'Add Device',
     addTitle: 'Add MCU Device',

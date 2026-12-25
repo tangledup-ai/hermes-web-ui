@@ -168,8 +168,10 @@ export default {
   },
 
   mcuDevices: {
-    title: 'MCU 设备',
+    title: '设备与连接',
     subtitle: '管理已登记的硬件设备、局域网在线状态和远程 Relay 连接。',
+    tabMcu: 'MCU 设备',
+    tabXiaozhi: '小智局域网网关',
     refresh: '刷新',
     add: '添加设备',
     addTitle: '添加 MCU 设备',
