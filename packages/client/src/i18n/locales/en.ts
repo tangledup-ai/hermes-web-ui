@@ -1,5 +1,6 @@
 export default {
   meetings: {
+    accountRequired: 'Meetings workspace requires a Studio account login session (sign in with username and password).',
     title: 'Meetings',
     record: 'Record',
     recordingTitle: 'Meeting · {time}',

@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { NButton, NSkeleton } from 'naive-ui'
+import { NAlert, NButton, NSkeleton } from 'naive-ui'
 import MarkdownRenderer from '@/components/hermes/chat/MarkdownRenderer.vue'
 import { useMeetingWorkspace } from '@/composables/useMeetingWorkspace'
 import { useMeetingFileImport } from '@/composables/useMeetingFileImport'
@@ -12,7 +12,7 @@ import type { MeetingRecordingMode } from '@/utils/meetingTranscription'
 
 const { t, locale } = useI18n()
 const workspace = useMeetingWorkspace()
-const { profile, archives, visibleLive, selectedId, liveMeeting, archive, audioUrl, connection,
+const { profile, hasStudioSession, archives, visibleLive, selectedId, liveMeeting, archive, audioUrl, connection,
   report, listLoading, listError, detailLoading, detailError, audioLoading, audioError, reportLoading,
   generating, reportError, deviceProvider, effectiveConsent, consentLoading, consentError, consentReady } = workspace
 
@@ -188,12 +188,15 @@ function startRecording() {
     <header class="meeting-topbar">
       <h1>{{ t('meetings.title') }}</h1>
       <div class="toolbar-actions">
-        <NButton size="small" secondary :aria-expanded="showConsent" @click="toggleConsent">{{ t('meetings.deviceAccess') }}</NButton>
-        <NButton size="small" secondary :aria-expanded="showImport" @click="showImport = !showImport">{{ t('meetings.import') }}</NButton>
-        <NButton size="small" type="primary" :aria-expanded="showRecorder" :disabled="recordingPhase !== 'idle'" @click="toggleRecorder">{{ t('meetings.record') }}</NButton>
+        <NButton size="small" secondary :aria-expanded="showConsent" :disabled="!hasStudioSession" @click="toggleConsent">{{ t('meetings.deviceAccess') }}</NButton>
+        <NButton size="small" secondary :aria-expanded="showImport" :disabled="!hasStudioSession" @click="showImport = !showImport">{{ t('meetings.import') }}</NButton>
+        <NButton size="small" type="primary" :aria-expanded="showRecorder" :disabled="!hasStudioSession || recordingPhase !== 'idle'" @click="toggleRecorder">{{ t('meetings.record') }}</NButton>
       </div>
     </header>
     <div class="meeting-scroll">
+      <NAlert v-if="!hasStudioSession" type="info" :bordered="false" style="margin-bottom: 16px">
+        {{ t('meetings.accountRequired') }}
+      </NAlert>
       <section v-if="showRecorder" class="meeting-tool recorder-tool" :aria-label="t('meetings.record')">
         <form v-if="recordingPhase === 'idle'" class="recorder-form" @submit.prevent="startRecording">
           <div class="import-controls">

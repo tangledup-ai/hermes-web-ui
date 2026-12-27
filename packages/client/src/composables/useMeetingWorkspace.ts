@@ -7,6 +7,7 @@ import { useProfilesStore } from '@/stores/hermes/profiles'
 export function useMeetingWorkspace() {
   const profiles = useProfilesStore()
   const profile = computed(() => profiles.activeProfileName || 'default')
+  const hasStudioSession = computed(() => (credentialRevision.value >= 0) && getApiKey().split('.').length === 3)
   const credentialRevision = ref(0)
   const scope = shallowRef(new AbortController())
   const archives = ref<MeetingSummary[]>([])
@@ -170,6 +171,10 @@ export function useMeetingWorkspace() {
     consentReady.value = consentLoading.value = consentError.value = false
     connection.value = 'connecting'
     const token = getApiKey()
+    if (token.split('.').length !== 3) {
+      connection.value = 'reconnecting'
+      return
+    }
     const base = new URL(getBaseUrlValue() || window.location.origin, window.location.origin)
     const socket = io(`${base.origin}/meeting-live`, {
       path: `${base.pathname.replace(/\/$/, '')}/socket.io`, forceNew: true,
@@ -212,7 +217,7 @@ export function useMeetingWorkspace() {
     window.removeEventListener('storage', storageChanged)
   })
 
-  return { profile, scope, archives, visibleLive, connection, selectedId, liveMeeting, archive, audioUrl,
+  return { profile, hasStudioSession, scope, archives, visibleLive, connection, selectedId, liveMeeting, archive, audioUrl,
     report, listLoading, listError, detailLoading, detailError, audioLoading, audioError, reportLoading,
     reportError, generating, consentReady, deviceProvider, effectiveConsent, consentLoading, consentError,
     refreshArchives, loadDetail, generateReport, loadConsent }

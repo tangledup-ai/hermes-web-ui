@@ -1,5 +1,6 @@
 export default {
   meetings: {
+    accountRequired: '会议工作区需要 Studio 账号登录会话（请先设置或使用账号密码登录）。',
     title: '会议',
     record: '录音',
     recordingTitle: '会议 · {time}',
