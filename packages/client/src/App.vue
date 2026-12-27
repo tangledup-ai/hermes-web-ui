@@ -10,20 +10,15 @@ import { useKeyboard } from '@/composables/useKeyboard'
 import { useAppStore } from '@/stores/hermes/app'
 import SessionSearchModal from '@/components/hermes/chat/SessionSearchModal.vue'
 
-const { isDark, isComic, customization } = useTheme()
+const { isDark, isComic } = useTheme()
 const { t } = useI18n()
 const appStore = useAppStore()
 const route = useRoute()
 const router = useRouter()
 const ready = ref(false)
 
-const themeOverrides = computed(() => getThemeOverrides(isDark.value, isComic.value, customization.value))
+const themeOverrides = computed(() => getThemeOverrides(isDark.value, isComic.value))
 const naiveTheme = computed(() => isDark.value ? darkTheme : null)
-const wallpaperStyle = computed(() => {
-  const image = customization.value.backgroundImage
-  if (!image || !image.startsWith('data:image/')) return null
-  return { backgroundImage: `url("${image}")` }
-})
 
 const isLoginPage = computed(() => route.name === 'login')
 
@@ -65,9 +60,6 @@ useKeyboard()
     <NMessageProvider>
       <NDialogProvider>
         <NNotificationProvider>
-          <div v-if="wallpaperStyle" class="app-wallpaper" :style="wallpaperStyle">
-            <div class="app-wallpaper-overlay" />
-          </div>
           <div v-if="nodeVersionLow && ready" class="node-warning-bar">
             {{ t('sidebar.nodeVersionWarning', { version: appStore.nodeVersion }) }}
           </div>
@@ -91,25 +83,7 @@ useKeyboard()
 <style scoped lang="scss">
 @use '@/styles/variables' as *;
 
-.app-wallpaper {
-  position: fixed;
-  inset: 0;
-  z-index: 0;
-  background-size: cover;
-  background-position: center;
-  background-repeat: no-repeat;
-  pointer-events: none;
-}
-
-.app-wallpaper-overlay {
-  position: absolute;
-  inset: 0;
-  background: var(--app-background-overlay, rgba(0, 0, 0, 0.25));
-}
-
 .app-layout {
-  position: relative;
-  z-index: 1;
   display: flex;
   height: calc(100 * var(--vh));
   width: 100vw;
@@ -123,7 +97,7 @@ useKeyboard()
 .app-main {
   flex: 1;
   overflow-y: auto;
-  background-color: var(--theme-content-bg, $bg-primary);
+  background-color: $bg-primary;
 
   .no-sidebar & {
     height: calc(100 * var(--vh));

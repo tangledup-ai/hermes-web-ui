@@ -1,5 +1,4 @@
 import type { GlobalThemeOverrides } from 'naive-ui'
-import { hasActiveCustomization, mixHex, resolveThemeTokens, type ThemeCustomization } from './theme-customization'
 
 export const lightThemeOverrides: GlobalThemeOverrides = {
   common: {
@@ -147,66 +146,15 @@ export const darkThemeOverrides: GlobalThemeOverrides = {
   },
 }
 
-export function getThemeOverrides(
-  isDark: boolean,
-  isComic?: boolean,
-  customization: ThemeCustomization = {},
-): GlobalThemeOverrides {
+export function getThemeOverrides(isDark: boolean, isComic?: boolean): GlobalThemeOverrides {
   const base = isDark ? darkThemeOverrides : lightThemeOverrides
-  if (!hasActiveCustomization(customization)) {
-    if (!isComic) return base
-    const comicFont = "'Comic Neue', 'Comic Sans MS', cursive, sans-serif"
-    return {
-      ...base,
-      common: {
-        ...base.common!,
-        fontFamily: comicFont,
-      },
-    }
-  }
-  const tokens = resolveThemeTokens(customization, isDark, Boolean(isComic))
-  const hover = mixHex(tokens.text, tokens.background, 0.08)
+  if (!isComic) return base
+  const comicFont = "'Comic Neue', 'Comic Sans MS', cursive, sans-serif"
   return {
     ...base,
     common: {
       ...base.common!,
-      primaryColor: tokens.accent,
-      primaryColorHover: mixHex(tokens.accent, tokens.text, 0.85),
-      primaryColorPressed: mixHex(tokens.accent, tokens.background, 0.85),
-      primaryColorSuppl: tokens.accent,
-      bodyColor: tokens.background,
-      cardColor: tokens.card,
-      modalColor: tokens.card,
-      popoverColor: tokens.card,
-      tableColor: tokens.card,
-      inputColor: tokens.card,
-      textColorBase: tokens.text,
-      textColor1: tokens.text,
-      textColor2: tokens.textSecondary,
-      textColor3: tokens.textMuted,
-      borderColor: tokens.border,
-      dividerColor: tokens.border,
-      hoverColor: hover,
-      borderRadius: `${tokens.radius}px`,
-      borderRadiusSmall: `${Math.max(2, Math.round(tokens.radius * 0.75))}px`,
-      fontSize: `${tokens.fontSize}px`,
-      fontSizeMedium: `${tokens.fontSize}px`,
-      fontFamily: tokens.fontFamily,
-    },
-    Layout: {
-      ...base.Layout,
-      color: tokens.background,
-      siderColor: tokens.card,
-      headerColor: tokens.background,
-    },
-    Card: {
-      ...base.Card,
-      color: tokens.card,
-      borderColor: tokens.border,
-    },
-    Modal: {
-      ...base.Modal,
-      color: tokens.card,
+      fontFamily: comicFont,
     },
   }
 }

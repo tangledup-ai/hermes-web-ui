@@ -71,11 +71,6 @@ const router = createRouter({
       component: () => import('@/views/hermes/SettingsView.vue'),
     },
     {
-      path: '/hermes/theme',
-      name: 'hermes.theme',
-      component: () => import('@/views/hermes/ThemeView.vue'),
-    },
-    {
       path: '/hermes/gateways',
       name: 'hermes.gateways',
       component: () => import('@/views/hermes/GatewaysView.vue'),
