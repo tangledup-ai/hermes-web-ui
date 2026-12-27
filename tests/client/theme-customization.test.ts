@@ -8,6 +8,17 @@ import {
 import { getThemeOverrides } from '../../packages/client/src/styles/theme'
 
 describe('theme customization tokens and Naive UI overrides', () => {
+  it('preserves base Naive UI overrides when no customization is active', () => {
+    const base = getThemeOverrides(false, false, {})
+    expect(base.common?.primaryColor).toBe('#333333')
+    expect(base.common?.bodyColor).toBe('#fafafa')
+    expect(base.common?.cardColor).toBe('#ffffff')
+
+    const darkBase = getThemeOverrides(true, false, {})
+    expect(darkBase.common?.primaryColor).toBe('#e0e0e0')
+    expect(darkBase.common?.bodyColor).toBe('#1a1a1a')
+  })
+
   it('resolves default ink tokens and applies comic font when comic mode is active', () => {
     const ink = resolveThemeTokens({}, false, false)
     expect(ink.background).toBe('#fafafa')

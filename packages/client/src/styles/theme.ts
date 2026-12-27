@@ -1,5 +1,5 @@
 import type { GlobalThemeOverrides } from 'naive-ui'
-import { mixHex, resolveThemeTokens, type ThemeCustomization } from './theme-customization'
+import { hasActiveCustomization, mixHex, resolveThemeTokens, type ThemeCustomization } from './theme-customization'
 
 export const lightThemeOverrides: GlobalThemeOverrides = {
   common: {
@@ -153,6 +153,17 @@ export function getThemeOverrides(
   customization: ThemeCustomization = {},
 ): GlobalThemeOverrides {
   const base = isDark ? darkThemeOverrides : lightThemeOverrides
+  if (!hasActiveCustomization(customization)) {
+    if (!isComic) return base
+    const comicFont = "'Comic Neue', 'Comic Sans MS', cursive, sans-serif"
+    return {
+      ...base,
+      common: {
+        ...base.common!,
+        fontFamily: comicFont,
+      },
+    }
+  }
   const tokens = resolveThemeTokens(customization, isDark, Boolean(isComic))
   const hover = mixHex(tokens.text, tokens.background, 0.08)
   return {
