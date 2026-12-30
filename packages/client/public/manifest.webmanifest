@@ -9,10 +9,16 @@
   "theme_color": "#f7f7f4",
   "icons": [
     {
-      "src": "/logo.png",
-      "sizes": "1254x1254",
+      "src": "/logo.png?v=quanta1",
+      "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/quant-maskable.png?v=quanta1",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

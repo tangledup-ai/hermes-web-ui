@@ -463,7 +463,7 @@ the authenticated Studio account, independently of Profile and open conversation
 
 Person shows a fixed capsule floating at the top center while this count is
 positive, without reserving a row or shifting the conversation and composer.
-It uses zhezhe's execution animation and opens the task drawer when
+It uses the selected Bot’s execution animation and opens the task drawer when
 selected, expanding from the center on arrival and collapsing after the last task.
 The server counts distinct account tasks across all pages, including queued and
 waiting executions, stopping work and pending result delivery. Outcome feedback

@@ -9,7 +9,7 @@
       "aliases": [],
       "sessionId": "ekko-agent",
       "groupId": "ekko",
-      "icon": "/static/agents/ekko.png",
+      "icon": "/quanta.png",
       "modes": [
         "scoped"
       ],

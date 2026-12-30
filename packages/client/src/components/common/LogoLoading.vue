@@ -5,6 +5,6 @@ withDefaults(defineProps<{ size?: number }>(), { size: 48 })
 
 <template>
   <span class="studio-loading-logo" :style="{ '--studio-loading-size': `${size}px` }" aria-hidden="true">
-    <img :src="deploymentUrl('/logo.png')" alt="" draggable="false" />
+    <img :src="deploymentUrl('/quanta.png')" alt="" draggable="false" />
   </span>
 </template>

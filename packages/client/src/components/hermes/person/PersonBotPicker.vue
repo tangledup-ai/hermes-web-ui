@@ -279,7 +279,9 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 4px;
   width: 100%;
-  padding: 0 0 6px;
+  // Include the raised Q in the keyboard focus outline without shifting the track.
+  margin-top: -24px;
+  padding: 24px 0 6px;
   border: 0;
   border-radius: $radius-md;
   background: transparent;

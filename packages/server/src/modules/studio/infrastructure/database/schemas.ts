@@ -1359,6 +1359,7 @@ export const GC_SESSION_PROFILES_SCHEMA: Record<string, string> = {
 // ============================================================================
 
 import { getDb, getStoragePath } from './index'
+import { DEFAULT_PERSON_BOT_TYPE } from '../../../../../../shared/person-bots'
 import { initPersonTables } from './person-schema'
 import { initPersonWorkspaceBindings } from './person-workspace-schema'
 import { initSessionStateTables } from './session-state-schema'
@@ -2001,8 +2002,8 @@ export function initAllHermesTables(): void {
       indexes: SESSIONS_INDEXES,
     })
     initPersonWorkspaceBindings(db)
-    db.prepare(`UPDATE ${SESSIONS_TABLE} SET bot_type = 'zhezhe'
-      WHERE id LIKE 'person-main-%' AND bot_type = ''`).run()
+    db.prepare(`UPDATE ${SESSIONS_TABLE} SET bot_type = ?
+      WHERE id LIKE 'person-main-%' AND bot_type = ''`).run(DEFAULT_PERSON_BOT_TYPE)
     // Idempotent classification migration. Messages, timestamps and metadata
     // stay intact; group/workflow/global-agent sessions keep their source.
     db.prepare(`UPDATE ${SESSIONS_TABLE} SET source = 'builtin_agent', agent = 'ekko-agent'

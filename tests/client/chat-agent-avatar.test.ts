@@ -22,7 +22,7 @@ it.each(['zh', 'en'])('uses custom main Bot names without changing their appeara
 })
 
 it('updates the author name when only the reactive session title changes', () => {
-  const session = reactive({ id: 'person-main-renamed', title: '厨房助手', botType: 'dachu' })
+  const session = reactive({ id: 'person-main-renamed', title: '厨房助手', botType: 'q05' })
   const avatar = computed(() => chatSessionAgentAvatar(session))
   const originalSrc = avatar.value.src
   expect(avatar.value.label).toBe('厨房助手')
@@ -31,39 +31,42 @@ it('updates the author name when only the reactive session title changes', () =>
   uiLocale.value = 'zh'
   expect(avatar.value.label).toBe('菜谱管家')
   session.title = ' '
-  expect(avatar.value.label).toBe('大厨')
+  expect(avatar.value.label).toBe('小黄蜂')
 })
 
 it.each(['zh', 'en'])('falls back to localized appearance names for absent or blank titles (%s)', locale => {
   uiLocale.value = locale
   for (const title of [undefined, null, '', ' \n\t ']) {
-    expect(chatSessionAgentAvatar({ id: 'person-main-unnamed', title, bot_type: 'nuannuan' }).label)
-      .toBe(locale === 'zh' ? '暖暖' : 'nuannuan')
+    expect(chatSessionAgentAvatar({ id: 'person-main-unnamed', title, bot_type: 'q02' }).label)
+      .toBe(locale === 'zh' ? '深夜银' : 'q02')
   }
 })
 
 it('keeps the default appearance for legacy main sessions while using their custom title', () => {
   uiLocale.value = 'zh'
   const avatar = chatSessionAgentAvatar({ id: 'person-main-legacy', title: '旧助手' })
-  expect(avatar).toEqual({ label: '旧助手', src: '/coding-agents/person.jpg' })
-  expect(chatSessionAgentAvatar({ id: 'person-main-legacy', title: '' }).label).toBe('折折')
+  expect(avatar).toEqual({ label: '旧助手', src: '/person/q01/idle.png' })
+  for (const bot_type of ['zhezhe', 'dachu', 'yuyi']) {
+    expect(chatSessionAgentAvatar({ id: 'person-main-legacy', title: '旧助手', bot_type })).toEqual(avatar)
+  }
+  expect(chatSessionAgentAvatar({ id: 'person-main-legacy', title: '' }).label).toBe('原点白')
 })
 
 it('keeps runtime names for ordinary chat and execution sessions instead of their task titles', () => {
-  for (const [agent, label] of [['hermes', 'Hermes'], ['ekko-agent', 'Ekko'], ['codex', 'Codex']]) {
+  for (const [agent, label] of [['hermes', 'Hermes'], ['ekko-agent', 'Quant'], ['codex', 'Codex']]) {
     expect(chatSessionAgentAvatar({ id: 'ordinary', agent, title: '聊天标题' }).label).toBe(label)
     expect(chatSessionAgentAvatar({ id: 'person-task-execution', agent, title: '任务标题' }).label).toBe(label)
   }
   uiLocale.value = 'zh'
-  expect(chatSessionAgentAvatar({ bot_type: 'dachu', title: '仅查询外观' }).label).toBe('大厨')
+  expect(chatSessionAgentAvatar({ bot_type: 'q05', title: '仅查询外观' }).label).toBe('小黄蜂')
 })
 
 it('retains missing-session and unknown-appearance fallbacks', () => {
-  expect(chatSessionAgentAvatar(null).label).toBe('Ekko')
-  expect(chatSessionAgentAvatar({ id: 'person-main-future', bot_type: 'unknown', agent: 'ekko-agent', title: '未来助手' }).label).toBe('Ekko')
+  expect(chatSessionAgentAvatar(null).label).toBe('Quant')
+  expect(chatSessionAgentAvatar({ id: 'person-main-future', bot_type: 'unknown', agent: 'ekko-agent', title: '未来助手' }).label).toBe('Quant')
 })
 
 it('keeps appearance picker labels independent of custom conversation names', () => {
-  expect(personBotLabel(PERSON_BOTS[2], 'zh')).toBe('大厨')
-  expect(personBotLabel(PERSON_BOTS[2], 'en')).toBe('dachu')
+  expect(personBotLabel(PERSON_BOTS[2], 'zh')).toBe('小黄蜂')
+  expect(personBotLabel(PERSON_BOTS[2], 'en')).toBe('q05')
 })

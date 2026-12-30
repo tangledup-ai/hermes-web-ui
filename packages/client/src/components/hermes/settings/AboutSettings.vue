@@ -39,7 +39,7 @@ async function handleUpgrade() {
 <template>
   <div class="about-settings">
     <section class="about-hero">
-      <img class="about-logo" :src="deploymentUrl('/logo.png')" :alt="t('about.product')" width="72" height="72" />
+      <img class="about-logo" :src="deploymentUrl('/quanta.png')" :alt="t('about.product')" width="72" height="72" />
       <div>
         <h2 class="about-title">{{ t('about.product') }}</h2>
         <p class="about-subtitle">{{ t('about.tagline') }}</p>

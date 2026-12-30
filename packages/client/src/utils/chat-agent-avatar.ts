@@ -18,14 +18,14 @@ interface ChatAgentSessionIdentity {
   bot_type?: string
 }
 
-export const PERSON_AVATAR = { get label() { return personBotLabel(PERSON_BOTS[0]) }, src: deploymentUrl('/coding-agents/person.jpg') } as const satisfies ChatAgentAvatar
+export const PERSON_AVATAR = { get label() { return personBotLabel(PERSON_BOTS[0]) }, src: deploymentUrl(PERSON_BOTS[0].avatar) } as const satisfies ChatAgentAvatar
 export const PERSON_ANIMATIONS = {
-  idle: deploymentUrl('/person/idle.gif'),
-  thinking: deploymentUrl('/person/thinking.gif'),
-  searching: deploymentUrl('/person/searching.gif'),
-  done: deploymentUrl('/person/done.gif'),
-  error: deploymentUrl('/person/error.gif'),
-  sleeping: deploymentUrl('/person/sleeping.gif'),
+  idle: deploymentUrl(PERSON_BOTS[0].animations.idle),
+  thinking: deploymentUrl(PERSON_BOTS[0].animations.thinking),
+  searching: deploymentUrl(PERSON_BOTS[0].animations.searching),
+  done: deploymentUrl(PERSON_BOTS[0].animations.done),
+  error: deploymentUrl(PERSON_BOTS[0].animations.error),
+  sleeping: deploymentUrl(PERSON_BOTS[0].animations.sleeping),
 } as const
 
 export function personAvatarAnimation(avatar: ChatAgentAvatar, state: keyof typeof PERSON_ANIMATIONS) {
@@ -44,7 +44,7 @@ export function personAvatarStyle(avatar: ChatAgentAvatar, state?: 'thinking') {
 
 const AGENT_AVATARS = {
   hermes: { label: 'Hermes', src: deploymentUrl('/coding-agents/hermes.png') },
-  'ekko-agent': { label: 'Quant', src: deploymentUrl('/coding-agents/ekko-agent.png') },
+  'ekko-agent': { label: 'Quant', src: deploymentUrl('/quanta.png') },
   'claude-code': { label: 'Claude', src: deploymentUrl('/coding-agents/claude-code.svg') },
   codex: { label: 'Codex', src: deploymentUrl('/coding-agents/codex-openai.png') },
   pi: { label: 'Pi', src: deploymentUrl('/coding-agents/pi.svg') },

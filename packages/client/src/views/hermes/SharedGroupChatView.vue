@@ -557,7 +557,7 @@ onUnmounted(() => {
 
         <main v-else class="invite-gate">
             <section class="invite-card" aria-labelledby="shared-group-chat-title">
-                <img class="invite-logo" :src="deploymentUrl('/logo.png')" alt="" />
+                <img class="invite-logo" :src="deploymentUrl('/quanta.png')" alt="" />
                 <div class="invite-heading">
                     <p class="invite-kicker">{{ t('groupChat.title') }}</p>
                     <h1 id="shared-group-chat-title">{{ t('groupChat.shareTitle') }}</h1>

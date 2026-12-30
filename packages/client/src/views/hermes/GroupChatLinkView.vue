@@ -627,7 +627,7 @@ onUnmounted(() => {
 <template>
   <PageLoading :show="loading" class="group-chat-link-view">
     <section class="link-card">
-      <img :src="deploymentUrl('/logo.png')" alt="" class="link-logo">
+      <img :src="deploymentUrl('/quanta.png')" alt="" class="link-logo">
       <h1>
         {{ editingConnection
           ? t('groupChat.editAgentTitle', { name: editingConnection.agent.name })

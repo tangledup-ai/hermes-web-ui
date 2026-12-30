@@ -426,7 +426,7 @@ useKeyboard();
                   @click="handleMobileMenuClick"
                 >
                   <img
-                    :src="deploymentUrl('/logo.png')"
+                    :src="deploymentUrl('/quanta.png')"
                     alt="Menu"
                     style="width: 24px; height: 24px"
                   />
