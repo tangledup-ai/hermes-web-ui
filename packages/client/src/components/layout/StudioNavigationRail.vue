@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { PERSON_ANIMATIONS } from '@/utils/chat-agent-avatar'
+import { deploymentUrl } from '@/utils/deployment-url'
+import { PERSON_AVATAR } from '@/utils/chat-agent-avatar'
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -13,6 +14,7 @@ import PluginNavigationIcon from '@/components/plugins/PluginNavigationIcon.vue'
 import PluginSymbol from '@/components/common/PluginIcon.vue'
 import { listSidebarItems } from '@/plugins'
 
+defineProps<{ horizontal?: boolean }>()
 const route = useRoute()
 const { t } = useI18n()
 const { snapshot } = usePluginCatalog()
@@ -26,7 +28,7 @@ function pluginActive(id: string, view: { id: string; slot: string }) {
 }
 const canManageAgents = computed(() => isStoredSuperAdmin())
 const entries = computed<Array<{ key: string; route: string; label: string; path?: string; avatar?: string }>>(() => [
-  { key: 'person', route: 'hermes.person', label: 'person.subtitle', avatar: PERSON_ANIMATIONS.idle },
+  { key: 'person', route: 'hermes.person', label: 'person.subtitle', avatar: PERSON_AVATAR.src },
   { key: 'chat', route: 'hermes.chat', label: 'sidebar.singleChat', path: 'M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z' },
   { key: 'group', route: 'hermes.groupChat', label: 'sidebar.groupChat', path: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75' },
   { key: 'workflow', route: 'hermes.workflow', label: 'sidebar.workflow', path: 'M8 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0M22 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0M22 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M8 12h3a4 4 0 0 0 4-4V6M8 12h3a4 4 0 0 1 4 4v2' },
@@ -58,22 +60,26 @@ function handleNavigate(key: string) {
 </script>
 
 <template>
-  <aside class="studio-navigation-rail">
-    <PageSidebarFooter rail collapsed />
+  <aside class="studio-navigation-rail" :class="{ 'studio-navigation-rail--horizontal': horizontal }">
+    <div class="studio-brand" dir="ltr">
+      <img :src="deploymentUrl('/quanta.png')" width="38" height="38" alt="Quant Studio" />
+      <strong v-if="horizontal" aria-hidden="true">Quant <span>Studio</span></strong>
+    </div>
     <nav class="studio-navigation-rail__nav">
       <template v-for="entry in entries" :key="entry.key">
-      <NTooltip placement="right" trigger="hover">
+      <NTooltip :placement="horizontal ? 'bottom' : 'right'" trigger="hover">
         <template #trigger>
           <RouteLinkItem class="studio-navigation-rail__item" :to="{ name: entry.route }" :active="activeKey === entry.key" :aria-label="t(entry.label)" @click="handleNavigate(entry.key)">
             <PluginSymbol v-if="entry.key === 'studioPlugins'" :size="22" />
             <img v-else-if="entry.avatar" class="studio-navigation-rail__avatar" :src="entry.avatar" width="32" height="32" alt="" aria-hidden="true" />
             <svg v-else width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="entry.path" /></svg>
+            <span v-if="horizontal && ['person', 'chat', 'group', 'workflow'].includes(entry.key)" class="nav-label">{{ t(entry.label) }}</span>
           </RouteLinkItem>
         </template>
         {{ t(entry.label) }}
       </NTooltip>
       <div v-if="entry.key === 'studioPlugins' && pluginEntries.length" class="studio-navigation-rail__plugins" role="group" :aria-label="t('studioPlugins.workspace')">
-        <NTooltip v-for="{ plugin, view } in pluginEntries" :key="plugin.manifest.id + ':' + view.id" placement="right" trigger="hover">
+        <NTooltip v-for="{ plugin, view } in pluginEntries" :key="plugin.manifest.id + ':' + view.id" :placement="horizontal ? 'bottom' : 'right'" trigger="hover">
           <template #trigger><RouteLinkItem class="studio-navigation-rail__item" :to="pluginPageLocation(plugin, view.id)" :active="pluginActive(plugin.manifest.id, view)" :aria-label="view.title" @click="handleNavigate('plugin:' + plugin.manifest.id)"><PluginNavigationIcon :icon="view.icon" :size="22" /></RouteLinkItem></template>
           {{ view.title }}
         </NTooltip>
@@ -81,7 +87,7 @@ function handleNavigate(key: string) {
       </template>
     </nav>
     <div class="studio-navigation-rail__bottom">
-      <NTooltip placement="right" trigger="hover">
+      <NTooltip :placement="horizontal ? 'bottom' : 'right'" trigger="hover">
         <template #trigger>
           <RouteLinkItem class="studio-navigation-rail__item" :to="{ name: 'hermes.settings' }" :active="activeKey === 'settings'" :aria-label="t('sidebar.settings')">
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
@@ -90,6 +96,7 @@ function handleNavigate(key: string) {
         {{ t('sidebar.settings') }}
       </NTooltip>
     </div>
+    <PageSidebarFooter rail collapsed :horizontal="horizontal" />
   </aside>
 </template>
 
@@ -140,5 +147,59 @@ function handleNavigate(key: string) {
   &:hover { color: $text-primary; background: rgba(var(--accent-primary-rgb), 0.06); }
   &.active { color: $accent-primary; background: rgba(var(--accent-primary-rgb), 0.12); }
   &:focus-visible { outline: 2px solid $accent-primary; outline-offset: -2px; }
+}
+
+.studio-brand {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-block-end: 14px;
+  font-size: 19px;
+  letter-spacing: -.04em;
+  color: $text-primary;
+  white-space: nowrap;
+  span { color: $accent-primary; font-weight: 500; }
+}
+.studio-navigation-rail--horizontal {
+  flex: 0 0 var(--studio-nav-height, 62px);
+  flex-direction: row;
+  width: 100%;
+  gap: 12px;
+  padding: 8px 18px;
+  border-bottom: 1px solid $border-color;
+  .studio-brand { margin: 0; margin-inline-end: 12px; }
+  .studio-navigation-rail__nav {
+    flex-direction: row;
+    overflow: auto hidden;
+    scrollbar-width: thin;
+    min-width: 0;
+    gap: 5px;
+  }
+  .studio-navigation-rail__plugins {
+    flex-direction: row;
+    padding: 0;
+    margin: 0;
+    border: 0;
+  }
+  .studio-navigation-rail__bottom { padding: 0; }
+  .studio-navigation-rail__item {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    flex: none;
+    gap: 6px;
+    color: $text-secondary;
+    width: auto;
+    min-width: 40px;
+    height: 40px;
+    padding-inline: 9px;
+    white-space: nowrap;
+    font-size: 13px;
+    &.active { color: $accent-primary; box-shadow: inset 0 -2px currentColor; }
+  }
+  :deep(.page-sidebar-bottom) { width: 44px; padding: 0; flex: none; }
+  @media (max-width: 1140px) { .nav-label { display: none; } }
+  @media (max-width: 940px) { .studio-brand strong { display: none; } }
 }
 </style>

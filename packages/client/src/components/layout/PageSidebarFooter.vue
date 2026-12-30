@@ -9,7 +9,7 @@ import ProfileAvatar from '@/components/hermes/profiles/ProfileAvatar.vue'
 import SidebarAccountControls from './SidebarAccountControls.vue'
 import { useNavigationRail } from '@/composables/useNavigationRail'
 
-const props = defineProps<{ collapsed?: boolean; rail?: boolean }>()
+const props = defineProps<{ collapsed?: boolean; rail?: boolean; horizontal?: boolean }>()
 const hasNavigationRail = useNavigationRail()
 
 const route = useRoute()
@@ -70,7 +70,7 @@ async function focusMenu() {
       v-model:show="showMenu"
       class="sidebar-account-popover"
       trigger="click"
-      :placement="rail ? 'right-start' : 'top'"
+      :placement="horizontal ? 'bottom-end' : rail ? 'right-end' : 'top'"
       display-directive="show"
       :show-arrow="false"
       :width="sidebarWidth"

@@ -819,7 +819,9 @@ defineExpose({
     >
       <template #empty>
         <div class="empty-state">
-          <img :src="emptyState.logo" :alt="emptyState.alt" class="empty-logo" :class="{ 'empty-logo--person': !!personAvatarAnimation(assistantAgent, 'idle') }" :style="personAvatarStyle(assistantAgent)" />
+          <div class="empty-landscape">
+            <img :src="emptyState.logo" :alt="emptyState.alt" class="empty-logo" :class="{ 'empty-logo--person': !!personAvatarAnimation(assistantAgent, 'idle') }" :style="personAvatarStyle(assistantAgent)" />
+          </div>
           <p>{{ emptyState.text }}</p>
         </div>
       </template>
@@ -1778,12 +1780,20 @@ defineExpose({
   color: $text-muted;
   gap: calc(12px * var(--spacing-scale, 1));
 
+  .empty-landscape {
+    display: grid;
+    place-items: center;
+    width: min(240px, 65%);
+    aspect-ratio: 3 / 2;
+    background: url('@/assets/quant-sun.svg') 86% 18% / auto 22% no-repeat,
+      url('@/assets/quant-horizon.svg') center / cover;
+    border-radius: var(--radius-component, 32px);
+  }
   .empty-logo {
-    width: 48px;
-    height: 48px;
+    width: 88px;
+    height: 88px;
     object-fit: contain;
-    opacity: 0.25;
-    &--person { @include person-avatar(48px); opacity: 1; }
+    &--person { @include person-avatar(96px); }
   }
 
   p {

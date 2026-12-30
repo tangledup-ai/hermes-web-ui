@@ -1144,12 +1144,12 @@ function openAttachmentPreview(attachment: Attachment) {
     border-radius: $radius-md;
     padding: calc(12px * var(--spacing-scale, 1)) calc(10px * var(--spacing-scale, 1)) calc(8px * var(--spacing-scale, 1));
     position: relative;
-    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.08);
+    box-shadow: 0 8px 24px rgba(var(--accent-primary-rgb), .075);
     transition: border-color $transition-fast, box-shadow $transition-fast;
 
     &:focus-within {
         border-color: var(--input-border-focus-color);
-        box-shadow: 0 10px 32px rgba(0, 0, 0, 0.11);
+        box-shadow: 0 0 0 3px rgba(var(--accent-primary-rgb), .12);
     }
 
     &:hover:not(:focus-within) {
@@ -1256,7 +1256,7 @@ function openAttachmentPreview(attachment: Attachment) {
 
     &:disabled {
         color: var(--text-on-overlay);
-        background-color: #9f9f9f;
+        background-color: $text-muted;
         opacity: 1;
     }
 }

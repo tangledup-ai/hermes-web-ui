@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { resolve } from 'node:path'
 import { mkdir } from 'node:fs/promises'
 
-async function openFixture(page: Page, failures = 0) {
+async function openFixture(page: Page, failures = 0, shell = false) {
   const requests: Record<string, any>[] = [], errors: string[] = []
   let created: Record<string, any> | null = null
   const settings = { model: { profile: 'default', provider: 'fixture', model: 'test-model' }, reasoningEffort: '', agents: [{ id: 'worker', name: 'Worker', description: '', selection: { runtime: 'ekko', mode: 'scoped', profile: 'default', provider: 'fixture', model: 'test-model' } }], workspace: '', timezone: 'Asia/Shanghai', maxSteps: 12, maxConcurrentTasks: 6, taskTimeoutMinutes: 60, compressionThreshold: null }
@@ -18,6 +18,8 @@ async function openFixture(page: Page, failures = 0) {
       return route.fulfill({ json: created })
     }
     let json: any = {}
+    if (u.pathname.startsWith('/api/hermes/profiles')) return route.fulfill({ json: { profiles: [] } })
+    if (u.pathname === '/api/studio/plugins') return route.fulfill({ json: { plugins: [], revision: 1 } })
     if (u.pathname === '/api/auth/me') json = { user: { id: 1, username: 'fixture', role: 'super_admin' } }
     else if (u.pathname === '/api/auth/avatar') json = { avatar: '' }
     else if (u.pathname === '/api/studio/person/conversations') json = { sessions: created ? [created] : [], next_offset: null }
@@ -27,6 +29,16 @@ async function openFixture(page: Page, failures = 0) {
     else if (u.pathname === '/api/studio/person/models') json = { groups: [] }
     return route.fulfill({ json })
   })
+  if (shell) {
+    await page.route('**/health', route => route.fulfill({ json: { status: 'ok' } }))
+    page.on('console', message => {
+      if (message.type() === 'error') errors.push(message.text())
+    })
+    await page.addInitScript(() => localStorage.setItem('hermes_api_key', 'synthetic-isolation-key'))
+    await page.goto('/#/person')
+    await expect(page.locator('.person-new-name-input')).toBeVisible({ timeout: 20000 })
+    return { requests, errors }
+  }
   const entry = '/@fs/' + resolve('tests/e2e/fixtures/person-workspace.ts').replaceAll('\\', '/').replace(/^\//, '')
   await page.route('**/__person_workspace__', route => route.fulfill({ contentType: 'text/html', body: `<!doctype html><html lang="zh"><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="app"></div><script type="module" src="${entry}"></script></body></html>` }))
   await page.goto('/__person_workspace__')
@@ -110,17 +122,44 @@ test('selects a Q Bot, animates only the active option and sends its appearance'
   const { requests, errors } = await openFixture(page)
   const active = page.locator('.person-bot-option.selected')
   await expect(active).toHaveAttribute('data-bot', 'q01')
+  await expect(page.locator('.person-bot-option')).toHaveCount(10)
+  const preview = page.locator('.bot-scene img')
+  await active.press('ArrowDown')
+  await expect(active).toHaveAttribute('data-bot', 'q10')
+  await active.press('Home')
   await active.press('ArrowLeft')
   await expect(active).toHaveAttribute('data-bot', 'q14')
-  await expect(active.locator('img')).toHaveAttribute('src', '/person/q14/idle.webp')
-  await expect(page.locator('.person-bot-option img[src$=".webp"]')).toHaveCount(1)
+  await expect(preview).toHaveAttribute('src', '/person/q14/idle.webp')
+  await expect(page.locator('.person-bot-picker img[src$=".webp"]')).toHaveCount(1)
   await expect(page.locator('.person-new-name-input input')).toHaveValue('青柠黑')
-  await expect.poll(() => active.locator('img').evaluate(img => (img as HTMLImageElement).naturalWidth)).toBe(480)
+  await expect.poll(() => preview.evaluate(img => (img as HTMLImageElement).naturalWidth)).toBe(480)
   await screenshot(page, 'quant-bot-picker')
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await expect(active.locator('img')).toHaveAttribute('src', '/person/q14/idle.png')
+  await expect(preview).toHaveAttribute('src', '/person/q14/idle.png')
   await page.locator('.new-chat-compose textarea').fill('你好')
   await page.getByRole('button', { name: 'Send', exact: true }).click()
   await expect.poll(() => requests[0]).toMatchObject({ bot_type: 'q14', title: '青柠黑' })
+  expect(errors).toEqual([])
+})
+
+test('keeps the web navigation and bot gallery accessible across viewport sizes', async ({ page }) => {
+  const { errors } = await openFixture(page, 0, true)
+  const dock = page.locator('.studio-navigation-rail--horizontal')
+  await expect(dock).toBeVisible()
+  await expect(dock.locator('.active')).toHaveCount(1)
+  await expect(page.locator('.bot-scene img')).toBeInViewport()
+  await screenshot(page, 'studio')
+  await dock.locator('.page-sidebar-account-btn').click()
+  await expect(page.locator('.sidebar-account-menu')).toBeVisible()
+  await dock.locator('.page-sidebar-account-btn').click()
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  await screenshot(page, 'studio-dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(dock).toHaveCount(0)
+  await expect(page.locator('.person-bot-option')).toHaveCount(10)
+  await expect(page.locator('.send-button')).toBeInViewport()
+  await screenshot(page, 'studio-mobile')
   expect(errors).toEqual([])
 })

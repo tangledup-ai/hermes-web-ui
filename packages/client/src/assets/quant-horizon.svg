@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 500" fill="none" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#132c88"/><stop offset=".4" stop-color="#4386fb"/><stop offset=".68" stop-color="#9aeaff"/><stop offset=".79" stop-color="#fff0cd"/>
+    </linearGradient>
+    <linearGradient id="sea" x2=".08" y2="1">
+      <stop stop-color="#98efff"/><stop offset=".3" stop-color="#3386eb"/><stop offset="1" stop-color="#143397"/>
+    </linearGradient>
+    <linearGradient id="ridge" x2=".2" y2="1">
+      <stop stop-color="#415feb"/><stop offset="1" stop-color="#112878"/>
+    </linearGradient>
+    <path id="star" d="M0 -14Q1 0 11 0Q1 1 0 14Q-1 1 -11 0Q-1 -1 0 -14" fill="#ffedaa"/>
+    <path id="tree" fill="#122768" d="M0 -45L9 -20H5L14 0H-14L-5 -20H-9Z"/>
+  </defs>
+  <path fill="url(#sky)" d="M0 0H600V500H0Z"/>
+  <g stroke="#e1faff" stroke-width="1.5" opacity=".58">
+    <path d="M-40 302C132 46 557 -55 643 95M-36 217C110 20 409 -18 607 69" stroke-dasharray="4 9"/>
+    <path d="M-30 126C198 109 318 311 633 76"/>
+  </g>
+  <g fill="white">
+    <circle cx="89" cy="87" r="3"/><circle cx="510" cy="49" r="3"/><circle cx="159" cy="46" r="2"/><circle cx="405" cy="97" r="2"/><circle cx="72" cy="230" r="2"/><circle cx="481" cy="202" r="3"/>
+    <path opacity=".7" d="M-3 260H170Q155 246 120 249Q85 191 36 239Q15 235 -3 244M402 237H600V188Q573 170 550 213Q515 205 503 227Z"/>
+  </g>
+  <use href="#star" x="120" y="156"/><use href="#star" x="369" y="44"/><use href="#star" x="540" y="261"/>
+  <path fill="#6497ed" d="M0 275L62 256L135 310L178 285L261 360L403 300L433 312L569 251L600 260V393H0Z"/>
+  <path fill="#3267da" d="M0 305L86 300L256 375L355 366L494 306L521 314L600 263V399H0Z"/>
+  <path fill="url(#sea)" d="M0 364H600V500H0Z"/>
+  <path fill="#d1f6ff" opacity=".85" d="M145 377H421L293 382ZM324 392H479L380 395ZM134 409H361L244 413Z"/>
+  <path fill="url(#ridge)" d="M0 273L104 331L173 351L223 383L64 387L0 404ZM600 313L357 373L495 378L407 406L600 413Z"/>
+  <use href="#tree" x="57" y="324"/><use href="#tree" x="91" y="349"/><use href="#tree" x="537" y="350"/>
+  <path fill="#122768" d="M0 343Q99 358 171 415Q274 467 399 423L600 368V500H0Z"/>
+  <path fill="#203996" d="M0 384Q113 388 255 500H0ZM600 411L346 500H600Z"/>
+</svg>

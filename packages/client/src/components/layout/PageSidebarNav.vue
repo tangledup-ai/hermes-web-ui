@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { deploymentUrl } from '@/utils/deployment-url'
 import { isPluginEnabled } from '@/plugins/types'
 import { computed } from 'vue'
 import { NTooltip } from 'naive-ui'
@@ -76,6 +77,10 @@ function openWorkflow() {
 <template>
   <div class="page-sidebar-nav" :class="{ 'page-sidebar-nav--compact': hasNavigationRail }">
     <DesktopUpdateDownloadTab />
+    <div v-if="!hasNavigationRail" class="quant-wordmark" dir="ltr">
+      <img :src="deploymentUrl('/quanta.png')" width="38" height="38" alt="" />
+      <strong>Quant <span>Studio</span></strong>
+    </div>
     <div class="page-sidebar-tabs" role="tablist" aria-label="Chat actions">
       <div class="page-sidebar-search-row">
         <button
@@ -418,4 +423,43 @@ function openWorkflow() {
     inset 0 0 0 1px $border-color,
     0 2px 5px rgba(0, 0, 0, 0.22);
 }
+
+.quant-wordmark {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 5px 10px;
+  font-size: 19px;
+  letter-spacing: -.04em;
+  color: $text-primary;
+  span { color: $accent-primary; font-weight: 500; }
+}
+.page-sidebar-nav:not(.page-sidebar-nav--compact) {
+  .page-sidebar-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    > .page-sidebar-tab {
+      height: 52px;
+      flex-direction: column;
+      justify-content: center;
+      gap: 4px;
+      background: rgba(var(--accent-primary-rgb), .05);
+      span { max-width: 100%; font-size: 12px; }
+      &:hover, &.active { background: rgba(var(--accent-primary-rgb), .14); color: $accent-primary; }
+      &:last-child:nth-child(even) { grid-column: span 2; flex-direction: row; height: 36px; }
+    }
+  }
+  .page-sidebar-search-row { grid-column: 1 / -1; }
+}
+.page-sidebar-search-row .page-sidebar-primary {
+  background: $accent-primary;
+  color: var(--text-on-accent);
+  font-weight: 600;
+  justify-content: center;
+  height: 40px;
+  &:hover { background: var(--accent-hover); }
+}
+.conversation-switch { border-block: 1px solid $border-light; background: transparent; padding-block: 6px; }
+.conversation-switch-tab.active { color: $accent-primary; }
 </style>

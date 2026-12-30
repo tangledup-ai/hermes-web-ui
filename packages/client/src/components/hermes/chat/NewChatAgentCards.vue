@@ -19,54 +19,11 @@ const activePosition = ref(0)
 const effectsPaused = ref(false)
 let motionQuery: MediaQueryList | undefined
 
-// Decorative motion belongs to the browser animation engine. Only set up
-// ember paths once; no per-frame geometry reads or inline style changes.
-const emberSlots = (['left', 'right', 'top', 'bottom'] as const).flatMap(edge => {
-  const count = edge === 'bottom' ? 3 : 7
-  return Array.from({ length: count }, (_, slot) => {
-    const random = (min: number, max: number) => min + Math.random() * (max - min)
-    const position = (slot + random(.12, .88)) / count
-    const inset = random(3, 7)
-    const left = edge === 'left' ? `-${inset}px` : edge === 'right' ? `calc(100% + ${inset}px)` : `${position * 100}%`
-    const top = edge === 'top' ? `-${inset}px` : edge === 'bottom' ? `calc(100% + ${inset}px)` : `${position * 100}%`
-    const size = random(2.2, 3.4)
-    return {
-      id: `${edge}-${slot}`,
-      style: {
-        left, top, width: `${size}px`, height: `${size}px`,
-        '--ember-rise': `-${random(32, 48)}px`,
-        '--ember-drift': `${edge === 'left' ? -random(1, 10) : edge === 'right' ? random(1, 10) : random(-10, 10)}px`,
-        '--ember-brightness': random(.7, 1),
-        animationDuration: `${random(3000, 5600)}ms`,
-        animationDelay: `-${random(0, 5600)}ms`,
-      },
-    }
-  })
-})
-
 function syncEffectVisibility() {
   effectsPaused.value = document.hidden
   if (document.hidden) stopPointerDrag()
 }
 
-function onCardPointerMove(event: PointerEvent, position: number) {
-  if (event.pointerType !== 'mouse' || position !== activePosition.value || pointer?.moved || props.disabled) return
-  if (motionQuery?.matches) return
-  const card = event.currentTarget as HTMLElement
-  const rect = card.getBoundingClientRect()
-  const x = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))
-  const y = Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height))
-  card.style.setProperty('--px', `${(x - .5) * 9}px`)
-  card.style.setProperty('--py', `${(y - .5) * 7}px`)
-  card.style.setProperty('--mx', `${x * 100}%`)
-  card.style.setProperty('--my', `${y * 100}%`)
-  card.style.setProperty('--sheen', '.7')
-}
-
-function resetCardPointer(event: PointerEvent) {
-  const card = event.currentTarget as HTMLElement
-  for (const prop of ['--px', '--py', '--mx', '--my', '--sheen']) card.style.removeProperty(prop)
-}
 let observer: ResizeObserver | undefined
 let selectionTimer: ReturnType<typeof setTimeout> | undefined
 let movingTo: number | null = null
@@ -279,27 +236,11 @@ onUnmounted(() => {
           <button type="button" class="agent-card" :data-agent="option.value" :class="{ active: position === activePosition }"
             :disabled="disabled" :aria-label="option.label" :aria-pressed="position === activePosition"
             :aria-hidden="loop && Math.abs(position - activePosition) > 2 ? true : undefined"
-            :tabindex="position === activePosition ? 0 : -1" @click="select(position)"
-            @pointermove="onCardPointerMove($event, position)" @pointerleave="resetCardPointer">
-            <span class="agent-card-aura" aria-hidden="true">
-              <span class="agent-card-halo"></span><span class="agent-card-halo second"></span>
+            :tabindex="position === activePosition ? 0 : -1" @click="select(position)">
+            <span class="agent-orbit">
+              <img :src="option.avatar || chatSessionAgentAvatar({ codingAgentId: option.value }).src" alt="" draggable="false" />
             </span>
-            <span class="agent-card-surface">
-              <span class="agent-card-art" aria-hidden="true">
-                <span class="agent-card-stone"><img :src="option.avatar || chatSessionAgentAvatar({ codingAgentId: option.value }).src" alt="" draggable="false" /></span>
-              </span>
-              <span class="agent-card-name" :class="{ long: option.label.length > 11 }">{{ option.label }}</span>
-              <span class="agent-card-mark" aria-hidden="true"></span>
-              <span class="agent-card-foil-lines" aria-hidden="true"></span>
-              <span class="agent-card-foil" aria-hidden="true"></span>
-              <span class="agent-card-foil-beam" aria-hidden="true"></span><span class="agent-card-foil-beam second" aria-hidden="true"></span>
-              <span class="agent-card-sweep" aria-hidden="true"></span>
-              <span class="agent-card-glare" aria-hidden="true"></span>
-            </span>
-            <span class="agent-card-rim" aria-hidden="true"></span>
-            <span v-if="position === activePosition" class="agent-card-effects" aria-hidden="true">
-              <i v-for="ember in emberSlots" :key="ember.id" class="agent-card-ember" :style="ember.style"></i>
-            </span>
+            <span class="agent-card-name">{{ option.label }}</span>
           </button>
         </div>
       </div>
@@ -309,10 +250,9 @@ onUnmounted(() => {
 
 <style scoped lang="scss">
 .agent-cards {
-  --card-width: clamp(64px, calc((100cqh - 84px) / 1.4), 176px); --card-gap: 14px;
+  --card-width: clamp(64px, calc(100cqh - 78px), 176px); --card-gap: 14px;
   --edge-fade-width: 70px;
-  --logo-size: calc(var(--card-width) * .47); --logo-gap: clamp(6px, calc(var(--card-width) * .1), 18px);
-  position: relative; container-type: size; min-width: 0; width: 100%;
+  position: relative; height: 100%; container-type: size; min-width: 0; width: 100%;
 }
 .agent-card-viewport {
   position: relative; height: 100%; display: flex; align-items: center;
@@ -325,183 +265,63 @@ onUnmounted(() => {
 .agent-card-viewport--rebasing .agent-card * { transition: none !important; }
 .agent-card-track {
   display: flex; flex: none; align-items: center; gap: var(--card-gap); width: max-content;
-  // Keep the entire upward particle path inside the scrolling viewport.
-  padding: 54px max(0px, calc((100cqw - var(--card-width)) / 2)) 30px;
+  padding: 12px max(0px, calc((100cqw - var(--card-width)) / 2));
 }
 .agent-card-slot { width: var(--card-width); flex: none; user-select: none; }
 .agent-card {
-  --mx: 55%; --my: 38%; --sheen: 0;
-  position: relative; isolation: isolate; display: block; width: 100%; aspect-ratio: 1 / 1.4; padding: 3px;
-  border: 0; border-radius: 16px; cursor: pointer; font: inherit;
-  background: linear-gradient(135deg, #b68a38, #f4d986 16%, #fff0b1 25%, #c89940 43%, #efd17e 61%, #a97829 80%, #f2d38a);
-  box-shadow: 0 6px 16px #30433409, inset 0 0 0 1px #ba913b55;
-  transform: scale(.88); opacity: .7; transition: transform .14s ease-out, opacity .14s, box-shadow .14s;
-  &.active {
-    transform: scale(1); opacity: 1;
-    background: linear-gradient(135deg, #c79328, #ffe391 14%, #fff5ca 25%, #d7a136 43%, #ffdf82 61%, #bd8525 81%, #ffedaa);
-    box-shadow: 0 19px 28px -17px #69511c45, 0 0 0 1px #fff0b2b3, 0 0 12px 2px #efbd4f50, 0 0 29px 5px #efc96538;
-  }
-  &:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 7px; }
+  width: 100%;
+  border: 0;
+  padding: 8px;
+  font: inherit;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+  transition: transform .18s ease;
+  transform: scale(.86);
+  &:hover, &.active { color: var(--accent-primary); }
+  &.active { transform: none; font-weight: 650; }
   &:disabled { cursor: default; }
+  &:focus-visible { outline: 2px solid var(--accent-primary); border-radius: var(--radius-component, 14px); }
 }
-.agent-card-surface {
-  position: relative; isolation: isolate; overflow: hidden; display: flex; height: 100%; align-items: center;
-  justify-content: center; flex-direction: column; gap: var(--logo-gap); padding: calc(var(--card-width) * .08); border-radius: 13px;
-  color: #fffbea;
-  background: radial-gradient(ellipse at 100% 100%, #dcece066, transparent 62%),
-    radial-gradient(ellipse at 6% 8%, #fce8aa88, transparent 56%),
-    radial-gradient(ellipse at 100% 35%, #73c6b755, transparent 54%),
-    linear-gradient(145deg, #8e977f 0%, #646f60 23%, #bead73 46%, #828d79 65%, #8eac9b 100%);
+.agent-orbit {
+  display: grid;
+  place-items: center;
+  width: 93%;
+  aspect-ratio: 1;
+  position: relative;
+  border-radius: 50%;
+  background: rgba(var(--accent-primary-rgb), .07);
+  img { width: 64%; aspect-ratio: 1; object-fit: contain; }
+}
+.active .agent-orbit {
+  background: rgba(var(--accent-primary-rgb), .14);
   &::before {
-    content: ''; position: absolute; inset: 0; z-index: 3; pointer-events: none; opacity: .36;
-    background-image: radial-gradient(#fff 1px, transparent 1px); background-size: 25px 25px;
-    mask-image: linear-gradient(transparent, #000);
+    content: '';
+    position: absolute;
+    inset: -6px;
+    border: 2px solid currentColor;
+    border-inline-start-style: dotted;
+    border-radius: inherit;
+    animation: quant-orbit 14s linear infinite;
   }
-  &::after { content: ''; position: absolute; inset: 7px; z-index: 6; border: 1px solid #ffffff8c; border-radius: 12px; pointer-events: none; }
-}
-.agent-card-aura {
-  position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
-  opacity: 0; transition: opacity .5s;
-  .active & { opacity: 1; }
-}
-.agent-card-halo {
-  position: absolute; inset: -4px; border-radius: 24px; background: #f5c851; filter: blur(9px); opacity: .3;
-  &.second {
-    inset: -6px; border-radius: 26px; background: #ffdb86; filter: blur(14px); opacity: .14;
-  }
-}
-.agent-card-effects { position: absolute; inset: 0; z-index: 12; pointer-events: none; }
-.agent-card-ember {
-  position: absolute; left: 0; top: 0; width: 3px; height: 3px; border-radius: 50%; pointer-events: none;
-  background: #f4c45e; box-shadow: 0 0 4px 1px #d79c3d88; opacity: 0;
-  animation: agent-card-ember-rise 4s linear infinite;
-}
-@keyframes agent-card-ember-rise {
-  0% { transform: translateY(4px) scale(.4); opacity: 0; }
-  8% { opacity: 0; }
-  22% { opacity: var(--ember-brightness); }
-  50% { transform: translate(calc(var(--ember-drift) / 2), calc(var(--ember-rise) / 2)) scale(1); }
-  100% { transform: translate(var(--ember-drift), var(--ember-rise)) scale(.4); opacity: 0; }
-}
-.agent-card-rim {
-  position: absolute; inset: 0; z-index: 9; padding: 3px; border-radius: inherit; pointer-events: none;
-  background: linear-gradient(115deg, transparent 24%, #fffce3 32%, #fff4b9 35%, transparent 43%, transparent 66%, #fff5c466 72%, transparent 80%);
-  background-size: 300% 200%; background-position: 55% 45%;
-  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0); mask-composite: exclude;
-  opacity: 0; transition: opacity .45s;
-  .active & { opacity: .9; }
-}
-.agent-card-art { position: relative; z-index: 4; width: calc(var(--logo-size) * 1.16); height: calc(var(--logo-size) * 1.16); flex: none; }
-.agent-card-stone {
-  position: absolute; width: var(--logo-size); height: var(--logo-size); left: 50%; top: 50%;
-  display: grid; place-items: center; border-radius: 26%;
-  background: linear-gradient(135deg, #ffffffeb, #ffffff95); border: 1px solid #ffffffee;
-  box-shadow: 10px 18px 26px #9b895522, inset 0 1px 2px #fff;
-  transform: translate(-50%, -50%) rotate(-9deg) rotateX(7deg); transition: transform .2s;
-  .active & { transform: translate(calc(-50% - var(--px, 0px)), calc(-50% - var(--py, 0px))) rotate(-9deg) rotateX(7deg); }
-  img { width: 62%; height: 62%; object-fit: contain; border-radius: 22%; clip-path: inset(0 round 22%); pointer-events: none; }
 }
 .agent-card-name {
-  position: relative; z-index: 5; flex: none; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: clamp(11px, calc(var(--card-width) * .108), 19px); font-weight: 650; letter-spacing: -.7px; text-align: center; line-height: 1.1;
-  text-shadow: 0 2px 8px #22332977;
-  &.long { font-size: clamp(9px, calc(var(--card-width) * .08), 14px); }
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.agent-card-mark {
-  position: relative; z-index: 4; flex: none; width: 18%; height: 1px; pointer-events: none;
-  background: linear-gradient(90deg, transparent, #e8d598b3, transparent);
-}
-.agent-card-foil-lines {
-  position: absolute; inset: 0; z-index: 3; pointer-events: none; opacity: .65;
-  background: repeating-linear-gradient(115deg, transparent 0 4px, #fff2 5px, transparent 6px);
-}
-.agent-card-foil {
-  position: absolute; inset: -35%; z-index: 1; pointer-events: none;
-  background: conic-gradient(from 190deg at 42% 38%, #303d3300 0deg, #fff2c199 20deg,
-    #bde0d499 40deg, #e6eadd55 53deg, #e8c77c88 68deg, #3f483500 99deg,
-    #3f473755 150deg, #ffe4a899 179deg, #ebf2d888 193deg, #7acbbb55 211deg,
-    #f0ddac55 229deg, #34392e00 260deg, #c3d1bd55 315deg, #313a2e00);
-  mix-blend-mode: screen; filter: blur(calc(var(--card-width) * .009));
-  opacity: .55; transition: opacity .45s;
-  .active & { opacity: .86; animation: agent-card-foil-drift 8s ease-in-out infinite; }
-  .active:hover & { opacity: .95; }
-}
-.agent-card-foil-beam {
-  position: absolute; z-index: 2; left: 24%; top: -38%; width: 100%; height: 210%; pointer-events: none;
-  background: linear-gradient(90deg, transparent, #fff9e322 1%, transparent 3%, #d6efdf35 44%, #fffbe277 47%, transparent 48%);
-  transform: rotate(29deg); opacity: .45;
-  &.second { left: -44%; top: -22%; opacity: .25; }
-  .active & { animation: agent-card-beam-drift 8s ease-in-out infinite alternate; }
-  .active &.second { animation-direction: alternate-reverse; }
-}
-.agent-card-sweep {
-  position: absolute; inset: 0; z-index: 2; pointer-events: none; opacity: .2;
-  background: linear-gradient(112deg, transparent 30%, #fffbea55 45%, #fffffaaa 49%, #e0f6e944 53%, transparent 64%);
-  transform: translateX(-43.2%);
-  .active & { animation: agent-card-sweep-across 4s linear infinite; }
-}
-@keyframes agent-card-foil-drift {
-  0%, 100% { transform: translateY(5%) rotate(0) scale(1.08); }
-  25% { transform: translateX(7%) rotate(24deg) scale(1.08); }
-  50% { transform: translateY(-5%) rotate(0) scale(1.08); }
-  75% { transform: translateX(-7%) rotate(-24deg) scale(1.08); }
-}
-@keyframes agent-card-beam-drift {
-  from { transform: translateX(-13%) rotate(22deg); opacity: .25; }
-  to { transform: translateX(13%) rotate(36deg); opacity: .6; }
-}
-@keyframes agent-card-sweep-across {
-  0% { transform: translateX(-72%); opacity: .2; }
-  50% { opacity: .65; }
-  100% { transform: translateX(72%); opacity: .2; }
-}
-.agent-cards--paused .agent-card-ember,
-.agent-cards--paused .active .agent-card-foil,
-.agent-cards--paused .active .agent-card-foil-beam,
-.agent-cards--paused .active .agent-card-sweep { animation-play-state: paused; }
-.agent-card-glare {
-  position: absolute; inset: 0; z-index: 8; pointer-events: none; border-radius: inherit;
-  background: radial-gradient(ellipse at var(--mx) var(--my), #ffffff75, transparent 60%);
-  opacity: var(--sheen); mix-blend-mode: screen; transition: opacity .2s;
-}
-.dark .agent-card { opacity: 1; }
-.dark .agent-card.active { box-shadow: 0 22px 33px -17px #0009, 0 0 0 1px #fff0b27a, 0 0 14px 2px #efbd4f60, 0 0 32px 5px #efc96538; }
-@media (max-width: 768px) {
-  .agent-cards { container-type: inline-size; --card-width: clamp(82px, calc((100cqw - 24px) / 4), 134px); --card-gap: 6px; --logo-size: calc(var(--card-width) * .62); --logo-gap: clamp(6px, 2vw, 12px); --edge-fade-width: 6px; }
-  .agent-card-viewport { height: auto; }
-  .agent-card-track { padding-top: 50px; padding-bottom: 26px; }
-  .agent-card { border-radius: 9px; padding: 1.5px; opacity: .78; }
-  .agent-card.active { z-index: 2; box-shadow: 0 9px 15px -8px #69511c45, 0 0 0 1px #fff0b299, 0 0 9px 1px #efbd4f50, 0 0 17px 2px #efc96530; }
-  .dark .agent-card.active { box-shadow: 0 9px 15px -8px #0009, 0 0 0 1px #fff0b27a, 0 0 10px 1px #efbd4f60, 0 0 18px 2px #efc96538; }
-  .agent-card-surface { border-radius: 7.5px; padding: 8px 4px; &::before { background-size: 12px 12px; } &::after { inset: 3px; border-radius: 5px; border-color: #ffffff70; } }
-  .agent-card-rim { padding: 1.5px; }
-  .agent-card-halo { inset: -2px; border-radius: 11px; filter: blur(5px); }
-  .agent-card-halo.second { inset: -3px; border-radius: 12px; filter: blur(8px); }
-  .agent-card-stone { border-radius: 26%; box-shadow: 3px 6px 10px #9b895522, inset 0 1px 2px #fff; img { width: calc(var(--card-width) * .4); height: calc(var(--card-width) * .4); } }
-  .agent-card-name, .agent-card-name.long { font-size: clamp(9px, 2.55vw, 12px); letter-spacing: -.15px; line-height: 1.3; }
-}
-@media (max-width: 480px) {
-  .agent-cards { --card-width: clamp(144px, 44cqw, 190px); --card-gap: 12px; --logo-gap: 14px; --edge-fade-width: 16px; }
-  .agent-card { border-radius: 14px; padding: 2px; }
-  .agent-card-surface { border-radius: 12px; padding: 12px 8px; &::after { inset: 5px; border-radius: 9px; } }
-  .agent-card-rim { padding: 2px; }
-  .agent-card-halo { border-radius: 17px; }
-  .agent-card-halo.second { border-radius: 18px; }
-  .agent-card-name {
-    font-size: 16px; line-height: 1.25; white-space: normal; text-overflow: clip; overflow-wrap: anywhere;
-    &.long { font-size: 13px; }
-  }
-}
-@media (max-width: 480px) and (max-height: 640px) {
-  .agent-cards { --card-width: clamp(112px, min(44cqw, calc((100svh - 370px) / 1.4)), 190px); --logo-gap: 10px; }
-  .agent-card-track { padding-top: 40px; padding-bottom: 20px; }
-  .agent-card-name { font-size: 14px; &.long { font-size: 12px; } }
-}
+.agent-cards--paused .active .agent-orbit::before { animation-play-state: paused; }
+@keyframes quant-orbit { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) {
-  .agent-card, .agent-card-stone { transition: none; }
-  .agent-card-effects { display: none; }
-  .active .agent-card-foil,
-  .active .agent-card-foil-beam,
-  .active .agent-card-sweep { animation: none; }
+  .active .agent-orbit::before { animation: none; }
+  .agent-card { transition: none; }
+}
+@media (max-width: 768px) {
+  .agent-cards { height: 188px; --card-width: 104px; --card-gap: 5px; --edge-fade-width: 28px; }
 }
 </style>

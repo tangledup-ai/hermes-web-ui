@@ -6,8 +6,8 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
  *
  * 天体本身用预渲染 SVG 素材（public/realtime/celestial-moon.svg /
  * celestial-sun.svg，圆盘半径 150 @ 480 画布），每帧按能量缩放
- * drawImage 进 canvas——矢量素材的月海/环形山/日冕细节远比 canvas
- * 手绘圆细腻。暗主题画月亮、亮主题画太阳，主题跟随 html.dark class
+ * drawImage 进 canvas——矢量素材提供星轨、弯月和山景日出，避免逐帧
+ * 重绘路径。暗主题画月亮、亮主题画太阳，主题跟随 html.dark class
  * （MutationObserver 监听，不引 useTheme 以免测试环境拉起它的模块
  * 副作用）。素材加载失败时回退到 canvas 矢量球。
  *

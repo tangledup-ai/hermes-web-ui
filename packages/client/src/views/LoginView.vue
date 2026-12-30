@@ -95,9 +95,9 @@ async function handlePasswordLogin() {
 
 <template>
   <div class="login-view">
-    <div class="login-card">
+    <div class="login-card" data-theme-surface="card">
       <div class="login-logo">
-        <img :src="deploymentUrl('/quanta.png')" alt="Quant Studio" width="80" height="80" />
+        <img :src="deploymentUrl('/logo.png')" alt="Quant Studio" width="80" height="80" />
       </div>
       <h1 class="login-title">{{ t("login.title") }}</h1>
       <p class="login-desc">{{ t("login.description") }}</p>
@@ -150,7 +150,8 @@ async function handlePasswordLogin() {
 @use "@/styles/variables" as *;
 
 .login-view {
-  height: calc(100 * var(--vh));
+  min-height: calc(100 * var(--vh));
+  padding-block: 24px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -158,7 +159,8 @@ async function handlePasswordLogin() {
 }
 
 .login-card {
-  width: 480px;
+  width: 900px;
+  position: relative;
   max-width: calc(100vw - 32px);
   padding: 56px;
   border: var(--border-width, 1px) solid $border-color;
@@ -263,7 +265,7 @@ async function handlePasswordLogin() {
   padding: calc(14px * var(--spacing-scale, 1));
   border: none;
   border-radius: $radius-sm;
-  background: $text-primary;
+  background: $accent-primary;
   color: var(--text-on-accent);
   font-size: calc(var(--font-size-base, 14px) * 15 / 14);
   font-weight: 500;
@@ -277,6 +279,27 @@ async function handlePasswordLogin() {
   &:disabled {
     opacity: 0.5;
     cursor: not-allowed;
+  }
+}
+
+@media (min-width: 820px) {
+  .login-card {
+    padding-inline-start: min(50vw, 470px);
+    text-align: start;
+    overflow: hidden;
+    box-shadow: 0 20px 72px rgba(var(--accent-primary-rgb), .12);
+  }
+  .login-logo {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: 46%;
+    margin: 0;
+    display: grid;
+    place-items: center;
+    background: url('@/assets/quant-sun.svg') 86% 18% / auto 22% no-repeat,
+      url('@/assets/quant-horizon.svg') center / cover;
+    img { width: 65%; height: auto; border-radius: 0; }
   }
 }
 </style>

@@ -1,9 +1,9 @@
 <script setup lang="ts">
-defineProps<{ title: string; subtitle: string }>()
+defineProps<{ title: string; subtitle: string; gallery?: boolean }>()
 </script>
 
 <template>
-  <section class="new-chat-page" :aria-label="title">
+  <section class="new-chat-page" :class="{ gallery }" :aria-label="title">
     <div class="new-chat-intro"><h1>{{ title }}</h1><p>{{ subtitle }}</p></div>
     <slot name="cards" />
     <div class="new-chat-compose"><slot /></div>
@@ -14,7 +14,7 @@ defineProps<{ title: string; subtitle: string }>()
 @use '@/styles/variables' as *;
 .new-chat-page {
   flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column;
-  justify-content: center; padding: clamp(12px, 2vh, 24px) 0;
+  justify-content: safe center; padding: clamp(12px, 2vh, 24px) 0;
 }
 .new-chat-intro {
   flex: none; text-align: center; padding: 0 calc(20px * var(--spacing-scale, 1));
@@ -22,7 +22,7 @@ defineProps<{ title: string; subtitle: string }>()
   p { margin: 0; color: $text-secondary; font-size: calc(var(--font-size-base, 14px) * 13 / 14); }
 }
 .new-chat-page > :deep(.agent-cards) {
-  flex: 1; min-height: 0; max-height: calc(176px * 1.4 + 84px); max-width: 1040px; margin: 8px auto 0;
+  flex: 1; min-height: 138px; max-height: 270px; max-width: 1040px; margin: 8px auto 0;
 }
 .new-chat-compose { flex: none; width: min(760px, calc(100% - 48px)); margin: 12px auto 0; }
 .new-chat-compose :deep(.chat-input-area) { padding: 0; border-top: 0; background: transparent; }
@@ -38,5 +38,16 @@ defineProps<{ title: string; subtitle: string }>()
 }
 @media (max-width: $breakpoint-mobile) and (max-height: 640px) {
   .new-chat-page { padding: calc(8px * var(--spacing-scale, 1)) 0; }
+}
+
+.gallery {
+  container-type: inline-size;
+  margin-inline: auto;
+  width: min(840px, calc(100% - clamp(32px, 7vw, 96px)));
+  gap: clamp(14px, 3vh, 26px);
+  flex-shrink: 1;
+  > * { flex: none; }
+  .new-chat-intro { text-align: start; padding: 0; }
+  .new-chat-compose { width: 100%; margin-top: 0; }
 }
 </style>

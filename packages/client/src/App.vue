@@ -363,6 +363,7 @@ useKeyboard();
                 'desktop-window-maximized': isDesktopWindowMaximized,
                 'app-shell--custom-background': hasCustomBackground,
                 'app-shell--navigation-rail': showNavigationRail,
+                'app-shell--top-nav': showNavigationRail && !showDesktopTitleBar,
                 'app-shell--resizing-sidebar': appStore.sidebarResizing,
               },
             ]"
@@ -373,7 +374,7 @@ useKeyboard();
               :left-offset="desktopTitleBarLeft"
             />
             <div v-if="showNavigationRail" class="studio-frame-surface" aria-hidden="true" />
-            <StudioNavigationRail v-if="showNavigationRail" />
+            <StudioNavigationRail v-if="showNavigationRail" :horizontal="!showDesktopTitleBar" />
             <MobileNavigationDrawer
               v-if="hasNavigationRail && !isWideViewport"
               v-model:show="mobileNavigationOpen"
@@ -1050,5 +1051,14 @@ useKeyboard();
   border-bottom: var(--border-width, 1px) solid #fde68a;
   text-align: center;
   line-height: var(--line-height, 1.4);
+}
+
+.app-shell--top-nav {
+  flex-direction: column;
+  --studio-header-inset: 0px;
+  --studio-content-gutter: 10px;
+  .studio-page-header { position: relative; flex: none; }
+  .app-box { padding-top: 0; }
+  .app-layout { margin-inline: 0 var(--studio-content-gutter); }
 }
 </style>

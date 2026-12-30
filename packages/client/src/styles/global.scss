@@ -152,9 +152,10 @@ body {
 // and its mask start below the header, including when the viewport is resized.
 body:has(.app-shell--navigation-rail) {
   --studio-header-height: 40px;
+  &:has(.app-shell--top-nav) { --studio-nav-height: 62px; }
 
   > .n-drawer-container {
-    top: var(--studio-header-height);
+    top: calc(var(--studio-header-height) + var(--studio-nav-height, 0px));
   }
 }
 
