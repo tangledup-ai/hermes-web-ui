@@ -155,9 +155,10 @@ function moveDrag(event: PointerEvent) {
   .current { width: 20px; opacity: 1; background: $accent-primary; }
 }
 @container (max-width: 640px) {
-  .person-bot-picker { --step: 29cqi; --portrait: clamp(96px, min(38cqi, 20dvh), 150px); }
+  .person-bot-picker { --step: 28cqi; --portrait: clamp(96px, min(38cqi, 20dvh), 150px); }
+  .person-bot-option.near { width: min(var(--step), calc(44cqi - 64px)); }
   .person-bot-option.far { visibility: hidden; opacity: 0; }
-  .bot-step { width: 32px; right: -10px; &.prev { left: -10px; } }
+  .bot-step { width: 32px; right: 0; &.prev { left: 0; } }
   .bot-label { font-size: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {

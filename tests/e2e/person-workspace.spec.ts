@@ -270,5 +270,6 @@ test('cycles through all BOT appearances and keeps a custom name on mobile', asy
   await expect(active).toHaveAttribute('data-bot', 'q14')
   await expect(page.locator('.person-new-name-input input')).toHaveValue('我的搭档')
   await expect(page.locator('.person-bot-option:visible')).toHaveCount(3)
+  await expect.poll(() => page.locator('.new-chat-page.gallery').evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
   expect(errors).toEqual([])
 })
