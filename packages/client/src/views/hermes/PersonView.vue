@@ -105,7 +105,6 @@ watch(selectedBotName, (name, previous) => {
 function selectDraftBot(type: string) {
   if (draftLocked.value || !personBot(type) || newConversationBot.value === type) return
   newConversationBot.value = type
-  newConversationName.value = selectedBotName.value
 }
 const isNewConversation = computed(() => showNewConversation.value || (!!data.value && !data.value.session))
 const renameConversationId = ref<string | null>(null)

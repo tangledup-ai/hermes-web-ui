@@ -3,6 +3,14 @@
 // ─── CSS Custom Properties ─────────────────────────────────────
 
 :root {
+  // Fixed ink and paper pairs for the illustrated agent identities.
+  --agent-quant: #224bd2;
+  --agent-hermes: #88512c;
+  --agent-codex: #6540ce;
+  --agent-claude: #af4b32;
+  --agent-midnight: #0a133a;
+  --text-on-agent-ink: #fff;
+
   --font-size-base: 14px;
   --radius-sm: 10px;
   --radius-md: 16px;

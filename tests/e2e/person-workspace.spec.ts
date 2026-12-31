@@ -251,3 +251,24 @@ test('keeps compact sidebar actions square and the bot preview clear at all brea
     if (width === 320) await screenshot(page, 'sidebar-320')
   }
 })
+
+test('cycles through all BOT appearances and keeps a custom name on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 })
+  const { errors } = await openFixture(page)
+  const active = page.locator('.person-bot-option.selected')
+  const next = page.getByRole('button', { name: '下一个 BOT', exact: true })
+  const previous = page.getByRole('button', { name: '上一个 BOT', exact: true })
+  await page.locator('.person-new-name-input input').fill('我的搭档')
+  await previous.click()
+  await expect(active).toHaveAttribute('data-bot', 'q14')
+  const seen = new Set()
+  for (let index = 0; index < 10; index++) {
+    await next.click()
+    seen.add(await active.getAttribute('data-bot'))
+  }
+  expect(seen.size).toBe(10)
+  await expect(active).toHaveAttribute('data-bot', 'q14')
+  await expect(page.locator('.person-new-name-input input')).toHaveValue('我的搭档')
+  await expect(page.locator('.person-bot-option:visible')).toHaveCount(3)
+  expect(errors).toEqual([])
+})
