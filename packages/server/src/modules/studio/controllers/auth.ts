@@ -9,8 +9,12 @@ import {
   createUser,
   deleteUser,
   findUserById,
+  findUserByPhoneNumber,
+  normalizePhoneNumber,
   findUserByUsername,
   getUserAvatar,
+  getUserActiveProfile,
+  markWeChatPasswordReady,
   listUserProfiles,
   listUsers,
   setUserAvatar,
@@ -35,18 +39,23 @@ import { startOutboundRelayClient, stopOutboundRelayClient } from '../public/glo
 import { getLanEndpointKind } from '../services/network/lan-discovery'
 import { getPublicSystemInfo } from '../public/system-info'
 import { config } from '../public/config'
+import { tokenPlatformBaseUrl, validateTokenPlatformBaseUrl } from '../services/auth/token-platform-client'
 
 /**
  * GET /api/auth/status
  * Check if username/password login is configured (public).
  */
 export async function authStatus(ctx: Context) {
+  const base = tokenPlatformBaseUrl()
+  let tokenPlatformBase: string | undefined
+  try { tokenPlatformBase = validateTokenPlatformBaseUrl(base) } catch { /* Invalid operator configuration. */ }
   ctx.body = {
     hasPasswordLogin: true,
     hasUsers: countUsers() > 0,
+    wechatLoginEnabled: !!tokenPlatformBase,
+    tokenPlatformBaseUrl: tokenPlatformBase,
   }
 }
-
 /**
  * GET /api/auth/me
  * Return the authenticated account.
@@ -65,10 +74,19 @@ export async function currentUser(ctx: Context) {
       username: user.username,
       role: user.role,
       status: user.status,
+      phone_number: user.phone_number || null,
+      wechat_bound: Boolean(user.wechat_bound),
+      requiresPasswordSetup: /^tp_[1-9][0-9]*$/.test(user.username) && !!user.wechat_bound && !user.wechat_password_ready,
+      activeProfile: getUserActiveProfile(user.id),
+      active_profile: getUserActiveProfile(user.id),
       created_at: user.created_at,
       updated_at: user.updated_at,
       last_login_at: user.last_login_at,
       avatar: user.avatar || '',
+      modelGuideStatus: user.model_guide_status || 'pending',
+      shouldShowModelGuide: process.env.HERMES_DESKTOP === 'true'
+        ? false
+        : user.username === DEFAULT_USERNAME && (user.model_guide_status || 'pending') === 'pending',
       requiresCredentialChange: process.env.HERMES_DESKTOP === 'true'
         ? false
         : user.username === DEFAULT_USERNAME && verifyPassword(DEFAULT_PASSWORD, user.password_hash),
@@ -207,7 +225,7 @@ async function authenticatePasswordUser(
   }
   const user = existingUserCount === 0
     ? bootstrapDefaultSuperAdmin(username, password)
-    : findUserByUsername(username)
+    : findUserByUsername(username) || findUserByPhoneNumber(username)
 
   if (!user || user.status !== 'active' || (existingUserCount > 0 && !verifyPassword(password, user.password_hash))) {
     recordPasswordFailure(ip)
@@ -216,6 +234,7 @@ async function authenticatePasswordUser(
     return { ok: false }
   }
 
+  if (!user.wechat_password_ready) markWeChatPasswordReady(user.id)
   return { ok: true, ip, user }
 }
 
@@ -261,6 +280,7 @@ export async function login(ctx: Context) {
     token: result.token,
     userId: result.user.id,
     profiles: accessibleProfileNames(result.user),
+    activeProfile: getUserActiveProfile(result.user.id),
     theme: toUserThemePayload(getUserTheme(result.user.id)),
   }
 }
@@ -682,31 +702,45 @@ export async function changePassword(ctx: Context) {
   updateUserPassword(user.id, newPassword)
   ctx.body = { success: true }
 }
-
 /**
  * POST /api/auth/change-username
  * Change username (protected).
+ *
+ * Legacy WeChat-only accounts can choose their first password after a fresh
+ * QR scan before renaming the account.
  */
 export async function changeUsername(ctx: Context) {
   const { currentPassword, newUsername } = ctx.request.body as { currentPassword?: string; newUsername?: string }
-  if (!currentPassword || !newUsername) {
+  if (!newUsername) {
     ctx.status = 400
-    ctx.body = { error: 'Current password and new username are required' }
+    ctx.body = { error: 'New username is required' }
     return
   }
-  if (newUsername.length < 2) {
+  if (newUsername.length < 2 || /^tp_/i.test(newUsername)) {
     ctx.status = 400
-    ctx.body = { error: 'Username must be at least 2 characters' }
+    ctx.body = { error: 'Username must have at least two characters and cannot use the reserved tp_ prefix' }
     return
   }
 
   const userId = ctx.state.user?.id
   const user = userId ? findUserById(userId) : null
-  if (!user || !verifyPassword(currentPassword, user.password_hash)) {
+  if (!user) {
+    ctx.status = 401
+    ctx.body = { error: 'Unauthorized' }
+    return
+  }
+
+  if (!currentPassword) {
+    ctx.status = 400
+    ctx.body = { error: 'Current password is required' }
+    return
+  }
+  if (!verifyPassword(currentPassword, user.password_hash)) {
     ctx.status = 400
     ctx.body = { error: 'Current password is incorrect' }
     return
   }
+  if (!user.wechat_password_ready) markWeChatPasswordReady(user.id)
 
   const existing = findUserByUsername(newUsername)
   if (existing && existing.id !== user.id) {
@@ -718,6 +752,7 @@ export async function changeUsername(ctx: Context) {
   updateUsername(user.id, newUsername)
   ctx.body = { success: true }
 }
+
 
 /**
  * DELETE /api/auth/password
@@ -757,7 +792,6 @@ export async function listManagedUsers(ctx: Context) {
     profiles: listProfileNamesFromDisk(),
   }
 }
-
 /**
  * POST /api/auth/users
  * Create a user account. Super admin only.
@@ -768,6 +802,7 @@ export async function createManagedUser(ctx: Context) {
     password?: string
     role?: unknown
     status?: unknown
+    phone?: unknown
     profiles?: unknown
     defaultProfile?: string | null
   }
@@ -775,6 +810,7 @@ export async function createManagedUser(ctx: Context) {
   const password = String(body.password || '')
   const role = normalizeRole(body.role || 'admin')
   const status = normalizeStatus(body.status || 'active')
+  const phone = typeof body.phone === 'string' ? body.phone : null
   const profiles = normalizeProfiles(body.profiles)
 
   if (username.length < 2) {
@@ -797,6 +833,13 @@ export async function createManagedUser(ctx: Context) {
     ctx.body = { error: 'Username already exists' }
     return
   }
+  // Check phone uniqueness
+  const normalizedPhone = normalizePhoneNumber(phone)
+  if (normalizedPhone && findUserByPhoneNumber(normalizedPhone)) {
+    ctx.status = 409
+    ctx.body = { error: 'Phone number already in use' }
+    return
+  }
 
   const missingProfile = validateProfiles(profiles)
   if (missingProfile) {
@@ -810,13 +853,13 @@ export async function createManagedUser(ctx: Context) {
     password,
     role,
     status,
+    phone: normalizedPhone,
     profiles: role === 'super_admin' ? [] : profiles,
     defaultProfile: body.defaultProfile,
   })
   ctx.status = 201
   ctx.body = { user, users: listUsers() }
 }
-
 /**
  * PUT /api/auth/users/:id
  * Update user account metadata, password, and profile bindings.
@@ -835,6 +878,7 @@ export async function updateManagedUser(ctx: Context) {
     password?: string
     role?: unknown
     status?: unknown
+    phone?: string | null
     profiles?: unknown
     defaultProfile?: string | null
   }
@@ -842,6 +886,7 @@ export async function updateManagedUser(ctx: Context) {
   const password = body.password == null ? undefined : String(body.password)
   const role = body.role == null ? undefined : normalizeRole(body.role)
   const status = body.status == null ? undefined : normalizeStatus(body.status)
+  const phone = body.phone == null ? undefined : (body.phone === '' ? null : body.phone)
   const profiles = body.profiles == null ? undefined : normalizeProfiles(body.profiles)
 
   if (username !== undefined && username.length < 2) {
@@ -865,6 +910,18 @@ export async function updateManagedUser(ctx: Context) {
       ctx.status = 409
       ctx.body = { error: 'Username already exists' }
       return
+    }
+  }
+  // Check phone uniqueness
+  if (phone !== undefined) {
+    const normalizedPhone = normalizePhoneNumber(phone)
+    if (normalizedPhone) {
+      const phoneOwner = findUserByPhoneNumber(normalizedPhone)
+      if (phoneOwner && phoneOwner.id !== user.id) {
+        ctx.status = 409
+        ctx.body = { error: 'Phone number already in use' }
+        return
+      }
     }
   }
 
@@ -897,11 +954,13 @@ export async function updateManagedUser(ctx: Context) {
     password: password || undefined,
     role: role || undefined,
     status: status || undefined,
+    phone: phone !== undefined ? phone : undefined,
     profiles: nextRole === 'super_admin' ? [] : profiles,
     defaultProfile: body.defaultProfile,
   })
   ctx.body = { user: findUserById(user.id), users: listUsers() }
 }
+
 
 /**
  * DELETE /api/auth/users/:id

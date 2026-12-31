@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { extname, isAbsolute, join, resolve } from 'node:path'
 
@@ -40,20 +40,11 @@ function parseArgs(argv) {
   return values
 }
 
-function isExistingDirectory(path) {
-  try {
-    return statSync(path).isDirectory()
-  } catch {
-    return false
-  }
-}
-
 function resolveStudioHome() {
   const explicit = process.env.HERMES_WEB_UI_HOME?.trim()
     || process.env.HERMES_WEBUI_STATE_DIR?.trim()
   if (explicit) return resolve(explicit)
-  const legacyDir = resolve(homedir(), '.hermes-web-ui')
-  return isExistingDirectory(legacyDir) ? legacyDir : resolve(homedir(), '.ekko-studio')
+  return resolve(homedir(), '.hermes-web-ui')
 }
 
 function firstToken() {
@@ -92,7 +83,7 @@ if (outputPath && extname(outputPath).toLowerCase() !== '.mp4') fail('--output-p
 
 const token = firstToken()
 if (!token) {
-  fail('Missing Ekko Studio server token. Check AUTH_TOKEN, HERMES_WEB_UI_HOME, HERMES_WEBUI_STATE_DIR, or ~/.hermes-web-ui/.token / ~/.ekko-studio/.token.')
+  fail('Missing Ekko Studio server token. Check AUTH_TOKEN, HERMES_WEB_UI_HOME, HERMES_WEBUI_STATE_DIR, or ~/.hermes-web-ui/.token.')
 }
 const baseUrl = String(
   process.env.HERMES_WEB_UI_URL || `http://127.0.0.1:${process.env.PORT || '8648'}`,

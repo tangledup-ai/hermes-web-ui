@@ -13,7 +13,6 @@ import {
 import { studioModelGatewayUrl } from './hermes-projection'
 import { logicalModelSelection } from './model-routes'
 
-const DEFAULT_PROVIDER = 'fun-codex'
 export const DEFAULT_IMAGE_MODEL = 'gpt-image-2'
 export type ApiKeyImageMode = 'text' | 'image' | 'edit'
 type ApiKeyImageProvider = {
@@ -45,10 +44,8 @@ function providerKey(value: unknown): string {
   return providerNameKey(providerName(value))
 }
 
-function missingProvider(name: string): never {
-  const builtIn = providerKey(name) === DEFAULT_PROVIDER
-  throw new ImageRequestError(401, builtIn ? 'Missing fun-codex provider in this profile.' : 'Missing image provider in this profile.',
-    builtIn ? 'missing_fun_codex_provider' : 'missing_apikey_image_provider')
+function missingProvider(): never {
+  throw new ImageRequestError(401, 'Missing image provider in this profile.', 'missing_apikey_image_provider')
 }
 
 function denied(): never {
@@ -122,7 +119,8 @@ async function resolveRoute(caller: ImageCaller, profile: string, mode: ApiKeyIm
   const active = mode === 'image' ? edit : generation
   const route = active.provider ? active : mode === 'image' ? generation : edit
   const requested = providerName(body.provider || body.provider_name || body.custom_provider)
-  const selected = requested || providerName(route.provider) || DEFAULT_PROVIDER
+  const selected = requested || providerName(route.provider)
+  if (!selected) throw new ImageRequestError(400, 'Configure an auxiliary image provider or select one for this request.', 'image_provider_not_configured')
   const selectedKey = providerKey(selected)
   const native = getCompatibleCustomProviders(config).find(entry =>
     providerKey(entry.name) === selectedKey || providerKey(entry.provider_key) === selectedKey)
@@ -138,13 +136,13 @@ async function resolveRoute(caller: ImageCaller, profile: string, mode: ApiKeyIm
   // Once the Images slot is managed, even overrides must use the account pool.
   const managedImages = mode !== 'image' && (projected || (!native && !!gateway))
   if (!useGateway && !managedImages) {
-    if (!native) missingProvider(selected)
+    if (!native) missingProvider()
     const apiKey = await nativeKey(profile, native)
     validateUpstream(native.base_url, apiKey)
     return { ...models, provider: { name: native.name, apiKey, baseUrl: native.base_url, model: native.model || '' } }
   }
 
-  if (!gateway) missingProvider(selected)
+  if (!gateway) missingProvider()
   const baseUrl = String(gateway.base_url || '').replace(/\/+$/, '')
   const apiKey = String(gateway.api_key || '').trim()
   if (baseUrl !== studioModelGatewayUrl()) denied()
@@ -165,7 +163,7 @@ async function resolveRoute(caller: ImageCaller, profile: string, mode: ApiKeyIm
     const groups = await getSessionAvailableModelGroups(profile)
     const group = groups.find(item => item.provider === target)
       || groups.find(item => providerKey(item.provider) === providerKey(target))
-    if (!group) missingProvider(target)
+    if (!group) missingProvider()
     const model = (projected && models.generation === route.model ? logical.model : models.generation) || DEFAULT_IMAGE_MODEL
     if (!group.models.includes(model) || group.model_meta?.[model]?.disabled) denied()
     const upstream = await resolveProviderUpstream({ profile, provider: group.provider, model })

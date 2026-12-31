@@ -605,6 +605,11 @@ export const USERS_SCHEMA: Record<string, string> = {
   updated_at: 'INTEGER NOT NULL',
   last_login_at: 'INTEGER',
   avatar: "TEXT NOT NULL DEFAULT ''",
+  model_guide_status: "TEXT NOT NULL DEFAULT 'pending'",
+  phone_number: 'TEXT',
+  wechat_bound: "INTEGER NOT NULL DEFAULT 0",
+  wechat_password_ready: "INTEGER NOT NULL DEFAULT 0",
+  active_profile: 'TEXT',
 }
 
 export const USER_PROFILES_TABLE = 'user_profiles'
@@ -874,6 +879,127 @@ export const TTS_PROFILE_SETTINGS_SCHEMA: Record<string, string> = {
 // ============================================================================
 // Group Chat (modules/studio/sockets/group-chat.ts)
 // ============================================================================
+
+export const GC_DISCUSSIONS_TABLE = 'gc_discussions'
+
+export const GC_DISCUSSIONS_SCHEMA: Record<string, string> = {
+  id: 'TEXT PRIMARY KEY',
+  roomId: 'TEXT NOT NULL',
+  goal: "TEXT NOT NULL DEFAULT ''",
+  agentOrder: "TEXT NOT NULL DEFAULT '[]'",
+  reporterId: "TEXT NOT NULL DEFAULT ''",
+  maxRounds: 'INTEGER NOT NULL DEFAULT 8',
+  maxMessages: 'INTEGER NOT NULL DEFAULT 60',
+  minRounds: 'INTEGER NOT NULL DEFAULT 0',
+  judgeProfile: "TEXT NOT NULL DEFAULT ''",
+  judgeProvider: "TEXT NOT NULL DEFAULT ''",
+  judgeModel: "TEXT NOT NULL DEFAULT ''",
+  judgeApiMode: "TEXT NOT NULL DEFAULT ''",
+  status: "TEXT NOT NULL DEFAULT 'pending'",
+  currentRound: 'INTEGER NOT NULL DEFAULT 0',
+  judgeNotes: "TEXT NOT NULL DEFAULT '[]'",
+  reportMessageId: "TEXT NOT NULL DEFAULT ''",
+  summaryFilePath: "TEXT NOT NULL DEFAULT ''",
+  deliverables: "TEXT NOT NULL DEFAULT '[]'",
+  lastError: 'TEXT',
+  createdAt: 'INTEGER NOT NULL',
+  updatedAt: 'INTEGER NOT NULL',
+}
+
+// ============================================================================
+// Group Chat - large document pipeline (modules/studio/services/group-chat/document-*)
+// Spec: docs/planning/group-chat-large-doc-pipeline-spec.md
+// ============================================================================
+
+export const GC_DOCUMENTS_TABLE = 'gc_documents'
+
+export const GC_DOCUMENTS_SCHEMA: Record<string, string> = {
+  file_id: 'TEXT PRIMARY KEY',
+  room_id: 'TEXT NOT NULL',
+  name: 'TEXT NOT NULL',
+  size_bytes: 'INTEGER NOT NULL DEFAULT 0',
+  doc_type: "TEXT NOT NULL DEFAULT 'generic'",  // contract|judgment|generic
+  encoding: "TEXT NOT NULL DEFAULT 'utf-8'",    // sniffed: utf-8|gbk|gb18030
+  chunk_count: 'INTEGER NOT NULL DEFAULT 0',
+  chunk_token_budget: 'INTEGER NOT NULL DEFAULT 40000',
+  status: "TEXT NOT NULL DEFAULT 'uploaded'",   // uploaded|chunked|reading|aggregating|done|failed
+  report_message_id: "TEXT NOT NULL DEFAULT ''",
+  created_at: 'INTEGER NOT NULL DEFAULT 0',
+  updated_at: 'INTEGER NOT NULL DEFAULT 0',
+}
+
+export const GC_FILE_CHUNKS_TABLE = 'gc_file_chunks'
+
+export const GC_FILE_CHUNKS_SCHEMA: Record<string, string> = {
+  chunk_id: 'TEXT PRIMARY KEY',
+  file_id: 'TEXT NOT NULL',
+  idx: 'INTEGER NOT NULL',
+  start_offset: 'INTEGER NOT NULL DEFAULT 0',
+  end_offset: 'INTEGER NOT NULL DEFAULT 0',
+  token_estimate: 'INTEGER NOT NULL DEFAULT 0',
+  status: "TEXT NOT NULL DEFAULT 'pending'",    // pending|read|fact_extracted
+  read_by_agent: 'TEXT',
+}
+
+export const GC_DOCUMENT_FIELDS_TABLE = 'gc_document_fields'
+
+export const GC_DOCUMENT_FIELDS_SCHEMA: Record<string, string> = {
+  field_id: 'TEXT PRIMARY KEY',
+  file_id: 'TEXT NOT NULL',
+  chunk_id: 'TEXT NOT NULL',
+  field_type: 'TEXT NOT NULL',                 // amount|date|party|statute|other
+  value: 'TEXT NOT NULL',
+  quote: "TEXT NOT NULL DEFAULT ''",
+  quote_offset: 'INTEGER NOT NULL DEFAULT 0',
+  verified_by_agent: 'TEXT',
+  verified_at: 'INTEGER',
+}
+
+export const GC_DOCUMENT_FACTS_TABLE = 'gc_document_facts'
+
+export const GC_DOCUMENT_FACTS_SCHEMA: Record<string, string> = {
+  fact_id: 'TEXT PRIMARY KEY',
+  file_id: 'TEXT NOT NULL',
+  chunk_id: 'TEXT NOT NULL',
+  agent_id: 'TEXT NOT NULL',
+  fact_json: 'TEXT NOT NULL',
+  created_at: 'INTEGER NOT NULL DEFAULT 0',
+}
+
+export const GC_READING_JOBS_TABLE = 'gc_reading_jobs'
+
+export const GC_READING_JOBS_SCHEMA: Record<string, string> = {
+  job_id: 'TEXT PRIMARY KEY',
+  file_id: 'TEXT NOT NULL',
+  chunk_id: 'TEXT NOT NULL',
+  agent_id: 'TEXT',
+  status: "TEXT NOT NULL DEFAULT 'pending'",    // pending|running|done|failed
+  attempts: 'INTEGER NOT NULL DEFAULT 0',
+  started_at: 'INTEGER',
+  finished_at: 'INTEGER',
+  error: 'TEXT',
+}
+
+export const GC_VOLUME_SUMMARIES_TABLE = 'gc_volume_summaries'
+
+export const GC_VOLUME_SUMMARIES_SCHEMA: Record<string, string> = {
+  file_id: 'TEXT NOT NULL',
+  agent_id: 'TEXT NOT NULL',
+  volume: 'INTEGER NOT NULL DEFAULT 0',
+  summary: "TEXT NOT NULL DEFAULT ''",
+  through_chunk_idx: 'INTEGER NOT NULL DEFAULT 0',
+  updated_at: 'INTEGER NOT NULL DEFAULT 0',
+}
+
+export const GC_DOCUMENT_INDEXES: Record<string, string> = {
+  idx_gc_file_chunks_file: 'CREATE INDEX IF NOT EXISTS idx_gc_file_chunks_file ON gc_file_chunks(file_id, idx)',
+  idx_gc_reading_jobs_file_status: 'CREATE INDEX IF NOT EXISTS idx_gc_reading_jobs_file_status ON gc_reading_jobs(file_id, status)',
+  idx_gc_document_facts_file_chunk: 'CREATE INDEX IF NOT EXISTS idx_gc_document_facts_file_chunk ON gc_document_facts(file_id, chunk_id)',
+  idx_gc_document_fields_file_type: 'CREATE INDEX IF NOT EXISTS idx_gc_document_fields_file_type ON gc_document_fields(file_id, field_type)',
+  idx_gc_volume_summaries_file_agent: 'CREATE INDEX IF NOT EXISTS idx_gc_volume_summaries_file_agent ON gc_volume_summaries(file_id, agent_id)',
+  idx_gc_documents_room: 'CREATE INDEX IF NOT EXISTS idx_gc_documents_room ON gc_documents(room_id)',
+}
+
 
 export const GC_ROOMS_TABLE = 'gc_rooms'
 
@@ -1246,6 +1372,7 @@ export const GC_SESSION_PROFILES_SCHEMA: Record<string, string> = {
 // ============================================================================
 
 import { getDb, getStoragePath } from './index'
+import { DEFAULT_PERSON_BOT_TYPE } from '../../../../../../shared/person-bots'
 import { initPersonTables } from './person-schema'
 import { initPersonWorkspaceBindings } from './person-workspace-schema'
 import { initSessionStateTables } from './session-state-schema'
@@ -1741,12 +1868,120 @@ function cleanupHistoricalZeroLineWorkspaceDiffs(
  * Existing tables receive safe additive columns and explicit domain migrations.
  * Call this once at application bootstrap.
  */
+export const WECHAT_BINDINGS_TABLE = 'wechat_bindings'
+
+export const WECHAT_BINDINGS_SCHEMA: Record<string, string> = {
+  id: 'INTEGER PRIMARY KEY AUTOINCREMENT',
+  user_id: 'INTEGER',
+  platform_profile_id: 'INTEGER NOT NULL UNIQUE',
+  platform_username: "TEXT NOT NULL DEFAULT ''",
+  api_base: 'TEXT NOT NULL',
+  api_key: 'TEXT NOT NULL',
+  device_id: "TEXT NOT NULL DEFAULT ''",
+  models_json: "TEXT NOT NULL DEFAULT '[]'",
+  display_name: "TEXT NOT NULL DEFAULT ''",
+  bound_at: 'INTEGER NOT NULL',
+  updated_at: 'INTEGER NOT NULL',
+}
+
+export const WECHAT_BINDINGS_INDEXES = {
+  idx_wechat_bindings_user: 'CREATE INDEX IF NOT EXISTS idx_wechat_bindings_user ON wechat_bindings(user_id)',
+}
+
+export const DEVICES_TABLE = 'devices'
+
+export const DEVICES_SCHEMA: Record<string, string> = {
+  id: 'TEXT PRIMARY KEY',
+  status: "TEXT NOT NULL DEFAULT 'none'",
+  inbound_status: "TEXT NOT NULL DEFAULT 'none'",
+  outbound_status: "TEXT NOT NULL DEFAULT 'none'",
+  device_public_key: "TEXT NOT NULL DEFAULT ''",
+  computer_name: "TEXT NOT NULL DEFAULT ''",
+  endpoint_kind: "TEXT NOT NULL DEFAULT 'custom'",
+  ip: "TEXT NOT NULL DEFAULT ''",
+  http_port: 'INTEGER NOT NULL DEFAULT 0',
+  url: "TEXT NOT NULL DEFAULT ''",
+  os_json: "TEXT NOT NULL DEFAULT '{}'",
+  hermes_agent_version: "TEXT NOT NULL DEFAULT ''",
+  hermes_web_ui_version: "TEXT NOT NULL DEFAULT ''",
+  response_ms: 'INTEGER NOT NULL DEFAULT 0',
+  requested_at: 'INTEGER NOT NULL DEFAULT 0',
+  decided_at: 'INTEGER',
+  outbound_requested_at: 'INTEGER NOT NULL DEFAULT 0',
+  outbound_decided_at: 'INTEGER',
+  inbound_history_deleted_at: 'INTEGER',
+  last_seen_at: 'INTEGER NOT NULL DEFAULT 0',
+  updated_at: 'INTEGER NOT NULL',
+}
+
+export const DEVICES_INDEXES = {
+  idx_devices_status: 'CREATE INDEX IF NOT EXISTS idx_devices_status ON devices(status)',
+  idx_devices_last_seen: 'CREATE INDEX IF NOT EXISTS idx_devices_last_seen ON devices(last_seen_at)',
+}
+
+export const USB_EVENTS_TABLE = 'usb_events'
+
+export const USB_EVENTS_SCHEMA: Record<string, string> = {
+  id: 'TEXT PRIMARY KEY',
+  uuid: "TEXT NOT NULL DEFAULT ''",
+  device_node: "TEXT NOT NULL DEFAULT ''",
+  action: "TEXT NOT NULL DEFAULT ''",
+  mount_point: 'TEXT',
+  fs_type: 'TEXT',
+  label: 'TEXT',
+  status: "TEXT NOT NULL DEFAULT ''",
+  error: 'TEXT',
+  ts: 'INTEGER NOT NULL DEFAULT 0',
+}
+
+export const USB_EVENTS_INDEXES = {
+  idx_usb_events_ts: 'CREATE INDEX IF NOT EXISTS idx_usb_events_ts ON usb_events(ts)',
+  idx_usb_events_uuid: 'CREATE INDEX IF NOT EXISTS idx_usb_events_uuid ON usb_events(uuid)',
+}
+
+
+export const REALTIME_PROFILE_SETTINGS_TABLE = 'realtime_profile_settings'
+
+export const REALTIME_PROFILE_SETTINGS_SCHEMA: Record<string, string> = {
+  profile: "TEXT PRIMARY KEY DEFAULT 'default'",
+  settings_json: `TEXT NOT NULL DEFAULT '{}'`,
+  secrets_json: `TEXT NOT NULL DEFAULT '{}'`,
+  created_at: `INTEGER NOT NULL DEFAULT (strftime('%s','now'))`,
+  updated_at: `INTEGER NOT NULL DEFAULT (strftime('%s','now'))`,
+}
+
+export const MEETING_TRANSCRIPTION_SETTINGS_TABLE = 'meeting_transcription_settings'
+export const MEETING_DEVICE_CONSENT_TABLE = 'meeting_device_consent'
+
+const MEETING_DEVICE_CONSENT_SCHEMA: Record<string, string> = {
+  user_id: 'INTEGER NOT NULL',
+  profile: 'TEXT NOT NULL',
+  provider: 'TEXT NOT NULL',
+}
+
+const MEETING_TRANSCRIPTION_SETTINGS_SCHEMA: Record<string, string> = {
+  profile: 'TEXT PRIMARY KEY',
+  config_json: "TEXT NOT NULL DEFAULT '{}'",
+  panel_saved: 'INTEGER NOT NULL DEFAULT 0',
+}
+
+
 export function initAllHermesTables(): void {
   const db = getDb()
   if (!db) return
 
   try {
     // Usage store
+    syncTable(DEVICES_TABLE, DEVICES_SCHEMA, {
+      indexes: DEVICES_INDEXES,
+    })
+    syncTable(REALTIME_PROFILE_SETTINGS_TABLE, REALTIME_PROFILE_SETTINGS_SCHEMA)
+    syncTable(MEETING_TRANSCRIPTION_SETTINGS_TABLE, MEETING_TRANSCRIPTION_SETTINGS_SCHEMA)
+    syncTable(MEETING_DEVICE_CONSENT_TABLE, MEETING_DEVICE_CONSENT_SCHEMA, {
+      primaryKey: 'user_id, profile, provider',
+    })
+    syncTable(USB_EVENTS_TABLE, USB_EVENTS_SCHEMA, { indexes: USB_EVENTS_INDEXES })
+
     syncTable(USAGE_TABLE, USAGE_SCHEMA, { primaryKey: 'id' })
     db.exec(`CREATE INDEX IF NOT EXISTS idx_usage_model_api_key ON ${USAGE_TABLE}(model_api_key_id, account_id)`)
     syncTable(USAGE_PRICING_TABLE, USAGE_PRICING_SCHEMA, { primaryKey: 'profile' })
@@ -1780,8 +2015,8 @@ export function initAllHermesTables(): void {
       indexes: SESSIONS_INDEXES,
     })
     initPersonWorkspaceBindings(db)
-    db.prepare(`UPDATE ${SESSIONS_TABLE} SET bot_type = 'zhezhe'
-      WHERE id LIKE 'person-main-%' AND bot_type = ''`).run()
+    db.prepare(`UPDATE ${SESSIONS_TABLE} SET bot_type = ?
+      WHERE id LIKE 'person-main-%' AND bot_type = ''`).run(DEFAULT_PERSON_BOT_TYPE)
     // Idempotent classification migration. Messages, timestamps and metadata
     // stay intact; group/workflow/global-agent sessions keep their source.
     db.prepare(`UPDATE ${SESSIONS_TABLE} SET source = 'builtin_agent', agent = 'ekko-agent'
@@ -1843,6 +2078,7 @@ export function initAllHermesTables(): void {
 
     // Users and profile access
     syncTable(USERS_TABLE, USERS_SCHEMA)
+    syncTable(WECHAT_BINDINGS_TABLE, WECHAT_BINDINGS_SCHEMA, { indexes: WECHAT_BINDINGS_INDEXES })
     syncTable(MODEL_API_KEYS_TABLE, MODEL_API_KEYS_SCHEMA, {
       indexes: { idx_model_api_keys_owner: `CREATE INDEX IF NOT EXISTS idx_model_api_keys_owner ON ${MODEL_API_KEYS_TABLE}(user_id)` },
     })
@@ -1964,6 +2200,17 @@ export function initAllHermesTables(): void {
     migrateGroupChatActivityTimes(db, Date.now())
     syncTable(GC_CONTEXT_SNAPSHOTS_TABLE, GC_CONTEXT_SNAPSHOTS_SCHEMA)
     syncTable(GC_ROOM_SUMMARIES_TABLE, GC_ROOM_SUMMARIES_SCHEMA)
+    syncTable(GC_DISCUSSIONS_TABLE, GC_DISCUSSIONS_SCHEMA)
+    db.exec(`DELETE FROM gc_discussions WHERE rowid NOT IN (SELECT MAX(rowid) FROM gc_discussions GROUP BY roomId)`)
+    db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_gc_discussions_room_unique ON gc_discussions(roomId)')
+    syncTable(GC_DOCUMENTS_TABLE, GC_DOCUMENTS_SCHEMA)
+    syncTable(GC_FILE_CHUNKS_TABLE, GC_FILE_CHUNKS_SCHEMA)
+    syncTable(GC_DOCUMENT_FIELDS_TABLE, GC_DOCUMENT_FIELDS_SCHEMA)
+    syncTable(GC_DOCUMENT_FACTS_TABLE, GC_DOCUMENT_FACTS_SCHEMA)
+    syncTable(GC_READING_JOBS_TABLE, GC_READING_JOBS_SCHEMA)
+    syncTable(GC_VOLUME_SUMMARIES_TABLE, GC_VOLUME_SUMMARIES_SCHEMA, { primaryKey: 'file_id, agent_id, volume' })
+    createIndexes(db, GC_DOCUMENT_INDEXES)
+
     syncTable(GC_SUMMARY_REVIEWS_TABLE, GC_SUMMARY_REVIEWS_SCHEMA, { indexes: GC_SUMMARY_REVIEWS_INDEXES })
     syncTable(GC_PENDING_SESSION_DELETES_TABLE, GC_PENDING_SESSION_DELETES_SCHEMA)
     syncTable(GC_SESSION_PROFILES_TABLE, GC_SESSION_PROFILES_SCHEMA)

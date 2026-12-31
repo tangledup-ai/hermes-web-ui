@@ -1,3 +1,4 @@
+import { readProfileMeta } from './metadata'
 import { closeSync, existsSync, openSync, readFileSync, readdirSync, readSync } from 'fs'
 import { homedir } from 'os'
 import { extname, join } from 'path'
@@ -11,6 +12,7 @@ export interface HermesProfile {
   model: string
   gatewayStatus?: string
   alias: string
+  displayName?: string
 }
 
 export function readProfileDefaultModel(name: string): string {
@@ -67,5 +69,6 @@ export function listProfilesFromDisk(activeProfileName = getActiveProfileName())
     active: name === activeProfileName,
     model: readProfileDefaultModel(name),
     alias: name === 'default' ? '' : aliases.get(name) || '',
+    displayName: readProfileMeta(name).displayName || '',
   }))
 }

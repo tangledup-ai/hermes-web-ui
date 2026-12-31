@@ -1,9 +1,12 @@
-import { getWebUiHome } from '../modules/studio/public/config'
-import * as updateController from '../modules/studio/controllers/update'
-import { updateRoutes } from '../modules/studio/routes/update'
-import { configureUpdateRuntime } from '../modules/studio/services/update/update-runtime'
-import { isDockerContainer } from '../modules/studio/public/runtime-environment'
+import { detectHermesHome } from '../modules/hermes/services/runtime/path'
+import { requireSuperAdmin } from '../modules/studio/middleware/auth'
+import { configureSuperAdminMiddleware } from '../modules/studio/middleware/super-admin'
+import { configureUpdateRuntime } from '../modules/studio/services/update/runtime-dependencies'
 
-configureUpdateRuntime({ getWebUiHome, isDockerContainer })
-export const { handleUpdate } = updateController
-export { updateRoutes }
+configureUpdateRuntime({ getHermesHome: detectHermesHome })
+configureSuperAdminMiddleware(requireSuperAdmin)
+
+export * from '../modules/studio/controllers/update'
+export { updateRoutes } from '../modules/studio/routes/update'
+export { stopPreviewRuntime } from '../modules/studio/services/update/version-preview-manager'
+export { startReconcileLoop, stopReconcileLoop } from '../modules/studio/services/update/reconcile'

@@ -437,25 +437,25 @@ for (const phrase of [
 }
 
 for (const phrase of [
-  'https://download.ekkolearnai.com/latest',
-  'https://github.com/EKKOLearnAI/ekko-studio/releases/latest/download',
+  'https://tangledup-ai-staging.oss-cn-shanghai.aliyuncs.com/quanthermes_pj/quanthermes_web_ui',
+  'https://github.com/tangledup-ai/hermes-web-ui/releases/latest/download',
 ]) {
   if (!desktopUpdaterSource.includes(phrase)) {
     fail(`desktop updater source must preserve the production primary and fallback feeds: ${phrase}`)
   }
 }
 
-// The packaged app-update.yml inherits this url as the electron-updater base. A
-// base without the /latest path segment resolves installer assets against the
-// origin root, which answers every asset request with HTTP 400
-// ("Missing release tag or asset name"); only /latest/<asset> is served.
+// The packaged app-update.yml and updater must resolve assets from our own
+// distribution directory. The independent OSS feed serves assets directly
+// beside latest*.yml rather than through the upstream /latest proxy.
 {
-  const builderConfig = await readText('packages/desktop/electron-builder.yml')
+  const builderConfig = (await readText('packages/desktop/electron-builder.yml')).replace(/\r\n/g, '\n')
   const publishBlock = /^publish:\n(?:[ \t]+.*\n)*/m.exec(builderConfig)?.[0] ?? ''
   const publishUrl = /^[ \t]+url:[ \t]*(\S+)[ \t]*$/m.exec(publishBlock)?.[1]
-  if (!publishUrl) fail('packages/desktop/electron-builder.yml must declare the desktop publish url')
-  if (new URL(publishUrl).pathname.replace(/\/+$/, '') !== '/latest') {
-    fail(`desktop publish url must point at the /latest directory so installer assets resolve under it: ${publishUrl}`)
+  if (!publishUrl) {
+    fail('packages/desktop/electron-builder.yml must declare the desktop publish url')
+  } else if (publishUrl.replace(/\/+$/, '') !== 'https://tangledup-ai-staging.oss-cn-shanghai.aliyuncs.com/quanthermes_pj/quanthermes_web_ui') {
+    fail(`desktop publish url must use the independent OSS asset directory: ${publishUrl}`)
   }
 }
 

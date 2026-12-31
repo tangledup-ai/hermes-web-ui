@@ -22,11 +22,7 @@ resolve_studio_home() {
     return
   fi
   local user_home="${HOME:-/home/agent}"
-  if [[ -d "${user_home}/.hermes-web-ui" ]]; then
-    printf '%s' "${user_home}/.hermes-web-ui"
-    return
-  fi
-  printf '%s' "${user_home}/.ekko-studio"
+  printf '%s' "${user_home}/.hermes-web-ui"
 }
 
 STUDIO_HOME="$(resolve_studio_home)"

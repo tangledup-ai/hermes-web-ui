@@ -1,6 +1,6 @@
 # Architecture
 
-Ekko Studio is a TypeScript monorepo that ships a local-first AI workspace
+Quanthermes Studio uses the upstream Ekko Studio module architecture in a TypeScript monorepo that ships a local-first AI workspace
 through a web console, a Koa backend, and an Electron desktop app. It integrates
 Ekko Agent, Hermes Agent, and coding agents for chat, coding, and workflows.
 
@@ -194,3 +194,24 @@ The minimum mechanical harness is:
 - `npm run build` for type checking and production bundles.
 
 See `docs/harness/validation.md` for change-specific commands.
+
+## Preserved Local Capabilities
+
+Studio owns USB storage, paired LAN devices, XiaoZhi provisioning, meeting
+recordings/ASR, knowledge vaults, scanning and grading. The client retains its
+optional built-in capability registry alongside the upstream independent
+plugin host; built-in capabilities remain disabled until enabled in settings.
+Expert Center and Experts Marketplace are removed.
+
+Studio services access Hermes profiles and bridge execution through injected
+public ports composed by `bootstrap`; they never import the Hermes module.
+Meeting ASR Python assets ship under `dist/server/python-backend`. Worklets
+remain static public assets and WebSocket upgrades retain the released
+`/ws/asr`, `/ws/diarize`, `/ws/omni-realtime` paths. Canonical local HTTP APIs
+use `/api/studio/*`. Released device URL aliases live in `legacy-app-api.ts`.
+
+Independent updates remain under Studio's update service and the existing
+`update-orchestrator.sh` entrypoint. Web UI updates do not bootstrap the host or
+upgrade Hermes Agent by default. State resolves through `getWebUiHome()`;
+identity, rollback, manifest policy and installer fingerprints retain their
+existing contracts. See `docs/harness/source-deploy-refactor.md`.

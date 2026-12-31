@@ -1,4 +1,7 @@
 import Router from '@koa/router'
+import * as discussionCtrl from '../controllers/group-chat-discussion'
+import * as documentCtrl from '../controllers/group-chat-document'
+import * as deliveryCtrl from '../controllers/group-chat-delivery'
 import * as ctrl from '../controllers/group-chat'
 import * as control from '../controllers/group-chat-control'
 import * as inviteCtrl from '../controllers/group-chat-invite'
@@ -94,3 +97,14 @@ groupChatRoutes.put('/api/studio/group-chat/rooms/:roomId/summary', ctrl.updateR
 
 groupChatRoutes.get('/api/studio/group-chat/rooms/:roomId/message-selection', ctrl.getRoomMessageSelection)
 groupChatRoutes.post('/api/studio/group-chat/rooms/:roomId/messages/delete', ctrl.deleteRoomMessages)
+
+// Preserved local collaborative discussion and document reading capabilities.
+groupChatRoutes.post('/api/studio/group-chat/rooms/:roomId/discussion', discussionCtrl.startDiscussion)
+groupChatRoutes.get('/api/studio/group-chat/rooms/:roomId/discussion', discussionCtrl.getDiscussion)
+groupChatRoutes.post('/api/studio/group-chat/rooms/:roomId/discussion/stop', discussionCtrl.stopDiscussion)
+groupChatRoutes.get('/api/studio/group-chat/rooms/:roomId/delivery-usage', deliveryCtrl.deliveryUsage)
+groupChatRoutes.post('/api/studio/group-chat/rooms/:roomId/delivery-cleanup', deliveryCtrl.cleanupDelivery)
+groupChatRoutes.post('/api/studio/group-chat/rooms/:roomId/documents', documentCtrl.uploadDocument)
+groupChatRoutes.get('/api/studio/group-chat/rooms/:roomId/documents', documentCtrl.listDocuments)
+groupChatRoutes.get('/api/studio/group-chat/rooms/:roomId/documents/:fileId', documentCtrl.getDocumentProgress)
+groupChatRoutes.post('/api/studio/group-chat/rooms/:roomId/documents/:fileId/start', documentCtrl.startDocumentReading)

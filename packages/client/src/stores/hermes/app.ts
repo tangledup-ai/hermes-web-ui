@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import {
   fetchAvailableModels,
   addCustomModel as persistCustomModel,
@@ -13,7 +13,8 @@ import {
   type ModelVisibility,
   type ModelVisibilityRule,
 } from '@/api/hermes/system'
-import { checkHealth, triggerUpdate } from '@/api/studio/system'
+import { checkHealth, triggerUpdate, clearStaleUpdateStatus as clearStaleUpdateStatusRequest, fetchUpdateIdentity, repairUpdateIdentity as repairUpdateIdentityRequest, fetchUpdateCapabilities, fetchUpdateStatus, fetchUpdateEnvironment, reconcileUpdate as reconcileUpdateRequest, type UpdateIdentityResponse, type EnvironmentCheckResponse, type UpdateStatusResponse, type UpdateTaskRecord, type UpdateTaskStage, type UpdateTaskStatus, type UpdateCapabilitiesResponse } from '@/api/studio/device-update'
+import { clampMessageForUi } from '@/utils/format-text'
 import { hasApiKey } from '@/api/client'
 import { clampSidebarWidth, SIDEBAR_DEFAULT_WIDTH } from '@/utils/sidebar-width'
 
@@ -23,6 +24,8 @@ const SIDEBAR_COLLAPSED_KEY = 'hermes_sidebar_collapsed'
 const SIDEBAR_WIDTH_KEY = 'hermes_sidebar_width'
 const ACTIVE_PROFILE_STORAGE_KEY = 'hermes_active_profile_name'
 const MODELS_CACHE_TTL_MS = 30000
+const UPDATE_RELOAD_TIMEOUT_MS = 30 * 60 * 1000
+const UPDATE_POLL_INTERVAL_MS = 3000
 
 export const useAppStore = defineStore('app', () => {
   const sidebarOpen = ref(false)
@@ -42,9 +45,38 @@ export const useAppStore = defineStore('app', () => {
   const connected = ref(false)
   const serverVersion = ref(WEB_UI_VERSION)
   const latestVersion = ref('')
+  const updateEnabled = ref(false)
   const updateAvailable = ref(false)
+  const updateSourceLabel = ref('')
+  const updateChannel = ref('')
+  const updateStrategy = ref('')
+  const updatePackageType = ref('')
+  const environmentCheck = ref<EnvironmentCheckResponse | null>(null)
+  const environmentDismissed = ref(false)
+  // Phase (a) identity drift (docs/harness/source-deploy-refactor.md).
+  const updateIdentity = ref<UpdateIdentityResponse | null>(null)
+  const identityDismissed = ref(false)
+  const identityRepairing = ref(false)
   const clientOutdated = ref(false)
+  const checkingUpdate = ref(false)
   const updating = ref(false)
+  const updateTaskId = ref('')
+  const updateTaskStatus = ref<UpdateTaskStatus>('idle')
+  const updateTaskStage = ref<UpdateTaskStage>('idle')
+  const updateTaskMessage = ref('')
+  const updateTaskWarning = ref('')
+  const updateTaskError = ref('')
+  const updateRiskLevel = ref<'low' | 'medium' | 'high'>('low')
+  const updateBlockingText = ref('')
+  const updateCapabilitiesWarning = ref('')
+  const updateCapabilitiesRemoteError = ref('')
+  const updateAutoInstallDependencies = ref(true)
+  const updateRollbackSupported = ref(false)
+  const updateChecksumVerification = ref(false)
+  const updateStateFile = ref('')
+  const updateLogDir = ref('')
+  const updateStagingDir = ref('')
+  const updateBackupDir = ref('')
   const modelGroups = ref<AvailableModelGroup[]>([])
   const profileModelGroups = ref<ProfileAvailableModels[]>([])
   const selectedModel = ref('')
@@ -63,20 +95,233 @@ export const useAppStore = defineStore('app', () => {
   let modelsLoadPromise: Promise<void> | null = null
   let modelsLastRequestedAt = 0
 
+  let updatePollPromise: Promise<void> | null = null
+
+  function sleep(ms: number) {
+    return new Promise(resolve => setTimeout(resolve, ms))
+  }
+
+  function resetUpdateTaskState() {
+    updateTaskId.value = ''
+    updateTaskStatus.value = 'idle'
+    updateTaskStage.value = 'idle'
+    updateTaskMessage.value = ''
+    updateTaskWarning.value = ''
+    updateTaskError.value = ''
+  }
+
+  function applyUpdateTask(task: UpdateTaskRecord | null) {
+    if (!task) {
+      if (!updating.value) resetUpdateTaskState()
+      return
+    }
+    updateTaskId.value = task.id
+    updateTaskStatus.value = task.status
+    updateTaskStage.value = task.stage
+    updateTaskMessage.value = clampMessageForUi(task.message)
+    updateTaskWarning.value = task.warning || ''
+    updateTaskError.value = clampMessageForUi(task.error)
+    updating.value = task.status === 'queued' || task.status === 'running'
+  }
+
+  function getPreferredTask(status: UpdateStatusResponse): UpdateTaskRecord | null {
+    // If the running version matches the latest published version, discard
+    // historical failed tasks so the red error banner does not stay stuck
+    // after a successful upgrade. When webui_latest has not yet been probed
+    // (first launch), fall through to currentTask/lastTask as a safety net.
+    const versionUpToDate =
+      typeof status.webui_latest === 'string'
+      && status.webui_latest !== ''
+      && typeof status.webui_version === 'string'
+      && status.webui_version !== ''
+      && status.webui_latest === status.webui_version
+
+    if (versionUpToDate) {
+      return null
+    }
+
+    return status.currentTask || status.lastTask
+  }
+
+  async function checkUpdateStatus() {
+    try {
+      const res = await fetchUpdateStatus()
+      const task = getPreferredTask(res)
+      applyUpdateTask(task)
+      return task
+    } catch {
+      return null
+    }
+  }
+
+  async function refreshEnvironmentCheck() {
+    try {
+      const res = await fetchUpdateEnvironment()
+      environmentCheck.value = res
+      if (res.status === 'ok') environmentDismissed.value = false
+    } catch {
+      environmentCheck.value = null
+    }
+  }
+
+  function dismissEnvironmentDrift() {
+    environmentDismissed.value = true
+  }
+
+  // Identity drift: identity.json claims a different version than the
+  // running server reports via /health. Health OK -> repairable (red
+  // banner with a Repair button that only re-stamps identity).
+  const identityDrift = computed(() => {
+    const identity = updateIdentity.value
+    if (!identity?.installed || !identity.identity) return false
+    return !!serverVersion.value && identity.identity.version !== serverVersion.value
+  })
+
+  const identityRepairAvailable = computed(() => identityDrift.value && connected.value)
+
+  async function refreshUpdateIdentity(): Promise<void> {
+    try {
+      updateIdentity.value = await fetchUpdateIdentity()
+    } catch {
+      updateIdentity.value = null
+    }
+  }
+
+  async function repairUpdateIdentity(): Promise<boolean> {
+    identityRepairing.value = true
+    try {
+      await repairUpdateIdentityRequest()
+      await refreshUpdateIdentity()
+      identityDismissed.value = false
+      return true
+    } catch {
+      return false
+    } finally {
+      identityRepairing.value = false
+    }
+  }
+
+  async function triggerEnvironmentReconcile(): Promise<boolean> {
+    try {
+      await reconcileUpdateRequest()
+      environmentDismissed.value = false
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  async function monitorUpdateProgress(timeoutMs = UPDATE_RELOAD_TIMEOUT_MS) {
+    if (updatePollPromise) return updatePollPromise
+
+    updatePollPromise = (async () => {
+      const deadline = Date.now() + timeoutMs
+      while (Date.now() < deadline) {
+        await Promise.all([checkConnection(), checkUpdateStatus()])
+        if (clientOutdated.value) {
+          reloadClient()
+          return
+        }
+        if (updateTaskStatus.value === 'failed' || updateTaskStatus.value === 'succeeded') {
+          updating.value = false
+          return
+        }
+        await sleep(UPDATE_POLL_INTERVAL_MS)
+      }
+
+      updating.value = false
+      updateTaskStatus.value = 'failed'
+      updateTaskStage.value = 'failed'
+      updateTaskMessage.value = 'Update status polling timed out'
+      updateTaskError.value = 'Update status polling timed out'
+    })().finally(() => {
+      updatePollPromise = null
+    })
+
+    return updatePollPromise
+  }
+
+  async function checkForUpdates(): Promise<boolean> {
+    if (checkingUpdate.value) return false
+    checkingUpdate.value = true
+    try {
+      await checkConnection()
+      await checkUpdateStatus()
+      return true
+    } catch (err) {
+      console.error('Failed to check for updates:', err)
+      return false
+    } finally {
+      checkingUpdate.value = false
+    }
+  }
+
   async function doUpdate(): Promise<boolean> {
+    if (updating.value || !updateEnabled.value) return false
+
     updating.value = true
     try {
       const res = await triggerUpdate()
-      if (res.success) {
-        updateAvailable.value = false
-        await checkConnection()
-      }
-      return res.success
+      updateTaskId.value = res.taskId || ''
+      updateTaskStatus.value = res.status || 'queued'
+      updateTaskStage.value = res.stage || 'queued'
+      updateTaskMessage.value = res.message || ''
+      updateTaskWarning.value = res.warning || ''
+      updateTaskError.value = ''
+      updateAvailable.value = false
+      latestVersion.value = ''
+      void monitorUpdateProgress()
+      return true
     } catch (err) {
       console.error('Failed to update Hermes Web UI:', err)
-      return false
-    } finally {
+      updateTaskStatus.value = 'failed'
+      updateTaskStage.value = 'failed'
+      updateTaskMessage.value = 'Update request failed'
+      updateTaskError.value = err instanceof Error ? err.message : String(err)
       updating.value = false
+      return false
+    }
+  }
+
+  async function clearStaleUpdateStatus(): Promise<boolean> {
+    try {
+      await clearStaleUpdateStatusRequest()
+      updating.value = false
+      resetUpdateTaskState()
+      await checkUpdateStatus()
+      return true
+    } catch (err) {
+      console.error('Failed to clear stale update status:', err)
+      return false
+    }
+  }
+
+  function applyUpdateCapabilities(res: UpdateCapabilitiesResponse) {
+    updateRiskLevel.value = res.preflight?.riskLevel || 'low'
+    updateBlockingText.value = res.preflight?.blockingText || ''
+    updateCapabilitiesWarning.value = res.preflight?.warningText || ''
+    updateCapabilitiesRemoteError.value = res.remoteError || ''
+    updateAutoInstallDependencies.value = !!res.runtime?.autoInstallDependencies
+    updateRollbackSupported.value = !!res.supports?.rollback
+    updateChecksumVerification.value = !!res.supports?.checksumVerification
+    updateStateFile.value = res.runtime?.stateFile || ''
+    updateLogDir.value = res.runtime?.logDir || ''
+    updateStagingDir.value = res.runtime?.stagingDir || ''
+    updateBackupDir.value = res.runtime?.backupDir || ''
+  }
+
+  async function refreshUpdateCapabilities() {
+    if (!updateEnabled.value) {
+      updateRiskLevel.value = 'low'
+      updateBlockingText.value = ''
+      updateCapabilitiesWarning.value = ''
+      updateCapabilitiesRemoteError.value = ''
+      return
+    }
+    try {
+      applyUpdateCapabilities(await fetchUpdateCapabilities())
+    } catch (err) {
+      updateCapabilitiesRemoteError.value = err instanceof Error ? err.message : String(err)
     }
   }
 
@@ -87,12 +332,45 @@ export const useAppStore = defineStore('app', () => {
       if (res.webui_version) serverVersion.value = res.webui_version
       clientOutdated.value = !!res.webui_version && res.webui_version !== WEB_UI_VERSION
       if (res.webui_latest) latestVersion.value = res.webui_latest
+      else latestVersion.value = ''
+      updateEnabled.value = !!res.webui_update_enabled
+      updateSourceLabel.value = res.webui_update_source_label || ''
+      updateChannel.value = res.webui_update_channel || ''
+      updateStrategy.value = res.webui_update_strategy || ''
+      updatePackageType.value = res.webui_update_package_type || ''
       updateAvailable.value = !!res.webui_update_available
       if (res.node_version) nodeVersion.value = res.node_version
       isDocker.value = !!res.is_docker
+      if (res.environment) {
+        environmentCheck.value = {
+          success: true,
+          status: res.environment.status,
+          lastCapturedAt: res.environment.capturedAt ?? null,
+          manifestVersion: res.environment.manifestVersion ?? null,
+          actualVersion: res.environment.actualVersion ?? null,
+          nodeVersion: res.environment.nodeVersion ?? null,
+          agentVersion: res.environment.agentVersion ?? null,
+          drift: res.environment.drift ?? [],
+          reconcileSupported: res.environment.reconcileSupported ?? false,
+          checkedAt: res.environment.checkedAt ?? null,
+        }
+        if (res.environment.status === 'ok') environmentDismissed.value = false
+      }
+      await refreshUpdateCapabilities()
+      void refreshUpdateIdentity()
     } catch {
       connected.value = false
       clientOutdated.value = false
+      updateEnabled.value = false
+      updateAvailable.value = false
+      updateSourceLabel.value = ''
+      updateChannel.value = ''
+      updateStrategy.value = ''
+      updatePackageType.value = ''
+      updateRiskLevel.value = 'low'
+      updateBlockingText.value = ''
+      updateCapabilitiesWarning.value = ''
+      updateCapabilitiesRemoteError.value = ''
     }
   }
 
@@ -361,6 +639,44 @@ export const useAppStore = defineStore('app', () => {
   }
 
   return {
+    updateEnabled,
+    updateSourceLabel,
+    updateChannel,
+    updateStrategy,
+    updatePackageType,
+    updateTaskId,
+    updateTaskStatus,
+    updateTaskStage,
+    updateTaskMessage,
+    updateTaskWarning,
+    updateTaskError,
+    updateRiskLevel,
+    updateBlockingText,
+    updateCapabilitiesWarning,
+    updateCapabilitiesRemoteError,
+    updateAutoInstallDependencies,
+    updateRollbackSupported,
+    updateChecksumVerification,
+    updateStateFile,
+    updateLogDir,
+    updateStagingDir,
+    updateBackupDir,
+    clearStaleUpdateStatus,
+    checkUpdateStatus,
+    refreshUpdateCapabilities,
+    environmentCheck,
+    environmentDismissed,
+    updateIdentity,
+    identityDismissed,
+    identityDrift,
+    identityRepairAvailable,
+    identityRepairing,
+    refreshUpdateIdentity,
+    repairUpdateIdentity,
+    refreshEnvironmentCheck,
+    dismissEnvironmentDrift,
+    triggerEnvironmentReconcile,
+
     sidebarOpen,
     sidebarCollapsed,
     sidebarWidth,
@@ -378,6 +694,8 @@ export const useAppStore = defineStore('app', () => {
     isDocker,
     updateAvailable,
     clientOutdated,
+    checkingUpdate,
+    checkForUpdates,
     updating,
     doUpdate,
     reloadClient,

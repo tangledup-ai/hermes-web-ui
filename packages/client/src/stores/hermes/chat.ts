@@ -536,7 +536,7 @@ interface AbortState {
   error?: string
 }
 
-function uid(): string {
+export function uid(): string {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
 }
 
@@ -5959,6 +5959,7 @@ function createChatState(scopedSessionId?: string) {
   }
 
   return {
+    addMessage,
     sessions,
     runtimeMode,
     activeSessionId,

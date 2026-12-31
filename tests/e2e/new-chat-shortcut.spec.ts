@@ -32,7 +32,7 @@ test('Ctrl+N opens the New Chat page with its agent and keeps a started draft', 
   await open(page, '/session/existing')
   await expect(page.getByText('Existing chat').first()).toBeVisible()
   await pressNewChat(page)
-  await expect(page.locator('.agent-cards').getByRole('button', { name: 'Ekko', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.agent-cards').getByRole('button', { name: 'Quant', exact: true })).toHaveAttribute('aria-pressed', 'true')
   expect(await created(page)).toEqual([])
   const draft = page.locator('.new-chat-compose textarea')
   await draft.fill('hello Ekko')

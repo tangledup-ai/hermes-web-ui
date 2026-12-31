@@ -14,14 +14,14 @@ export function resolveAppearance(customization: ThemeCustomization, dark: boole
   const appearance = normalizeThemeAppearance(customization.appearance)
   const global = appearance.global
   const custom = resolveThemeCustomization(customization, dark)
-  const background = global.backgroundColor || (dark ? '#1a1a1a' : '#fafafa')
-  const card = global.backgroundColor || (dark ? '#2a2a2a' : '#ffffff')
-  const text = custom.textPrimary || (dark ? '#e0e0e0' : '#1a1a1a')
-  const secondary = global.secondaryTextColor || custom.textSecondary || (dark ? '#a0a0a0' : '#666666')
-  const muted = global.mutedTextColor || custom.textMuted || (dark ? '#888888' : '#999999')
-  const accent = custom.accentPrimary || (dark ? '#e0e0e0' : '#333333')
-  const border = global.borderColor || (comic ? dark ? '#666666' : '#1a1a1a' : dark ? '#3a3a3a' : '#e0e0e0')
-  const borderLight = global.borderColor ? mixHex(border, background, 0.6) : comic ? '#555555' : dark ? '#333333' : '#ebebeb'
+  const background = global.backgroundColor || (dark ? '#0d1528' : '#f4f7fe')
+  const card = global.backgroundColor || (dark ? '#192743' : '#ffffff')
+  const text = custom.textPrimary || (dark ? '#eaf2ff' : '#101b34')
+  const secondary = global.secondaryTextColor || custom.textSecondary || (dark ? '#bacbe6' : '#425574')
+  const muted = global.mutedTextColor || custom.textMuted || (dark ? '#93a8c9' : '#647491')
+  const accent = custom.accentPrimary || (dark ? '#81cbff' : '#2456db')
+  const border = global.borderColor || (comic ? dark ? '#666666' : '#1a1a1a' : dark ? '#314566' : '#d6e1f4')
+  const borderLight = global.borderColor ? mixHex(border, background, 0.6) : comic ? '#555555' : dark ? '#253859' : '#e3eaf8'
   const variables: Record<string, string> = {}
   // Keep unscaled colors separate: regional opacity replaces global opacity,
   // rather than multiplying an already translucent inherited border again.

@@ -661,7 +661,7 @@ function matchesQuery(parts: Array<string | undefined>): boolean {
   return parts.some(part => Boolean(part) && part!.toLowerCase().includes(needle))
 }
 
-const ekkoMatches = computed(() => matchesQuery(['Ekko', 'ekko-agent', 'Studio', t('agentManager.builtIn')]))
+const ekkoMatches = computed(() => matchesQuery(['Quant', 'ekko-agent', 'Studio', t('agentManager.builtIn')]))
 const hermesMatches = computed(() => matchesQuery(['Hermes', 'hermes', hermesType.value]))
 
 const installedCodingAgents = computed(() =>
@@ -971,10 +971,10 @@ onUnmounted(() => {
 
               <AgentManagerCard
                 v-if="ekkoMatches"
-                name="Ekko"
+                name="Quant"
                 built-in
                 aligned
-                :logo="deploymentUrl('/coding-agents/ekko-agent.png')"
+                :logo="deploymentUrl('/quanta.png')"
                 :version="`Studio ${formatVersion(appStore.serverVersion)}`"
                 data-testid="agent-card-ekko"
               >

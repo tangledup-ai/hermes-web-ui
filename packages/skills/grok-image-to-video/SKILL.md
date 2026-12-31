@@ -52,7 +52,7 @@ Resolve the token in this order:
 1. `AUTH_TOKEN` environment variable, if set.
 2. `${HERMES_WEB_UI_HOME}/.token`, if `HERMES_WEB_UI_HOME` is set.
 3. `${HERMES_WEBUI_STATE_DIR}/.token`, if `HERMES_WEBUI_STATE_DIR` is set.
-4. `~/.hermes-web-ui/.token` if `~/.hermes-web-ui` exists, otherwise `~/.ekko-studio/.token`.
+4. `~/.hermes-web-ui/.token`.
 
 Profile selection:
 
@@ -85,17 +85,13 @@ Example:
 TOKEN="${AUTH_TOKEN:-}"
 STUDIO_HOME="${HERMES_WEB_UI_HOME:-${HERMES_WEBUI_STATE_DIR:-}}"
 if [ -z "$STUDIO_HOME" ]; then
-  if [ -d "$HOME/.hermes-web-ui" ]; then
-    STUDIO_HOME="$HOME/.hermes-web-ui"
-  else
-    STUDIO_HOME="$HOME/.ekko-studio"
-  fi
+  STUDIO_HOME="$HOME/.hermes-web-ui"
 fi
 if [ -z "$TOKEN" ] && [ -f "$STUDIO_HOME/.token" ]; then
   TOKEN="$(cat "$STUDIO_HOME/.token")"
 fi
 if [ -z "$TOKEN" ]; then
-  echo "Missing Ekko Studio token. Check AUTH_TOKEN, HERMES_WEB_UI_HOME, HERMES_WEBUI_STATE_DIR, or ~/.hermes-web-ui/.token / ~/.ekko-studio/.token." >&2
+  echo "Missing Ekko Studio token. Check AUTH_TOKEN, HERMES_WEB_UI_HOME, HERMES_WEBUI_STATE_DIR, or ~/.hermes-web-ui/.token." >&2
   exit 1
 fi
 

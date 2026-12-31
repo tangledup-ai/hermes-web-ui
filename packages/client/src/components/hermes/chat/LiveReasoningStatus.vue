@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { vPageNode } from '@/plugins/page-nodes'
+import { useReducedMotion } from '@/composables/useReducedMotion'
 import { deploymentUrl } from '@/utils/deployment-url'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import thinkingImage from '@/assets/thinking.gif'
+import { PERSON_BOTS } from '../../../../../shared/person-bots'
 import type { ChatAgentAvatar } from '@/utils/chat-agent-avatar'
 import { personAvatarAnimation, personAvatarStyle } from '@/utils/chat-agent-avatar'
 
@@ -18,10 +19,15 @@ const props = withDefaults(defineProps<{
 }>(), {
   agent: () => ({ label: 'Hermes', src: deploymentUrl('/coding-agents/hermes.png') }),
 })
-const isEkko = computed(() => props.agent.label === 'Ekko')
+const isQuant = computed(() => props.agent.label === 'Quant')
 const personThinking = computed(() => personAvatarAnimation(props.agent, 'thinking'))
 const isPerson = computed(() => !!personThinking.value)
-const avatarSrc = computed(() => personThinking.value || (isEkko.value ? thinkingImage : props.agent.src))
+const reduced = useReducedMotion()
+const avatarSrc = computed(() => {
+  if (reduced.value) return props.agent.src
+  if (personThinking.value) return personThinking.value
+  return isQuant.value ? deploymentUrl(PERSON_BOTS[0].animations.thinking) : props.agent.src
+})
 
 const { t } = useI18n()
 const reasoningBody = ref<HTMLElement | null>(null)
@@ -90,7 +96,7 @@ onBeforeUnmount(() => cancelAnimationFrame(scrollFrame))
         aria-hidden="true"
         class="thinking-avatar"
         :data-agent-deployment-target="deploymentSessionId || ''"
-        :class="isPerson ? 'thinking-avatar--person' : isEkko ? 'thinking-avatar--animated' : 'thinking-avatar--logo'"
+        :class="isPerson ? 'thinking-avatar--person' : isQuant ? 'thinking-avatar--animated' : 'thinking-avatar--logo'"
         :style="personAvatarStyle(agent, 'thinking')"
       >
       <div class="thinking-status-copy">

@@ -116,7 +116,14 @@ export class DesktopRemoteDevices {
     }
     watchFile(file, { persistent: false, interval: 1000 }, sync)
     sync()
-    return () => unwatchFile(file, sync)
+    // watchFile establishes its initial stat asynchronously. Re-read once in
+    // case the owner renamed the device between sync() and that first stat.
+    const initialCheck = setTimeout(sync, 1000)
+    initialCheck.unref()
+    return () => {
+      clearTimeout(initialCheck)
+      unwatchFile(file, sync)
+    }
   }
 
   private persist(settings: Settings): void {

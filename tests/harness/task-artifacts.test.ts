@@ -80,8 +80,19 @@ describe('task artifact guard', () => {
       'logs/runtime.log', 'docs/harness/task-artifacts.md', 'tests/server/fixtures/example.ts',
       'docs/screenshots/product.png',
       'docs/chat-chain-changes/2026-09-27-hermes-bridge-compatibility-audit.md',
+      'docs/harness/meeting-asr-safety-audit.md',
+      'docs/update-distribution/13-update-events-audit.md',
     ]) await put(root, relative)
     expect(await checkTaskArtifacts(root)).toEqual([])
+  })
+
+  it('retains exact historical safety documents while rejecting new reports beside them', async () => {
+    const { root } = await fixture()
+    await put(root, 'docs/harness/meeting-asr-safety-audit.md')
+    await put(root, 'docs/harness/new-meeting-audit.md')
+    expect((await checkTaskArtifacts(root)).map(message => message.split(':')[0])).toEqual([
+      'docs/harness/new-meeting-audit.md',
+    ])
   })
 
   it('does not enter nested repositories or follow directory symlinks, and never deletes files', async () => {

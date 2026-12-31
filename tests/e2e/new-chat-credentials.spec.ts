@@ -45,7 +45,7 @@ test('restores a manual key only while the profile still needs one', async ({ pa
   expect(await page.evaluate(() => (window as any).credentialFixture.created[0].apiKey)).toBeUndefined()
 })
 
-test('can start an Ekko chat while Agent inventory is pending or fails', async ({ page }) => {
+test('can start a Quant chat while Agent inventory is pending or fails', async ({ page }) => {
   const inventory = Promise.withResolvers<void>()
   await mountChat(page, async route => {
     await inventory.promise
@@ -54,7 +54,7 @@ test('can start an Ekko chat while Agent inventory is pending or fails', async (
   await page.goto('/__chat_credentials__?configured=1')
   await page.getByRole('button', { name: 'New Chat', exact: true }).click()
   const agentCards = page.locator('.agent-cards')
-  const ekko = agentCards.getByRole('button', { name: 'Ekko', exact: true })
+  const ekko = agentCards.getByRole('button', { name: 'Quant', exact: true })
   await expect(agentCards).toHaveAttribute('aria-busy', 'true')
   await expect(ekko).toBeEnabled()
   await expect(ekko).toHaveAttribute('aria-pressed', 'true')

@@ -690,3 +690,158 @@ export function deleteGroupMessages(roomId: string, messageIds: string[], histor
         body: JSON.stringify({ messageIds, historyRevision }),
     })
 }
+
+export type DiscussionStatus = 'pending' | 'running' | 'paused' | 'converged' | 'max_rounds' | 'stopped' | 'failed'
+
+export interface DiscussionJudgeNote {
+    round: number
+    converged: boolean
+    stalled: boolean
+    progress?: boolean
+    assessment: string
+    suggestion: string
+}
+
+export interface DiscussionState {
+    id: string
+    roomId: string
+    goal: string
+    agentOrder: string[]
+    reporterId: string
+    maxRounds: number
+    maxMessages: number
+    judgeProfile: string
+    judgeProvider: string
+    judgeModel: string
+    judgeApiMode: string
+    status: DiscussionStatus
+    currentRound: number
+    judgeNotes: DiscussionJudgeNote[]
+    reportMessageId: string
+    lastError: string | null
+    createdAt: number
+    updatedAt: number
+    /** 讨论结束后服务端自动生成的总结文件路径（房间工作区「交付」目录下），空串表示未生成。 */
+    summaryFilePath?: string
+    /** 本场讨论产出的交付文件路径清单（房间工作区「交付」目录下）。 */
+    deliverables?: string[]
+}
+
+export interface DiscussionStartInput {
+    goal: string
+    /** Referenced uploaded file names appended to the discussion goal. */
+    attachments?: string[]
+    agentOrder?: string[]
+    maxRounds?: number
+    maxMessages?: number
+    /** 最小轮次：前 minRounds 轮禁止收敛，保证深度探索。 */
+    minRounds?: number
+    reporterId?: string
+    judge?: { profile?: string; provider?: string; model?: string; apiMode?: string }
+}
+
+export async function startDiscussion(roomId: string, input: DiscussionStartInput): Promise<{ discussion: DiscussionState }> {
+    return request(`/api/studio/group-chat/rooms/${roomId}/discussion`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+    })
+}
+
+export async function fetchDiscussion(roomId: string): Promise<{ discussion: DiscussionState | null }> {
+    return request(`/api/studio/group-chat/rooms/${roomId}/discussion`)
+}
+
+export async function stopDiscussion(roomId: string): Promise<{ discussion: DiscussionState }> {
+    return request(`/api/studio/group-chat/rooms/${roomId}/discussion/stop`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+    })
+}
+
+// ─── Large document pipeline ───────────────────────────────────
+
+export type GroupDocumentStatus = 'uploaded' | 'chunked' | 'reading' | 'aggregating' | 'done' | 'failed'
+
+export interface GroupDocumentInfo {
+    fileId: string
+    name: string
+    docType: string
+    encoding: string
+    sizeBytes: number
+    chunkCount: number
+    status: GroupDocumentStatus
+    reportMessageId: string | null
+    createdAt: number
+}
+
+export interface GroupDocumentProgress {
+    fileId: string
+    status: GroupDocumentStatus
+    name: string
+    docType: string
+    encoding: string
+    chunkCount: number
+    chunksRead: number
+    chunksTotal: number
+    fieldsCount: number
+    factsCount: number
+    progressPct: number
+    jobs: { pending: number; running: number; done: number; failed: number; total: number; chunksDone: number }
+    reportMessageId: string | null
+}
+
+export async function uploadGroupDocument(roomId: string, file: File): Promise<{
+    fileId: string
+    name: string
+    sizeBytes: number
+    docType: string
+    encoding: string
+    chunkCount: number
+    fieldsCount: number
+    status: string
+}> {
+    const formData = new FormData()
+    formData.append('file', file, file.name)
+    return request(`/api/studio/group-chat/rooms/${encodeURIComponent(roomId)}/documents`, {
+        method: 'POST',
+        body: formData,
+    })
+}
+
+export async function listGroupDocuments(roomId: string): Promise<{ documents: GroupDocumentInfo[] }> {
+    return request(`/api/studio/group-chat/rooms/${encodeURIComponent(roomId)}/documents`)
+}
+
+export async function fetchGroupDocumentProgress(roomId: string, fileId: string): Promise<GroupDocumentProgress> {
+    return request(`/api/studio/group-chat/rooms/${encodeURIComponent(roomId)}/documents/${encodeURIComponent(fileId)}`)
+}
+
+export async function startGroupDocumentReading(roomId: string, fileId: string, agents: string[]): Promise<{
+    fileId: string
+    pipelineId: string
+    jobsAssigned: number
+}> {
+    return request(`/api/studio/group-chat/rooms/${encodeURIComponent(roomId)}/documents/${encodeURIComponent(fileId)}/start`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ agents }),
+    })
+}
+
+
+export interface DeliveryUsage {
+    totalBytes: number
+    fileCount: number
+    limitBytes: number
+    overLimit: boolean
+}
+
+export async function fetchDeliveryUsage(roomId: string): Promise<DeliveryUsage> {
+    return request<DeliveryUsage>(`/api/studio/group-chat/rooms/${encodeURIComponent(roomId)}/delivery-usage`)
+}
+
+export async function cleanupDeliveryFiles(roomId: string): Promise<{ deleted: string[]; deletedBytes: number }> {
+    return request(`/api/studio/group-chat/rooms/${encodeURIComponent(roomId)}/delivery-cleanup`, { method: 'POST' })
+}

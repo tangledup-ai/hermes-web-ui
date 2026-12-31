@@ -13,6 +13,7 @@ import { ModelApiError, modelApiErrorBody } from '../services/model-api/errors'
 import {
   findUserById,
   getDefaultProfileForUser,
+  getUserActiveProfile,
   listUserProfiles,
   touchUserLogin,
   userCanAccessProfile,
@@ -53,6 +54,7 @@ interface JwtPayload {
   app_device_code?: string
   app_connection_type?: AppConnectionType
   app_token_id?: string
+  auth_method?: 'wechat'
   aud: 'hermes-studio'
   iat: number
   exp: number
@@ -66,6 +68,7 @@ declare module 'koa' {
     legacyAccountLogin?: boolean
     agentRunCredential?: boolean
     serverTokenAuth?: boolean
+    freshWeChatAuth?: boolean
     modelApiKey?: { id: string; models: string[] }
     modelGateway?: { userId: number; profile: string; sessionId?: string }
   }
@@ -179,6 +182,7 @@ export function signUserJwt(
   now = Date.now(),
   expiresSeconds = DEFAULT_EXPIRES_SECONDS,
   purpose: 'interactive' | 'model_run' = 'interactive',
+  authMethod?: 'wechat',
 ): string {
   const iat = Math.floor(now / 1000)
   const payload: JwtPayload = {
@@ -187,6 +191,7 @@ export function signUserJwt(
     role: user.role,
     type: 'access',
     purpose,
+    ...(authMethod ? { auth_method: authMethod } : {}),
     aud: JWT_AUDIENCE,
     iat,
     exp: iat + expiresSeconds,
@@ -260,6 +265,11 @@ export function verifyUserJwt(token: string, secret: string, now = Date.now()): 
 export async function issueUserJwt(user: Pick<UserRecord, 'id' | 'username' | 'role'>): Promise<string> {
   const secret = await getJwtSecret()
   return signUserJwt(user, secret, Date.now(), getUserJwtExpiresSeconds())
+}
+
+export async function issueWeChatUserJwt(user: Pick<UserRecord, 'id' | 'username' | 'role'>): Promise<string> {
+  const secret = await getJwtSecret()
+  return signUserJwt(user, secret, Date.now(), getUserJwtExpiresSeconds(), 'interactive', 'wechat')
 }
 
 export async function issueAppJwt(
@@ -474,6 +484,7 @@ export async function requireUserJwt(ctx: Context, next: Next): Promise<void> {
     }
     ctx.state.profile = { name: binding.profile }
     ctx.state.agentRunCredential = true
+    ctx.state.runMcpAuthenticated = true
     await next()
     return
   }
@@ -521,6 +532,9 @@ export async function requireUserJwt(ctx: Context, next: Next): Promise<void> {
   ctx.state.interactiveLogin = isInteractiveLogin(payload)
   ctx.state.legacyAccountLogin = payload.type === 'access' && payload.purpose === undefined
   ctx.state.agentRunCredential = payload.purpose === 'model_run'
+  const now = Math.floor(Date.now() / 1000)
+  ctx.state.freshWeChatAuth = payload.type === 'access' && payload.auth_method === 'wechat'
+    && payload.iat <= now && now - payload.iat <= 10 * 60
   touchUserLogin(user.id)
   await next()
 }
@@ -585,7 +599,9 @@ export async function resolveUserProfile(ctx: Context, next: Next): Promise<void
     return
   }
 
-  const profileName = resolveRequestedProfile(ctx)
+  const requested = resolveRequestedProfile(ctx)
+  const savedProfile = !requested && ctx.path !== '/api/hermes/available-models' ? getUserActiveProfile(user.id) : null
+  const profileName = requested || (savedProfile && (user.role === 'super_admin' || userCanAccessProfile(user.id, savedProfile)) ? savedProfile : '')
   if (!profileName) {
     await next()
     return

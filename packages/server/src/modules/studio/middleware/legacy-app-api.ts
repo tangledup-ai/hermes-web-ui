@@ -9,6 +9,8 @@ type LegacyAppApiPrefix = readonly [legacy: string, canonical: string]
  * /api/studio paths directly.
  */
 export const LEGACY_APP_API_PREFIXES: readonly LegacyAppApiPrefix[] = Object.freeze([
+  ['/api/hermes/update', '/api/studio/update'],
+  ['/api/update/identity', '/api/studio/update/identity'],
   ['/api/hermes/session-categories', '/api/studio/session-categories'],
   ['/api/hermes/search/sessions', '/api/studio/search/sessions'],
   ['/api/hermes/group-chat-link', '/api/studio/group-chat-link'],

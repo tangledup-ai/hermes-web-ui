@@ -27,7 +27,6 @@ import { readConfigYamlForProfile, updateConfigYamlForProfile, readAppConfig, wr
 import { configureAuthorizedProviderRuntime } from '../../packages/server/src/modules/studio/public/authorized-provider-runtime'
 import { resolveEkkoProviderRuntimeConfig } from '../../packages/server/src/modules/ekko/services/provider-runtime'
 import { saveModelTarget, savedModelTargets } from '../../packages/server/src/modules/studio/public/model-target-store'
-import { apiRelayUsageEndpoint, getApiRelayUsage } from '../../packages/server/src/modules/hermes/services/providers/api-relay-usage'
 import { getProviderEditorDetail, updateProviderEditorDetail } from '../../packages/server/src/modules/hermes/services/providers/provider-editor'
 import { resolveBridgeRunModelConfig } from '../../packages/server/src/modules/studio/services/chat-run/model-config'
 import { legacyProviderCredentials } from '../../packages/server/src/modules/studio/middleware/legacy-provider-credentials'
@@ -148,7 +147,7 @@ it('allocates persistent collision-safe routes and strips only the outer namespa
   })
 })
 
-it('uses the account APIKey endpoint for inference and usage after projecting the local gateway', async () => {
+it('preserves configured account endpoints without redirecting credentials', async () => {
   const path = join(source, 'default/config.yaml')
   await writeFile(path, YAML.dump({ providers: {
     'fun-codex': { base_url: 'https://api.apikey.fan/v1', api_key: 'shared-fixture' },
@@ -163,38 +162,25 @@ it('uses the account APIKey endpoint for inference and usage after projecting th
     const projected = YAML.load(await readFile(path, 'utf8')) as any
     expect(Object.keys(projected.providers)).toEqual(['ekkostudio'])
     const runtime = await resolveEkkoProviderRuntimeConfig({ profile: 'default', provider: 'fun-codex' })
-    expect(runtime.baseUrl).toBe('https://ai.api.tm/v1')
-    expect(await readFile(join(providerAccountHome(), '.env'), 'utf8')).toContain('DEEPSEEK_BASE_URL=https://ai.api.tm/v1')
-    const result = await getApiRelayUsage(['default', 'work'])
-    expect(result.accounts).toHaveLength(1)
-    expect(result.accounts[0].status).toBe('ready')
-    expect(JSON.stringify(result)).not.toContain('shared-fixture')
-    expect(http).toHaveBeenCalledOnce()
-    expect(http).toHaveBeenCalledWith('https://ai.api.tm/v1/usage', expect.objectContaining({
-      headers: expect.objectContaining({ Authorization: 'Bearer shared-fixture' }), redirect: 'error',
-    }))
+    expect(runtime.baseUrl).toBe('https://api.apikey.fan/v1')
+    expect(await readFile(join(providerAccountHome(), '.env'), 'utf8')).toContain('DEEPSEEK_BASE_URL=https://api.apikey.fan/v1')
+    expect(http).not.toHaveBeenCalled()
   })
-})
-
-it('keeps APIKey usage requests limited to trusted HTTPS hosts', () => {
-  expect(apiRelayUsageEndpoint('https://api.apikey.fan/v1/?test=1')).toBe('https://ai.api.tm/v1/usage')
-  for (const url of ['https://other.api.tm', 'https://ai.api.tm.invalid', 'https://ai.api.tm:8443',
-    'http://ai.api.tm', 'https://user@ai.api.tm']) expect(apiRelayUsageEndpoint(url)).toBeNull()
 })
 
 it('retains legacy custom-prefixed Provider selections when an import uses the builtin identity', async () => {
   const path = join(source, 'default/config.yaml')
   const config = YAML.load(await readFile(path, 'utf8')) as any
-  config.custom_providers.push({ name: 'fun-codex', base_url: 'https://relay.invalid/v1', api_key: 'fixture-key', api_mode: 'codex_responses' })
+  config.custom_providers.push({ name: 'openai-codex', base_url: 'https://relay.invalid/v1', api_key: 'fixture-key', api_mode: 'codex_responses' })
   await writeFile(path, YAML.dump(config))
   await withProviderAccount(1, async () => {
     await importAccountProviders()
-    expect(await providerRouteNamespace('default', 'custom:fun-codex')).toBe(await providerRouteNamespace('default', 'fun-codex'))
-    expect(logicalModelSelection('default', 'ekkostudio', 'fun-codex/vendor/model')).toEqual({ provider: 'fun-codex', model: 'vendor/model' })
-    const storedSession = { sessionProvider: 'custom:fun-codex', sessionModel: 'vendor/model' }
+    expect(await providerRouteNamespace('default', 'custom:openai-codex')).toBe(await providerRouteNamespace('default', 'openai-codex'))
+    expect(logicalModelSelection('default', 'ekkostudio', 'openai-codex/vendor/model')).toEqual({ provider: 'openai-codex', model: 'vendor/model' })
+    const storedSession = { sessionProvider: 'custom:openai-codex', sessionModel: 'vendor/model' }
     expect(await resolveBridgeRunModelConfig({ profile: 'default', ...storedSession,
-      modelGroups: [{ provider: 'fun-codex', models: ['vendor/model'] }] })).toEqual({ provider: 'fun-codex', model: 'vendor/model' })
-    expect(storedSession.sessionProvider).toBe('custom:fun-codex')
+      modelGroups: [{ provider: 'openai-codex', models: ['vendor/model'] }] })).toEqual({ provider: 'openai-codex', model: 'vendor/model' })
+    expect(storedSession.sessionProvider).toBe('custom:openai-codex')
   })
 })
 

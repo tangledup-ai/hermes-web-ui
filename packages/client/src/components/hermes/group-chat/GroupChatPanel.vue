@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import GroupDiscussionPanel from './GroupDiscussionPanel.vue'
 import type { ChatCodingAgentId } from '@/api/coding-agents'
 import { agentMetadata, agentSupportsSurface } from '@/utils/agent-catalog'
 
@@ -131,6 +132,7 @@ watch(
     { immediate: true },
 )
 const showCreateModal = ref(false)
+const showDiscussionPanel = ref(false)
 const showCloneModal = ref(false)
 const showAddAgentDrawer = ref(false)
 const showManualRoomLinkModal = ref(false)
@@ -1291,7 +1293,14 @@ async function handleSelectRoom(roomId: string) {
 async function handleSendMessage(content: string, attachments?: Attachment[], mentions?: GroupChatMention[]) {
     const submittedRoomId = store.currentRoomId
     try {
-        await store.sendMessage(content, attachments, mentions)
+        if (submittedRoomId && /^\/discuss(?:\s|$)/i.test(content)) {
+            if (!currentRoomCanManage.value) throw new Error(t('groupChat.discussion.managerOnly'))
+            const goal = content.replace(/^\/discuss\s*/i, '').trim()
+            if (!goal) { showDiscussionPanel.value = true; groupChatInputRef.value?.completeSend?.(false); return }
+            const agentOrder = mentions?.filter(item => item.type === 'agent').map(item => item.participantId!).filter(Boolean)
+            await store.beginDiscussion(submittedRoomId, { goal, agentOrder: agentOrder && agentOrder.length >= 2 ? agentOrder : undefined }, attachments)
+            showDiscussionPanel.value = true
+        } else await store.sendMessage(content, attachments, mentions)
         if (submittedRoomId) clearGroupChatRoomDraft(submittedRoomId)
         groupChatInputRef.value?.completeSend?.(true)
     } catch (err: any) {
@@ -1653,6 +1662,7 @@ async function loadRoomSummaryState(roomId: string) {
 watch(() => store.currentRoomId, (roomId, previousRoomId) => {
     if (roomId === previousRoomId) return
     if (showAddAgentDrawer.value) closeAgentDrawer()
+    showDiscussionPanel.value = false
     if (inlineSummaryStatus.value?.roomId !== roomId) hideInlineSummaryStatus()
     roomSummaryState.value = null
     roomSummaryAnchor.value = null
@@ -2122,6 +2132,7 @@ function handleClarifyKeydown(event: KeyboardEvent) {
 </script>
 
 <template>
+    <GroupDiscussionPanel v-if="showDiscussionPanel && store.currentRoomId" :can-manage="currentRoomCanManage" @close="showDiscussionPanel = false" />
     <div class="group-chat-panel">
         <!-- Room sidebar -->
         <PageSidebar>
@@ -2268,6 +2279,7 @@ function handleClarifyKeydown(event: KeyboardEvent) {
                     <span class="room-title-text">{{ store.roomName || (store.currentRoomId || t('groupChat.title')) }}</span>
                 </div>
                 <div class="header-info">
+                    <NButton v-if="currentRoomCanManage" size="small" quaternary @click="showDiscussionPanel = true">{{ t('groupChat.discussion.title') }}</NButton>
                     <NButton
                         v-if="currentRoomCanManage"
                         class="header-workspace-button"
@@ -2665,6 +2677,7 @@ function handleClarifyKeydown(event: KeyboardEvent) {
                         :show-settings="!props.standalone"
                         :allow-all-mention="currentRoomCanMentionAll"
                         @send="handleSendMessage"
+                        @request-discussion="showDiscussionPanel = true"
                         @send-blocked="handleSummaryConfigurationRequired"
                     />
                 </div>

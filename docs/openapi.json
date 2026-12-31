@@ -13,6 +13,42 @@
   ],
   "tags": [
     {
+      "name": "Realtime Agent",
+      "description": "Realtime voice agent and terminal tools"
+    },
+    {
+      "name": "Speech Practice",
+      "description": "Practice recordings, analysis and reports"
+    },
+    {
+      "name": "Usb",
+      "description": "USB storage browsing and workspace import"
+    },
+    {
+      "name": "Meeting-Asr",
+      "description": "Meeting transcription and speaker separation"
+    },
+    {
+      "name": "Meeting-Storage",
+      "description": "Meeting recordings and saved analysis"
+    },
+    {
+      "name": "Knowledge",
+      "description": "Knowledge vaults and document indexing"
+    },
+    {
+      "name": "Scanner",
+      "description": "Paper scanning and grading"
+    },
+    {
+      "name": "Realtime-Model",
+      "description": "Realtime model configuration"
+    },
+    {
+      "name": "Devices",
+      "description": "LAN discovery and paired peer tools"
+    },
+    {
       "name": "Person",
       "description": "Account-owned assistant, independent memory, task execution, decisions and durable schedules"
     },
@@ -768,6 +804,32 @@
         }
       }
     },
+    "/api/auth/bind-phone": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Create bind-phone",
+        "description": "POST /api/auth/bind-phone",
+        "operationId": "bindPhone",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
     "/api/auth/change-password": {
       "post": {
         "tags": [
@@ -860,6 +922,157 @@
                 ]
               }
             }
+          }
+        }
+      }
+    },
+    "/api/auth/device-binding": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Get device-binding",
+        "description": "GET /api/auth/device-binding",
+        "operationId": "getDeviceBinding",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Delete device-binding",
+        "description": "DELETE /api/auth/device-binding",
+        "operationId": "clearDeviceBindingController",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/auth/device-login": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Create device-login",
+        "description": "POST /api/auth/device-login",
+        "operationId": "deviceLogin",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/auth/device-login/bind-by-credentials": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Create bind-by-credentials",
+        "description": "POST /api/auth/device-login/bind-by-credentials",
+        "operationId": "bindByCredentialsDeviceLogin",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/auth/device-login/bind-super-admin": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Create bind-super-admin",
+        "description": "POST /api/auth/device-login/bind-super-admin",
+        "operationId": "bindByCredentialsDeviceLogin",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/auth/device-login/create-user": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Create create-user",
+        "description": "POST /api/auth/device-login/create-user",
+        "operationId": "createWeChatUser",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       }
@@ -1063,6 +1276,32 @@
         }
       }
     },
+    "/api/auth/model-guide": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Create model-guide",
+        "description": "POST /api/auth/model-guide",
+        "operationId": "updateMyModelGuideStatus",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
     "/api/auth/password": {
       "delete": {
         "tags": [
@@ -1071,6 +1310,29 @@
         "summary": "Delete password",
         "description": "DELETE /api/auth/password",
         "operationId": "removePassword",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/auth/phone": {
+      "delete": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Delete phone",
+        "description": "DELETE /api/auth/phone",
+        "operationId": "unbindPhone",
         "security": [
           {
             "BearerAuth": []
@@ -1108,6 +1370,32 @@
           },
           "404": {
             "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/auth/set-password": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Create set-password",
+        "description": "POST /api/auth/set-password",
+        "operationId": "setPassword",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       }
@@ -1226,6 +1514,10 @@
                   "password": {
                     "type": "string"
                   },
+                  "phone": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
                   "profiles": {
                     "type": "object",
                     "additionalProperties": true
@@ -1296,6 +1588,10 @@
                   "password": {
                     "type": "string"
                   },
+                  "phone": {
+                    "nullable": true,
+                    "type": "string"
+                  },
                   "profiles": {
                     "type": "object",
                     "additionalProperties": true
@@ -1344,6 +1640,42 @@
             "required": true,
             "schema": {
               "type": "integer"
+            }
+          }
+        ]
+      }
+    },
+    "/api/auth/users/{id}/export": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Get export",
+        "description": "GET /api/auth/users/:id/export",
+        "operationId": "exportManagedUser",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
             }
           }
         ]
@@ -4562,6 +4894,100 @@
         }
       }
     },
+    "/api/devices/link-request": {
+      "post": {
+        "tags": [
+          "Devices"
+        ],
+        "summary": "Create link-request",
+        "description": "POST /api/devices/link-request",
+        "operationId": "requestDeviceLinkController",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "nonce": {
+                    "type": "string"
+                  },
+                  "signature": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/devices/link-status": {
+      "post": {
+        "tags": [
+          "Devices"
+        ],
+        "summary": "Create link-status",
+        "description": "POST /api/devices/link-status",
+        "operationId": "requestDeviceLinkStatusController",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "device_id": {
+                    "type": "string"
+                  },
+                  "device_public_key": {
+                    "type": "string"
+                  },
+                  "nonce": {
+                    "type": "string"
+                  },
+                  "signature": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ekko-studio/models/v1/chat/completions": {
       "post": {
         "tags": [
@@ -5935,32 +6361,6 @@
                 "additionalProperties": true
               }
             }
-          }
-        }
-      }
-    },
-    "/api/hermes/api-relay/usage": {
-      "get": {
-        "tags": [
-          "Providers"
-        ],
-        "summary": "Get usage",
-        "description": "Read APIKEY.FAN usage, deduplicated across the current user's accessible profiles.",
-        "operationId": "getRelayUsage",
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Success"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "404": {
-            "description": "Not found"
           }
         }
       }
@@ -10455,6 +10855,9 @@
                   "clone": {
                     "type": "boolean"
                   },
+                  "displayName": {
+                    "type": "string"
+                  },
                   "name": {
                     "type": "string"
                   }
@@ -10724,6 +11127,60 @@
             }
           }
         ]
+      }
+    },
+    "/api/hermes/profiles/{name}/display-name": {
+      "put": {
+        "tags": [
+          "Profiles"
+        ],
+        "summary": "Update display-name",
+        "description": "PUT /api/hermes/profiles/:name/display-name",
+        "operationId": "updateDisplayName",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "displayName": {
+                    "type": "string"
+                  },
+                  "trim": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/hermes/profiles/{name}/export": {
@@ -11671,6 +12128,32 @@
                 ]
               }
             }
+          }
+        }
+      }
+    },
+    "/api/hermes/skills/practice": {
+      "get": {
+        "tags": [
+          "Skills"
+        ],
+        "summary": "Get practice",
+        "description": "GET /api/hermes/skills/practice",
+        "operationId": "listPracticeSkills",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
           }
         }
       }
@@ -14418,6 +14901,1008 @@
         }
       }
     },
+    "/api/studio/devices": {
+      "get": {
+        "tags": [
+          "Devices"
+        ],
+        "summary": "Get devices",
+        "description": "GET /api/studio/devices",
+        "operationId": "listDevices",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/devices/link-info": {
+      "get": {
+        "tags": [
+          "Devices"
+        ],
+        "summary": "Get link-info",
+        "description": "GET /api/studio/devices/link-info",
+        "operationId": "deviceLinkInfoController",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/devices/link-request": {
+      "post": {
+        "tags": [
+          "Devices"
+        ],
+        "summary": "Create link-request",
+        "description": "POST /api/studio/devices/link-request",
+        "operationId": "requestDeviceLinkController",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "nonce": {
+                    "type": "string"
+                  },
+                  "signature": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/devices/link-status": {
+      "post": {
+        "tags": [
+          "Devices"
+        ],
+        "summary": "Create link-status",
+        "description": "POST /api/studio/devices/link-status",
+        "operationId": "requestDeviceLinkStatusController",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "device_id": {
+                    "type": "string"
+                  },
+                  "device_public_key": {
+                    "type": "string"
+                  },
+                  "nonce": {
+                    "type": "string"
+                  },
+                  "signature": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/devices/manual-request": {
+      "post": {
+        "tags": [
+          "Devices"
+        ],
+        "summary": "Create manual-request",
+        "description": "POST /api/studio/devices/manual-request",
+        "operationId": "requestManualDevicePairing",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/devices/pairing-link": {
+      "get": {
+        "tags": [
+          "Devices"
+        ],
+        "summary": "Get pairing-link",
+        "description": "GET /api/studio/devices/pairing-link",
+        "operationId": "getDevicePairingLink",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/devices/peer-connections": {
+      "get": {
+        "tags": [
+          "Devices"
+        ],
+        "summary": "Get peer-connections",
+        "description": "GET /api/studio/devices/peer-connections",
+        "operationId": "listPeerConnections",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/devices/peer-connections/{connectionId}/disconnect": {
+      "post": {
+        "tags": [
+          "Devices"
+        ],
+        "summary": "Create disconnect",
+        "description": "POST /api/studio/devices/peer-connections/:connectionId/disconnect",
+        "operationId": "disconnectPeerDevice",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "connectionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/devices/peer-connections/{connectionId}/download": {
+      "post": {
+        "tags": [
+          "Devices"
+        ],
+        "summary": "Create download",
+        "description": "POST /api/studio/devices/peer-connections/:connectionId/download",
+        "operationId": "downloadPeerFile",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "connectionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/devices/peer-connections/{connectionId}/exec": {
+      "post": {
+        "tags": [
+          "Devices"
+        ],
+        "summary": "Create exec",
+        "description": "POST /api/studio/devices/peer-connections/:connectionId/exec",
+        "operationId": "execPeerCommand",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "connectionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "args": {
+                    "type": "string"
+                  },
+                  "cwd": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/devices/peer-connections/{connectionId}/terminal": {
+      "post": {
+        "tags": [
+          "Devices"
+        ],
+        "summary": "Create terminal",
+        "description": "POST /api/studio/devices/peer-connections/:connectionId/terminal",
+        "operationId": "createPeerTerminal",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "connectionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "shell": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/devices/peer-connections/{connectionId}/terminal/{terminalId}/close": {
+      "post": {
+        "tags": [
+          "Devices"
+        ],
+        "summary": "Create close",
+        "description": "POST /api/studio/devices/peer-connections/:connectionId/terminal/:terminalId/close",
+        "operationId": "closePeerTerminal",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "connectionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "terminalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/devices/peer-connections/{connectionId}/terminal/{terminalId}/input": {
+      "post": {
+        "tags": [
+          "Devices"
+        ],
+        "summary": "Create input",
+        "description": "POST /api/studio/devices/peer-connections/:connectionId/terminal/:terminalId/input",
+        "operationId": "writePeerTerminal",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "connectionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "terminalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/devices/peer-connections/{connectionId}/terminal/{terminalId}/read": {
+      "get": {
+        "tags": [
+          "Devices"
+        ],
+        "summary": "Get read",
+        "description": "GET /api/studio/devices/peer-connections/:connectionId/terminal/:terminalId/read",
+        "operationId": "readPeerTerminal",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "connectionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "terminalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/devices/peer-connections/{connectionId}/terminal/{terminalId}/resize": {
+      "post": {
+        "tags": [
+          "Devices"
+        ],
+        "summary": "Create resize",
+        "description": "POST /api/studio/devices/peer-connections/:connectionId/terminal/:terminalId/resize",
+        "operationId": "resizePeerTerminal",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "connectionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "terminalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/devices/peer-connections/{connectionId}/terminals": {
+      "get": {
+        "tags": [
+          "Devices"
+        ],
+        "summary": "Get terminals",
+        "description": "GET /api/studio/devices/peer-connections/:connectionId/terminals",
+        "operationId": "listPeerTerminals",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "connectionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/devices/peer-connections/{connectionId}/upload": {
+      "post": {
+        "tags": [
+          "Devices"
+        ],
+        "summary": "Create upload",
+        "description": "POST /api/studio/devices/peer-connections/:connectionId/upload",
+        "operationId": "uploadPeerFile",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "connectionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/devices/scan": {
+      "post": {
+        "tags": [
+          "Devices"
+        ],
+        "summary": "Create scan",
+        "description": "POST /api/studio/devices/scan",
+        "operationId": "scanDevices",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/devices/{id}/approve": {
+      "post": {
+        "tags": [
+          "Devices"
+        ],
+        "summary": "Create approve",
+        "description": "POST /api/studio/devices/:id/approve",
+        "operationId": "approveDevice",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/devices/{id}/block": {
+      "post": {
+        "tags": [
+          "Devices"
+        ],
+        "summary": "Create block",
+        "description": "POST /api/studio/devices/:id/block",
+        "operationId": "blockDevice",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/devices/{id}/connect": {
+      "post": {
+        "tags": [
+          "Devices"
+        ],
+        "summary": "Create connect",
+        "description": "POST /api/studio/devices/:id/connect",
+        "operationId": "connectPeerDevice",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/devices/{id}/reject": {
+      "post": {
+        "tags": [
+          "Devices"
+        ],
+        "summary": "Create reject",
+        "description": "POST /api/studio/devices/:id/reject",
+        "operationId": "rejectDevice",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/devices/{id}/request": {
+      "post": {
+        "tags": [
+          "Devices"
+        ],
+        "summary": "Create request",
+        "description": "POST /api/studio/devices/:id/request",
+        "operationId": "requestDevicePairing",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pairing_code": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/devices/{id}/request-history": {
+      "delete": {
+        "tags": [
+          "Devices"
+        ],
+        "summary": "Delete request-history",
+        "description": "DELETE /api/studio/devices/:id/request-history",
+        "operationId": "deleteDeviceRequestHistory",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/devices/{id}/unblock": {
+      "post": {
+        "tags": [
+          "Devices"
+        ],
+        "summary": "Create unblock",
+        "description": "POST /api/studio/devices/:id/unblock",
+        "operationId": "unblockDevice",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/api/studio/files/copy": {
       "post": {
         "tags": [
@@ -16821,6 +18306,354 @@
             }
           }
         }
+      }
+    },
+    "/api/studio/group-chat/rooms/{roomId}/delivery-cleanup": {
+      "post": {
+        "tags": [
+          "Group Chat"
+        ],
+        "summary": "Create delivery-cleanup",
+        "description": "POST /api/studio/group-chat/rooms/:roomId/delivery-cleanup",
+        "operationId": "cleanupDelivery",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/group-chat/rooms/{roomId}/delivery-usage": {
+      "get": {
+        "tags": [
+          "Group Chat"
+        ],
+        "summary": "Get delivery-usage",
+        "description": "GET /api/studio/group-chat/rooms/:roomId/delivery-usage",
+        "operationId": "deliveryUsage",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/group-chat/rooms/{roomId}/discussion": {
+      "post": {
+        "tags": [
+          "Group Chat"
+        ],
+        "summary": "Create discussion",
+        "description": "POST /api/studio/group-chat/rooms/:roomId/discussion",
+        "operationId": "startDiscussion",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Group Chat"
+        ],
+        "summary": "Get discussion",
+        "description": "GET /api/studio/group-chat/rooms/:roomId/discussion",
+        "operationId": "getDiscussion",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/group-chat/rooms/{roomId}/discussion/stop": {
+      "post": {
+        "tags": [
+          "Group Chat"
+        ],
+        "summary": "Create stop",
+        "description": "POST /api/studio/group-chat/rooms/:roomId/discussion/stop",
+        "operationId": "stopDiscussion",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/group-chat/rooms/{roomId}/documents": {
+      "post": {
+        "tags": [
+          "Group Chat"
+        ],
+        "summary": "Create documents",
+        "description": "POST /api/studio/group-chat/rooms/:roomId/documents",
+        "operationId": "uploadDocument",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "get": {
+        "tags": [
+          "Group Chat"
+        ],
+        "summary": "Get documents",
+        "description": "GET /api/studio/group-chat/rooms/:roomId/documents",
+        "operationId": "listDocuments",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/group-chat/rooms/{roomId}/documents/{fileId}": {
+      "get": {
+        "tags": [
+          "Group Chat"
+        ],
+        "summary": "Get :fileId",
+        "description": "GET /api/studio/group-chat/rooms/:roomId/documents/:fileId",
+        "operationId": "getDocumentProgress",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/group-chat/rooms/{roomId}/documents/{fileId}/start": {
+      "post": {
+        "tags": [
+          "Group Chat"
+        ],
+        "summary": "Create start",
+        "description": "POST /api/studio/group-chat/rooms/:roomId/documents/:fileId/start",
+        "operationId": "startDocumentReading",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "roomId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fileId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       }
     },
     "/api/studio/group-chat/rooms/{roomId}/guest-agent-policy": {
@@ -19677,6 +21510,764 @@
         "parameters": []
       }
     },
+    "/api/studio/knowledge/dirs": {
+      "get": {
+        "tags": [
+          "Knowledge"
+        ],
+        "summary": "Get dirs",
+        "description": "GET /api/studio/knowledge/dirs",
+        "operationId": "listDirs",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "includeHidden",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "enum": [
+                "true"
+              ]
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "string"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/knowledge/documents": {
+      "get": {
+        "tags": [
+          "Knowledge"
+        ],
+        "summary": "Get documents",
+        "description": "GET /api/studio/knowledge/documents",
+        "operationId": "listDocuments",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "vault_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/knowledge/documents/{id}": {
+      "get": {
+        "tags": [
+          "Knowledge"
+        ],
+        "summary": "Get :id",
+        "description": "GET /api/studio/knowledge/documents/:id",
+        "operationId": "getDocument",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Knowledge"
+        ],
+        "summary": "Delete :id",
+        "description": "DELETE /api/studio/knowledge/documents/:id",
+        "operationId": "deleteDocument",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/knowledge/documents/{id}/chunks": {
+      "get": {
+        "tags": [
+          "Knowledge"
+        ],
+        "summary": "Get chunks",
+        "description": "GET /api/studio/knowledge/documents/:id/chunks",
+        "operationId": "listDocumentChunks",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/knowledge/documents/{id}/index": {
+      "post": {
+        "tags": [
+          "Knowledge"
+        ],
+        "summary": "Create index",
+        "description": "POST /api/studio/knowledge/documents/:id/index",
+        "operationId": "indexDocument",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/knowledge/documents/{id}/references": {
+      "get": {
+        "tags": [
+          "Knowledge"
+        ],
+        "summary": "Get references",
+        "description": "GET /api/studio/knowledge/documents/:id/references",
+        "operationId": "listDocumentReferences",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/knowledge/drives": {
+      "get": {
+        "tags": [
+          "Knowledge"
+        ],
+        "summary": "Get drives",
+        "description": "GET /api/studio/knowledge/drives",
+        "operationId": "listDrives",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/knowledge/health": {
+      "get": {
+        "tags": [
+          "Knowledge"
+        ],
+        "summary": "Get health",
+        "description": "GET /api/studio/knowledge/health",
+        "operationId": "health",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/knowledge/quota": {
+      "get": {
+        "tags": [
+          "Knowledge"
+        ],
+        "summary": "Get quota",
+        "description": "GET /api/studio/knowledge/quota",
+        "operationId": "getQuota",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/knowledge/reindex": {
+      "post": {
+        "tags": [
+          "Knowledge"
+        ],
+        "summary": "Create reindex",
+        "description": "POST /api/studio/knowledge/reindex",
+        "operationId": "reindex",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/knowledge/search": {
+      "post": {
+        "tags": [
+          "Knowledge"
+        ],
+        "summary": "Create search",
+        "description": "POST /api/studio/knowledge/search",
+        "operationId": "searchKnowledge",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "hybrid": {
+                    "type": "boolean"
+                  },
+                  "limit": {
+                    "type": "number"
+                  },
+                  "max_distance": {
+                    "type": "number"
+                  },
+                  "query": {
+                    "type": "string"
+                  },
+                  "session_id": {
+                    "type": "string"
+                  },
+                  "vault_id": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/knowledge/settings": {
+      "get": {
+        "tags": [
+          "Knowledge"
+        ],
+        "summary": "Get settings",
+        "description": "GET /api/studio/knowledge/settings",
+        "operationId": "getKeySettings",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Knowledge"
+        ],
+        "summary": "Create settings",
+        "description": "POST /api/studio/knowledge/settings",
+        "operationId": "saveKeySettings",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "api_key": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/knowledge/task-archive/{sessionId}": {
+      "post": {
+        "tags": [
+          "Knowledge"
+        ],
+        "summary": "Create :sessionId",
+        "description": "POST /api/studio/knowledge/task-archive/:sessionId",
+        "operationId": "taskArchiveCtrl",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "files": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/knowledge/usb-volumes": {
+      "get": {
+        "tags": [
+          "Knowledge"
+        ],
+        "summary": "Get usb-volumes",
+        "description": "GET /api/studio/knowledge/usb-volumes",
+        "operationId": "listUsbVolumesCtrl",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/knowledge/usb-volumes/{uuid}/scan": {
+      "post": {
+        "tags": [
+          "Knowledge"
+        ],
+        "summary": "Create scan",
+        "description": "POST /api/studio/knowledge/usb-volumes/:uuid/scan",
+        "operationId": "scanUsbVolumeCtrl",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/knowledge/vaults": {
+      "get": {
+        "tags": [
+          "Knowledge"
+        ],
+        "summary": "Get vaults",
+        "description": "GET /api/studio/knowledge/vaults",
+        "operationId": "listVaults",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Knowledge"
+        ],
+        "summary": "Create vaults",
+        "description": "POST /api/studio/knowledge/vaults",
+        "operationId": "createVault",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "root_path": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "root_path"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/knowledge/vaults/bootstrap-defaults": {
+      "post": {
+        "tags": [
+          "Knowledge"
+        ],
+        "summary": "Create bootstrap-defaults",
+        "description": "POST /api/studio/knowledge/vaults/bootstrap-defaults",
+        "operationId": "bootstrapDefaultVaults",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/knowledge/vaults/{id}": {
+      "delete": {
+        "tags": [
+          "Knowledge"
+        ],
+        "summary": "Delete :id",
+        "description": "DELETE /api/studio/knowledge/vaults/:id",
+        "operationId": "deleteVault",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cascade",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/api/studio/live-activities/registration": {
       "put": {
         "tags": [
@@ -20226,6 +22817,1787 @@
             }
           }
         }
+      }
+    },
+    "/api/studio/meeting-asr/analysis/html": {
+      "get": {
+        "tags": [
+          "Meeting-Asr"
+        ],
+        "summary": "Get html",
+        "description": "GET /api/studio/meeting-asr/analysis/html",
+        "operationId": "getAnalysisHTML",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/analysis/result": {
+      "get": {
+        "tags": [
+          "Meeting-Asr"
+        ],
+        "summary": "Get result",
+        "description": "GET /api/studio/meeting-asr/analysis/result",
+        "operationId": "getAnalysisResult",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/analysis/start": {
+      "post": {
+        "tags": [
+          "Meeting-Asr"
+        ],
+        "summary": "Create start",
+        "description": "POST /api/studio/meeting-asr/analysis/start",
+        "operationId": "startAnalysis",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/analysis/status": {
+      "get": {
+        "tags": [
+          "Meeting-Asr"
+        ],
+        "summary": "Get status",
+        "description": "GET /api/studio/meeting-asr/analysis/status",
+        "operationId": "getAnalysisStatus",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/analysis/stop": {
+      "post": {
+        "tags": [
+          "Meeting-Asr"
+        ],
+        "summary": "Create stop",
+        "description": "POST /api/studio/meeting-asr/analysis/stop",
+        "operationId": "stopAnalysis",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/analysis/stream": {
+      "get": {
+        "tags": [
+          "Meeting-Asr"
+        ],
+        "summary": "Get stream",
+        "description": "GET /api/studio/meeting-asr/analysis/stream",
+        "operationId": "proxyAnalysisStream",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/analysis/trigger": {
+      "post": {
+        "tags": [
+          "Meeting-Asr"
+        ],
+        "summary": "Create trigger",
+        "description": "POST /api/studio/meeting-asr/analysis/trigger",
+        "operationId": "triggerAnalysis",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/assist/analyze": {
+      "post": {
+        "tags": [
+          "Meeting-Asr"
+        ],
+        "summary": "Create analyze",
+        "description": "POST /api/studio/meeting-asr/assist/analyze",
+        "operationId": "analyzeAssist",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sessionId": {
+                    "type": "string"
+                  },
+                  "speechContext": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "sessionId"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/assist/context": {
+      "post": {
+        "tags": [
+          "Meeting-Asr"
+        ],
+        "summary": "Create context",
+        "description": "POST /api/studio/meeting-asr/assist/context",
+        "operationId": "updateAssistContext",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sessionId": {
+                    "type": "string"
+                  },
+                  "speechContext": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "sessionId",
+                  "speechContext"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/assist/sentence": {
+      "post": {
+        "tags": [
+          "Meeting-Asr"
+        ],
+        "summary": "Create sentence",
+        "description": "POST /api/studio/meeting-asr/assist/sentence",
+        "operationId": "pushAssistSentence",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sessionId": {
+                    "type": "string"
+                  },
+                  "speaker": {
+                    "type": "string"
+                  },
+                  "text": {
+                    "type": "string"
+                  },
+                  "timestamp": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "sessionId",
+                  "text"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/assist/start": {
+      "post": {
+        "tags": [
+          "Meeting-Asr"
+        ],
+        "summary": "Start live meeting analysis",
+        "description": "POST /api/studio/meeting-asr/assist/start",
+        "operationId": "startAssist",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "JSON result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "status",
+                    "sessionId",
+                    "sceneTemplate",
+                    "profile"
+                  ],
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "started"
+                      ]
+                    },
+                    "sessionId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "sceneTemplate": {
+                      "type": "string",
+                      "default": "general"
+                    },
+                    "profile": {
+                      "type": "string",
+                      "maxLength": 128
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Profile access denied"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sessionId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "sceneTemplate": {
+                    "type": "string",
+                    "default": "general"
+                  },
+                  "speechContext": {
+                    "type": "object"
+                  },
+                  "profile": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "agentType": {
+                    "type": "string",
+                    "enum": [
+                      "ekko",
+                      "hermes"
+                    ],
+                    "default": "ekko",
+                    "description": "Report runtime. Live analysis and titles use the configured text model."
+                  },
+                  "provider": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Provider ID from Model Configuration. Supply model with this field."
+                  },
+                  "model": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Model ID from the selected provider. Omit both fields to use the Profile default."
+                  }
+                },
+                "required": [
+                  "sessionId"
+                ],
+                "anyOf": [
+                  {
+                    "required": [
+                      "provider",
+                      "model"
+                    ]
+                  },
+                  {
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "provider"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "model"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/assist/stop": {
+      "post": {
+        "tags": [
+          "Meeting-Asr"
+        ],
+        "summary": "Create stop",
+        "description": "POST /api/studio/meeting-asr/assist/stop",
+        "operationId": "stopAssist",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sessionId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "sessionId"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/config": {
+      "post": {
+        "tags": [
+          "Meeting-Asr"
+        ],
+        "summary": "Create config",
+        "description": "POST /api/studio/meeting-asr/config",
+        "operationId": "updateASRConfig",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "profile",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "default",
+                "string"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/config/current": {
+      "get": {
+        "tags": [
+          "Meeting-Asr"
+        ],
+        "summary": "Get current",
+        "description": "GET /api/studio/meeting-asr/config/current",
+        "operationId": "getCurrentConfig",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "profile",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "default",
+                "string"
+              ]
+            }
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Meeting-Asr"
+        ],
+        "summary": "Create current",
+        "description": "POST /api/studio/meeting-asr/config/current",
+        "operationId": "updateCurrentConfig",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "profile",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "default",
+                "string"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "asr": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/device-consent": {
+      "get": {
+        "tags": [
+          "Meeting-Asr"
+        ],
+        "summary": "Get device-consent",
+        "description": "GET /api/studio/meeting-asr/device-consent",
+        "operationId": "readDeviceConsent",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "profile",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "string"
+              ]
+            }
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Meeting-Asr"
+        ],
+        "summary": "Update device-consent",
+        "description": "PUT /api/studio/meeting-asr/device-consent",
+        "operationId": "updateDeviceConsent",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "profile",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "string"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "granted": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "provider": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/healthz": {
+      "get": {
+        "tags": [
+          "Meeting-Asr"
+        ],
+        "summary": "Get healthz",
+        "description": "GET /api/studio/meeting-asr/healthz",
+        "operationId": "proxyHealthCheck",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/report/stream": {
+      "post": {
+        "tags": [
+          "Meeting-Asr"
+        ],
+        "summary": "Generate a meeting report",
+        "description": "POST /api/studio/meeting-asr/report/stream",
+        "operationId": "streamReport",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "SSE data frames contain {text} chunks, {fallback: true} to reset text after a Hermes fallback, or {error: {message, type}}. A successful stream ends with [DONE].",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Profile access denied"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sessionId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "transcript": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "sceneTemplate": {
+                    "type": "string",
+                    "default": "general"
+                  },
+                  "profile": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "agentType": {
+                    "type": "string",
+                    "enum": [
+                      "ekko",
+                      "hermes"
+                    ],
+                    "default": "ekko",
+                    "description": "Report runtime. Live analysis and titles use the configured text model."
+                  },
+                  "provider": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Provider ID from Model Configuration. Supply model with this field."
+                  },
+                  "model": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Model ID from the selected provider. Omit both fields to use the Profile default."
+                  }
+                },
+                "required": [
+                  "sessionId",
+                  "transcript"
+                ],
+                "anyOf": [
+                  {
+                    "required": [
+                      "provider",
+                      "model"
+                    ]
+                  },
+                  {
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "provider"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "model"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/scenes": {
+      "get": {
+        "tags": [
+          "Meeting-Asr"
+        ],
+        "summary": "Get scenes",
+        "description": "GET /api/studio/meeting-asr/scenes",
+        "operationId": "getSceneTemplates",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/start": {
+      "post": {
+        "tags": [
+          "Meeting-Asr"
+        ],
+        "summary": "Create start",
+        "description": "POST /api/studio/meeting-asr/start",
+        "operationId": "startASRService",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "profile",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "default",
+                "string"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/status": {
+      "get": {
+        "tags": [
+          "Meeting-Asr"
+        ],
+        "summary": "Get status",
+        "description": "GET /api/studio/meeting-asr/status",
+        "operationId": "getASRStatus",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/stop": {
+      "post": {
+        "tags": [
+          "Meeting-Asr"
+        ],
+        "summary": "Create stop",
+        "description": "POST /api/studio/meeting-asr/stop",
+        "operationId": "stopASRService",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/title": {
+      "post": {
+        "tags": [
+          "Meeting-Asr"
+        ],
+        "summary": "Suggest a meeting title",
+        "description": "POST /api/studio/meeting-asr/title",
+        "operationId": "meetingTitle",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "JSON result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "title"
+                  ],
+                  "properties": {
+                    "title": {
+                      "type": "string",
+                      "nullable": true,
+                      "maxLength": 40
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Profile access denied"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "transcript": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "profile": {
+                    "type": "string",
+                    "maxLength": 128
+                  },
+                  "agentType": {
+                    "type": "string",
+                    "enum": [
+                      "ekko",
+                      "hermes"
+                    ],
+                    "default": "ekko",
+                    "description": "Report runtime. Live analysis and titles use the configured text model."
+                  },
+                  "provider": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Provider ID from Model Configuration. Supply model with this field."
+                  },
+                  "model": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Model ID from the selected provider. Omit both fields to use the Profile default."
+                  }
+                },
+                "required": [
+                  "transcript"
+                ],
+                "anyOf": [
+                  {
+                    "required": [
+                      "provider",
+                      "model"
+                    ]
+                  },
+                  {
+                    "not": {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "provider"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "model"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/meeting-asr/transcribe/file": {
+      "post": {
+        "tags": [
+          "Meeting-Asr"
+        ],
+        "summary": "Create file",
+        "description": "POST /api/studio/meeting-asr/transcribe/file",
+        "operationId": "startFileTranscription",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "profile",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "string"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/meeting-asr/transcribe/status/{jobId}": {
+      "get": {
+        "tags": [
+          "Meeting-Asr"
+        ],
+        "summary": "Get :jobId",
+        "description": "GET /api/studio/meeting-asr/transcribe/status/:jobId",
+        "operationId": "getFileTranscriptionStatus",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "jobId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "string"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/meeting-storage": {
+      "get": {
+        "tags": [
+          "Meeting-Storage"
+        ],
+        "summary": "Get meeting-storage",
+        "description": "GET /api/studio/meeting-storage",
+        "operationId": "listMeetings",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "profile",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "string"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/meeting-storage/{meetingId}": {
+      "get": {
+        "tags": [
+          "Meeting-Storage"
+        ],
+        "summary": "Get :meetingId",
+        "description": "GET /api/studio/meeting-storage/:meetingId",
+        "operationId": "getMeeting",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "meetingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Meeting-Storage"
+        ],
+        "summary": "Update :meetingId",
+        "description": "PUT /api/studio/meeting-storage/:meetingId",
+        "operationId": "saveMeeting",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "meetingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "string"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "captureStatus": {
+                    "type": "string"
+                  },
+                  "markers": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Meeting-Storage"
+        ],
+        "summary": "Delete :meetingId",
+        "description": "DELETE /api/studio/meeting-storage/:meetingId",
+        "operationId": "deleteMeeting",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "meetingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/meeting-storage/{meetingId}/audio": {
+      "post": {
+        "tags": [
+          "Meeting-Storage"
+        ],
+        "summary": "Create audio",
+        "description": "POST /api/studio/meeting-storage/:meetingId/audio",
+        "operationId": "uploadAudio",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "meetingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "get": {
+        "tags": [
+          "Meeting-Storage"
+        ],
+        "summary": "Get audio",
+        "description": "GET /api/studio/meeting-storage/:meetingId/audio",
+        "operationId": "downloadAudio",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "meetingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/meeting-storage/{meetingId}/device-recording": {
+      "put": {
+        "tags": [
+          "Meeting-Storage"
+        ],
+        "summary": "Update device-recording",
+        "description": "PUT /api/studio/meeting-storage/:meetingId/device-recording",
+        "operationId": "uploadDeviceRecording",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "meetingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "string"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/meeting-storage/{meetingId}/html": {
+      "put": {
+        "tags": [
+          "Meeting-Storage"
+        ],
+        "summary": "Update html",
+        "description": "PUT /api/studio/meeting-storage/:meetingId/html",
+        "operationId": "saveHtmlReport",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "meetingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "html": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Meeting-Storage"
+        ],
+        "summary": "Get html",
+        "description": "GET /api/studio/meeting-storage/:meetingId/html",
+        "operationId": "downloadHtmlReport",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "meetingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/meeting-storage/{meetingId}/json": {
+      "put": {
+        "tags": [
+          "Meeting-Storage"
+        ],
+        "summary": "Update json",
+        "description": "PUT /api/studio/meeting-storage/:meetingId/json",
+        "operationId": "saveJsonReport",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "meetingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Meeting-Storage"
+        ],
+        "summary": "Get json",
+        "description": "GET /api/studio/meeting-storage/:meetingId/json",
+        "operationId": "downloadJsonReport",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "meetingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/meeting-storage/{meetingId}/transcript": {
+      "put": {
+        "tags": [
+          "Meeting-Storage"
+        ],
+        "summary": "Update transcript",
+        "description": "PUT /api/studio/meeting-storage/:meetingId/transcript",
+        "operationId": "saveTranscript",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "meetingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "profile",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "string"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Meeting-Storage"
+        ],
+        "summary": "Get transcript",
+        "description": "GET /api/studio/meeting-storage/:meetingId/transcript",
+        "operationId": "getTranscript",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "meetingId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       }
     },
     "/api/studio/mobile-calendar/request": {
@@ -21037,6 +25409,371 @@
           }
         },
         "parameters": []
+      }
+    },
+    "/api/studio/models/meeting-transcription": {
+      "get": {
+        "tags": [
+          "Realtime-Model"
+        ],
+        "summary": "Read meeting transcription settings",
+        "description": "Meeting transcription provider, model, storage configuration, and credential availability for the selected Profile.",
+        "operationId": "getMeetingTranscriptionSetting",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Effective transcription settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "setting"
+                  ],
+                  "properties": {
+                    "setting": {
+                      "type": "object",
+                      "required": [
+                        "asrProvider",
+                        "asrModel",
+                        "paraformerModel",
+                        "paraformerWsUrl",
+                        "paraformerLanguageHints",
+                        "minimaxAsrModel",
+                        "minimaxBaseUrl",
+                        "ossBucket",
+                        "ossEndpoint",
+                        "ossPathPrefix",
+                        "saved",
+                        "dashscopeKeyConfigured",
+                        "minimaxKeyConfigured",
+                        "ossAccessKeyIdConfigured",
+                        "ossAccessKeySecretConfigured",
+                        "ossConfigured"
+                      ],
+                      "properties": {
+                        "asrProvider": {
+                          "type": "string",
+                          "enum": [
+                            "dashscope",
+                            "minimax"
+                          ]
+                        },
+                        "asrModel": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "paraformerModel": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "paraformerWsUrl": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "paraformerLanguageHints": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "minimaxAsrModel": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "minimaxBaseUrl": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "ossBucket": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "ossEndpoint": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "ossPathPrefix": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "saved": {
+                          "type": "boolean",
+                          "readOnly": true
+                        },
+                        "dashscopeKeyConfigured": {
+                          "type": "boolean",
+                          "readOnly": true
+                        },
+                        "minimaxKeyConfigured": {
+                          "type": "boolean",
+                          "readOnly": true
+                        },
+                        "ossAccessKeyIdConfigured": {
+                          "type": "boolean",
+                          "readOnly": true
+                        },
+                        "ossAccessKeySecretConfigured": {
+                          "type": "boolean",
+                          "readOnly": true
+                        },
+                        "ossConfigured": {
+                          "type": "boolean",
+                          "readOnly": true
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Profile access denied or custom endpoint requires super administrator access"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Authorized Profile. Omit to use your active or default Profile."
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Realtime-Model"
+        ],
+        "summary": "Update meeting transcription settings",
+        "description": "Meeting transcription provider, model, storage configuration, and credential availability for the selected Profile.",
+        "operationId": "saveMeetingTranscriptionSetting",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Effective transcription settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "setting"
+                  ],
+                  "properties": {
+                    "setting": {
+                      "type": "object",
+                      "required": [
+                        "asrProvider",
+                        "asrModel",
+                        "paraformerModel",
+                        "paraformerWsUrl",
+                        "paraformerLanguageHints",
+                        "minimaxAsrModel",
+                        "minimaxBaseUrl",
+                        "ossBucket",
+                        "ossEndpoint",
+                        "ossPathPrefix",
+                        "saved",
+                        "dashscopeKeyConfigured",
+                        "minimaxKeyConfigured",
+                        "ossAccessKeyIdConfigured",
+                        "ossAccessKeySecretConfigured",
+                        "ossConfigured"
+                      ],
+                      "properties": {
+                        "asrProvider": {
+                          "type": "string",
+                          "enum": [
+                            "dashscope",
+                            "minimax"
+                          ]
+                        },
+                        "asrModel": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "paraformerModel": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "paraformerWsUrl": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "paraformerLanguageHints": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "minimaxAsrModel": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "minimaxBaseUrl": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "ossBucket": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "ossEndpoint": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "ossPathPrefix": {
+                          "type": "string",
+                          "maxLength": 300
+                        },
+                        "saved": {
+                          "type": "boolean",
+                          "readOnly": true
+                        },
+                        "dashscopeKeyConfigured": {
+                          "type": "boolean",
+                          "readOnly": true
+                        },
+                        "minimaxKeyConfigured": {
+                          "type": "boolean",
+                          "readOnly": true
+                        },
+                        "ossAccessKeyIdConfigured": {
+                          "type": "boolean",
+                          "readOnly": true
+                        },
+                        "ossAccessKeySecretConfigured": {
+                          "type": "boolean",
+                          "readOnly": true
+                        },
+                        "ossConfigured": {
+                          "type": "boolean",
+                          "readOnly": true
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Profile access denied or custom endpoint requires super administrator access"
+          }
+        },
+        "parameters": [
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Authorized Profile. Omit to use your active or default Profile."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "asrProvider": {
+                    "type": "string",
+                    "enum": [
+                      "dashscope",
+                      "minimax"
+                    ]
+                  },
+                  "asrModel": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "paraformerModel": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "paraformerWsUrl": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "paraformerLanguageHints": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "minimaxAsrModel": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "minimaxBaseUrl": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "ossBucket": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "ossEndpoint": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "ossPathPrefix": {
+                    "type": "string",
+                    "maxLength": 300
+                  },
+                  "dashscopeApiKey": {
+                    "type": "string",
+                    "maxLength": 1000,
+                    "writeOnly": true,
+                    "description": "Omit to retain the existing credential. Use an empty string to clear it."
+                  },
+                  "minimaxApiKey": {
+                    "type": "string",
+                    "maxLength": 1000,
+                    "writeOnly": true,
+                    "description": "Omit to retain the existing credential. Use an empty string to clear it."
+                  },
+                  "ossAccessKeyId": {
+                    "type": "string",
+                    "maxLength": 1000,
+                    "writeOnly": true,
+                    "description": "Omit to retain the existing credential. Use an empty string to clear it."
+                  },
+                  "ossAccessKeySecret": {
+                    "type": "string",
+                    "maxLength": 1000,
+                    "writeOnly": true,
+                    "description": "Omit to retain the existing credential. Use an empty string to clear it."
+                  },
+                  "migrateLegacy": {
+                    "type": "boolean",
+                    "description": "Import missing fields without overwriting existing Profile settings."
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/studio/performance/runtime": {
@@ -24205,6 +28942,257 @@
         "responses": {
           "200": {
             "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/realtime-model/settings": {
+      "get": {
+        "tags": [
+          "Realtime-Model"
+        ],
+        "summary": "Get settings",
+        "description": "GET /api/studio/realtime-model/settings",
+        "operationId": "getSettings",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Realtime-Model"
+        ],
+        "summary": "Update settings",
+        "description": "PUT /api/studio/realtime-model/settings",
+        "operationId": "saveSettings",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "secrets": {
+                    "type": "object",
+                    "additionalProperties": true
+                  },
+                  "settings": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Realtime-Model"
+        ],
+        "summary": "Delete settings",
+        "description": "DELETE /api/studio/realtime-model/settings",
+        "operationId": "removeSettings",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/realtime/agent-query": {
+      "post": {
+        "tags": [
+          "Realtime Agent"
+        ],
+        "summary": "Create agent-query",
+        "description": "POST /api/studio/realtime/agent-query",
+        "operationId": "queryAgent",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/realtime/terminal-command": {
+      "post": {
+        "tags": [
+          "Realtime Agent"
+        ],
+        "summary": "Create terminal-command",
+        "description": "POST /api/studio/realtime/terminal-command",
+        "operationId": "terminalCommand",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "command": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "command"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/scanner/ocr": {
+      "post": {
+        "tags": [
+          "Scanner"
+        ],
+        "summary": "Create ocr",
+        "description": "POST /api/studio/scanner/ocr",
+        "operationId": "runOcr",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/scanner/pdf": {
+      "post": {
+        "tags": [
+          "Scanner"
+        ],
+        "summary": "Create pdf",
+        "description": "POST /api/studio/scanner/pdf",
+        "operationId": "buildPdf",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/scanner/save": {
+      "post": {
+        "tags": [
+          "Scanner"
+        ],
+        "summary": "Create save",
+        "description": "POST /api/studio/scanner/save",
+        "operationId": "saveScan",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -28581,6 +33569,92 @@
         ]
       }
     },
+    "/api/studio/speech-practice/omni-analysis": {
+      "post": {
+        "tags": [
+          "Speech Practice"
+        ],
+        "summary": "Create omni-analysis",
+        "description": "POST /api/studio/speech-practice/omni-analysis",
+        "operationId": "generateOmniAnalysis",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "stream",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/speech-practice/report": {
+      "post": {
+        "tags": [
+          "Speech Practice"
+        ],
+        "summary": "Create report",
+        "description": "POST /api/studio/speech-practice/report",
+        "operationId": "savePracticeReport",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/studio/stt/local-model": {
       "get": {
         "tags": [
@@ -29470,6 +34544,344 @@
         }
       }
     },
+    "/api/studio/update/capabilities": {
+      "get": {
+        "tags": [
+          "Update"
+        ],
+        "summary": "Get capabilities",
+        "description": "GET /api/studio/update/capabilities",
+        "operationId": "updateCapabilities",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/update/environment": {
+      "get": {
+        "tags": [
+          "Update"
+        ],
+        "summary": "Get environment",
+        "description": "GET /api/studio/update/environment",
+        "operationId": "getUpdateEnvironment",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/update/identity": {
+      "get": {
+        "tags": [
+          "Update"
+        ],
+        "summary": "Get identity",
+        "description": "GET /api/studio/update/identity",
+        "operationId": "getUpdateIdentity",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/update/identity/repair": {
+      "post": {
+        "tags": [
+          "Update"
+        ],
+        "summary": "Create repair",
+        "description": "POST /api/studio/update/identity/repair",
+        "operationId": "repairUpdateIdentity",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/update/preview": {
+      "get": {
+        "tags": [
+          "Update"
+        ],
+        "summary": "Get preview",
+        "description": "GET /api/studio/update/preview",
+        "operationId": "previewStatus",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/update/preview/install": {
+      "post": {
+        "tags": [
+          "Update"
+        ],
+        "summary": "Create install",
+        "description": "POST /api/studio/update/preview/install",
+        "operationId": "installPreview",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/update/preview/prepare": {
+      "post": {
+        "tags": [
+          "Update"
+        ],
+        "summary": "Create prepare",
+        "description": "POST /api/studio/update/preview/prepare",
+        "operationId": "preparePreview",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/update/preview/start": {
+      "post": {
+        "tags": [
+          "Update"
+        ],
+        "summary": "Create start",
+        "description": "POST /api/studio/update/preview/start",
+        "operationId": "startPreview",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/update/preview/stop": {
+      "post": {
+        "tags": [
+          "Update"
+        ],
+        "summary": "Create stop",
+        "description": "POST /api/studio/update/preview/stop",
+        "operationId": "stopPreview",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/update/preview/tags": {
+      "get": {
+        "tags": [
+          "Update"
+        ],
+        "summary": "Get tags",
+        "description": "GET /api/studio/update/preview/tags",
+        "operationId": "previewTags",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/update/reconcile": {
+      "post": {
+        "tags": [
+          "Update"
+        ],
+        "summary": "Create reconcile",
+        "description": "POST /api/studio/update/reconcile",
+        "operationId": "reconcileUpdate",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/studio/update/status": {
+      "get": {
+        "tags": [
+          "Update"
+        ],
+        "summary": "Get status",
+        "description": "GET /api/studio/update/status",
+        "operationId": "updateStatus",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/update/status/clear-stale": {
+      "post": {
+        "tags": [
+          "Update"
+        ],
+        "summary": "Create clear-stale",
+        "description": "POST /api/studio/update/status/clear-stale",
+        "operationId": "clearStaleUpdateStatus",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
     "/api/studio/uploads": {
       "post": {
         "tags": [
@@ -29846,6 +35258,296 @@
                 "external"
               ],
               "default": "internal"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/usb/devices": {
+      "get": {
+        "tags": [
+          "Usb"
+        ],
+        "summary": "Get devices",
+        "description": "GET /api/studio/usb/devices",
+        "operationId": "listUSBDevices",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/usb/devices/{uuid}/copy-to-workspace": {
+      "post": {
+        "tags": [
+          "Usb"
+        ],
+        "summary": "Create copy-to-workspace",
+        "description": "POST /api/studio/usb/devices/:uuid/copy-to-workspace",
+        "operationId": "copyUSBFileToWorkspace",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "additionalProperties": true
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/usb/devices/{uuid}/disk-usage": {
+      "get": {
+        "tags": [
+          "Usb"
+        ],
+        "summary": "Get disk-usage",
+        "description": "GET /api/studio/usb/devices/:uuid/disk-usage",
+        "operationId": "usbDiskUsage",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/usb/devices/{uuid}/ls": {
+      "get": {
+        "tags": [
+          "Usb"
+        ],
+        "summary": "Get ls",
+        "description": "GET /api/studio/usb/devices/:uuid/ls",
+        "operationId": "listUSBFiles",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "string"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/usb/devices/{uuid}/read": {
+      "get": {
+        "tags": [
+          "Usb"
+        ],
+        "summary": "Get read",
+        "description": "GET /api/studio/usb/devices/:uuid/read",
+        "operationId": "readUSBFile",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "string"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/usb/devices/{uuid}/stat": {
+      "get": {
+        "tags": [
+          "Usb"
+        ],
+        "summary": "Get stat",
+        "description": "GET /api/studio/usb/devices/:uuid/stat",
+        "operationId": "statUSBPath",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "string"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/usb/history": {
+      "get": {
+        "tags": [
+          "Usb"
+        ],
+        "summary": "Get history",
+        "description": "GET /api/studio/usb/history",
+        "operationId": "listUSBHistory",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "string"
+              ]
             }
           }
         ]

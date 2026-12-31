@@ -20,11 +20,11 @@ afterEach(() => mocks.db.close())
 it('repairs legacy saved lists with the default plugin center while preserving selection and order', () => {
   const legacy = ['plugin:notes/home', 'chat', 'apiRelay']
   mocks.db.prepare('INSERT INTO user_navigation (user_id, items_json, updated_at) VALUES (?, ?, ?)').run(1, JSON.stringify(legacy), 1)
-  expect(getUserNavigation(1).items).toEqual(['plugin:notes/home', 'chat', 'studioPlugins', 'apiRelay'])
-  expect(getUserNavigation(1).items).toEqual(['plugin:notes/home', 'chat', 'studioPlugins', 'apiRelay'])
+  expect(getUserNavigation(1).items).toEqual(['plugin:notes/home', 'chat', 'studioPlugins'])
+  expect(getUserNavigation(1).items).toEqual(['plugin:notes/home', 'chat', 'studioPlugins'])
   const stored = mocks.db.prepare('SELECT schema_version, items_json FROM user_navigation WHERE user_id = 1').get()!
-  expect(stored.schema_version).toBe(1)
-  expect(JSON.parse(stored.items_json as string)).toEqual(['plugin:notes/home', 'chat', 'studioPlugins', 'apiRelay'])
+  expect(stored.schema_version).toBe(2)
+  expect(JSON.parse(stored.items_json as string)).toEqual(['plugin:notes/home', 'chat', 'studioPlugins'])
   expect(getUserNavigation(2).items).not.toContain('plugin:notes/home')
 })
 

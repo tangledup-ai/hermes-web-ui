@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
 async function openPreviewPage(page: Page, fixture: string) {
-  const bytes = await readFile('packages/client/public/relay-logo.png')
+  const bytes = await readFile('packages/client/public/quanta.png')
   await page.addInitScript(() => localStorage.setItem('hermes_locale', 'zh'))
   await page.routeWebSocket('**/socket.io/**', () => {})
   await page.route(url => url.pathname.startsWith('/api/'), route => {

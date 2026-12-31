@@ -1,6 +1,6 @@
 # Development Guidelines
 
-This document defines project-level development rules for Ekko Studio. It is tool-agnostic and applies to all contributors and coding agents.
+This document defines project-level development rules for Quanthermes Studio. It is tool-agnostic and applies to all contributors and coding agents.
 
 ## Commands
 
@@ -33,7 +33,7 @@ registry, local SDK, reload behavior and troubleshooting.
 - Server code lives under `packages/server/src`.
 - Hermes-specific client code stays under `hermes` namespaces: API modules, views, stores, and components.
 - Server routes should stay thin. Put request handling in controllers and reusable behavior in services.
-- The chat runtime is Socket.IO based and lives under `packages/server/src/services/hermes/run-chat`.
+- The chat runtime is Socket.IO based and lives under `packages/server/src/modules/studio/services/chat-run`.
 - Web UI state lives under `HERMES_WEB_UI_HOME` or `HERMES_WEBUI_STATE_DIR`, defaulting to `~/.hermes-web-ui`.
 
 ## Coding Rules
@@ -61,8 +61,8 @@ registry, local SDK, reload behavior and troubleshooting.
 ## Server Rules
 
 - Register local API routes before proxy catch-all routes.
-- Keep auth behavior centralized in `packages/server/src/services/auth.ts`.
-- Use `config.appHome` for Web UI state paths.
+- Keep auth behavior centralized in `packages/server/src/modules/studio/services/auth`.
+- Resolve state paths through `getWebUiHome()` from `modules/studio/public/config`; this honors both supported state directory environment variables.
 - Keep Hermes home paths separate from Web UI home paths.
 - Use `getActiveProfileDir()` or related profile helpers for Hermes profile files.
 - Avoid shell string construction for CLI calls; prefer `execFile`/`spawn` with argument arrays.
@@ -89,44 +89,28 @@ registry, local SDK, reload behavior and troubleshooting.
 
 ## npm Publishing
 
-The source package is `ekko-studio`. `npm run build` followed by
-`npm run pack:npm -- /absolute/output/directory` creates both `ekko-studio` and
-`hermes-web-ui` tarballs with the same version and build. Each tarball carries
-its own package name; the source manifest is not rewritten. Both expose
-`ekko-studio-web` and the existing CLI aliases.
+The package remains `@quanthermes/hermes-web-ui`, with its own release channel.
+`npm run build` followed by `npm run pack:npm -- /absolute/output/directory`
+creates the scoped package tarball. `npm run publish:npm -- --dry-run` validates
+packaging without publishing. Publishing needs the release account's npm
+credentials. This merge does not create a tag or publish a release.
 
-For a local release, first set an unpublished version and log in with `npm login`.
-Then run `npm run publish:npm` to build, pack, and publish both packages using
-your local npm credentials. It does not bump the version or create a Git tag.
+Device release tags belong on `org` (`tangledup-ai/hermes-web-ui`); inspect the
+actual remote URL before pushing. Candidate publication and manual promotion
+remain separate, with a minimum 24-hour candidate age. Use a fresh workflow
+dispatch for promotion. See `docs/harness/source-deploy-refactor.md`.
 
-```bash
-npm run publish:npm -- --dry-run # Build and pack; only print publish commands
-npm run publish:npm             # Build, pack, and publish both packages
-npm run publish:npm -- --package hermes-web-ui # Retry just this package
-npm run publish:npm -- --tag next             # Override the npm dist-tag
-```
+## Local Capabilities and Updates
 
-The local script selects `latest` for stable versions and `next` for prereleases.
-If a publish fails, it stops and prints the command for retrying that package.
-Use `--package` to avoid republishing a package that already succeeded. npm may
-still request login or publication approval according to the account settings.
+USB, LAN peers, XiaoZhi, meetings, knowledge vaults, scanning and grading are
+Studio-owned modules. Expert Center and Experts Marketplace are removed;
+Hermes skills and the upstream plugin market remain available.
 
-`.github/workflows/npm-publish.yml` runs on published GitHub Releases or manually
-with an existing tag matching `package.json`'s version (optionally prefixed by
-`v`). It builds and verifies both packages once, then publishes each in a
-separate job. Stable releases use `latest`; prerelease versions or GitHub
-prerelease events use `next`. If only one publish fails, rerun the failed job.
-
-Configure repository Actions secret `NPM_TOKEN` with publish permission for
-**both** packages (including permission to create `ekko-studio` on its first
-release) and non-interactive publishing enabled. Only the publish jobs receive
-the token. Existing npm versions cannot be overwritten.
-
-Web UI update checks and CLI/Web UI upgrades read the running installation's
-package name, update that package, and restart its CLI by absolute package path.
-Shared data stays under `~/.hermes-web-ui`. The packages provide overlapping
-command aliases and are intended as alternative installations, not simultaneous
-global installs; uninstall the previous package before switching names.
+Web UI update orchestration, first-install bootstrap, runtime reconciliation
+and Hermes Agent upgrades remain separate. The default device update strategy
+is `source-deploy`, and Web UI updates do not upgrade Hermes Agent by default.
+Preserve the source archive allowlist, installer fingerprint, executable script
+modes, atomic one-generation rollback, identity stamping and policy precedence.
 
 ## Commit And PR Rules
 

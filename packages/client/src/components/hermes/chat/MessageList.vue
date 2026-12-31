@@ -1602,11 +1602,10 @@ defineExpose({
   gap: calc(12px * var(--spacing-scale, 1));
 
   .empty-logo {
-    width: 48px;
-    height: 48px;
+    width: 88px;
+    height: 88px;
     object-fit: contain;
-    opacity: 0.25;
-    &--person { @include person-avatar(48px); opacity: 1; }
+    &--person { @include person-avatar(96px); }
   }
 
   p {

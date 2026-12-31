@@ -41,7 +41,15 @@ packages/mcu/*/*/.pio/
 # Hermes config files (should be in user data directory, not project root)
 config.yaml
 .env
-hermes_data/
+# Only the bundled USB monitor belongs in Git; leave device/user state local.
+/hermes_data/*
+!/hermes_data/bots/
+/hermes_data/bots/*
+!/hermes_data/bots/usb/
+/hermes_data/bots/usb/*
+!/hermes_data/bots/usb/config.py
+!/hermes_data/bots/usb/mounter.py
+!/hermes_data/bots/usb/usb_monitor.py
 hermes-dependencies.md
 # Editor directories and files
 .vscode/*
@@ -61,3 +69,10 @@ packages/client/src/**/*.js
 # Local npm release tarballs
 /release/npm/
 /release/tos/
+
+# Generated certificates and retained legacy meeting state can contain secrets.
+/certs/
+/packages/certs/
+/packages/server/certs/
+/data/meeting-asr/
+/.dev-data/

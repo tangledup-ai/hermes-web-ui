@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import RealtimeModelsPanel from '@/components/hermes/models/RealtimeModelsPanel.vue'
 import { usePageLoadingTask } from '@/composables/usePageLoading'
 import { NSpin, NInput, NButton, NEmpty, useMessage } from 'naive-ui'
 import { ref, onMounted } from 'vue'
@@ -70,6 +71,7 @@ usePageLoadingTask(() => modelsStore.loading)
 
 <template>
   <section class="settings-section">
+    <RealtimeModelsPanel />
     <NSpin :show="modelsStore.loading">
       <div v-if="modelsStore.providers.length === 0" class="empty-hint">
         <NEmpty :description="t('settings.models.noProviders')" />

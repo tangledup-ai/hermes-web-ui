@@ -76,7 +76,7 @@ test('manages a plugin and runs a trusted same-origin frontend through authentic
   await frame.getByRole('button', { name: 'Save note' }).click()
   await expect(frame.locator('#root')).toContainText('saved=hello')
   await expect(frame.locator('#root')).toHaveAttribute('data-run-events', '1')
-  await frame.getByRole('button', { name: 'Run SDK controls' }).click()
+  await frame.getByRole('button', { name: 'Run SDK controls' }).press('Enter')
   await expect(frame.locator('#root')).toHaveAttribute('data-controls', 'done')
   expect(calls.filter(c => c.path.endsWith('/api')).map(c => c.body.path)).toEqual(expect.arrayContaining(['/api/studio/sessions/s1/stop', '/api/studio/group-chat/rooms/room/messages', '/api/studio/group-chat/rooms/room/stop', '/api/studio/workflows/flow/runs/run/stop']))
   await expect(page.getByText('notes: Saved by backend', { exact: true })).toBeVisible()

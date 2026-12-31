@@ -40,6 +40,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
     send: [content: string, attachments?: Attachment[], mentions?: GroupChatMention[]]
     'send-blocked': []
+    'request-discussion': []
 }>()
 const store = useGroupChatStore()
 const settingsStore = useSettingsStore()
@@ -850,6 +851,7 @@ function openAttachmentPreview(attachment: Attachment) {
             />
             <div class="input-toolbar">
                 <div class="input-top-bar">
+                    <NButton v-if="allowAttachments" quaternary size="tiny" @click="emit('request-discussion')">{{ t('groupChat.discussion.quickStartButton') }}</NButton>
                     <NTooltip v-if="props.allowAttachments" trigger="hover" :disabled="isMobileViewport">
                         <template #trigger>
                             <NButton quaternary size="tiny" circle class="toolbar-icon-button" :aria-label="t('chat.attachFiles')" @click="handleAttachClick">

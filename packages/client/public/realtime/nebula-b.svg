@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <radialGradient id="amber">
+    <stop stop-color="#ffdf88" stop-opacity=".82"/><stop offset="1" stop-color="#ff9672" stop-opacity="0"/>
+  </radialGradient>
+  <ellipse cx="128" cy="128" rx="120" ry="88" fill="url(#amber)" transform="rotate(28 128 128)"/>
+  <circle cx="158" cy="100" r="4" fill="#fff9dd"/>
+  <circle cx="170" cy="85" r="2" fill="#fff9dd"/>
+</svg>

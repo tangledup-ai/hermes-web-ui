@@ -5,6 +5,7 @@ import type { UserThemeSettings } from './theme'
 export interface AuthStatus {
   hasPasswordLogin: boolean
   hasUsers?: boolean
+  tokenPlatformBaseUrl?: string
 }
 
 export async function fetchAuthStatus(): Promise<AuthStatus> {
@@ -17,6 +18,7 @@ export interface LoginResponse {
   token: string
   userId: number
   theme: UserThemeSettings
+  activeProfile?: string | null
 }
 
 export async function loginWithPassword(username: string, password: string): Promise<LoginResponse> {
@@ -45,6 +47,9 @@ export interface CurrentUser {
   last_login_at: number | null
   avatar?: string
   requiresCredentialChange?: boolean
+  phone_number?: string | null
+  wechat_bound?: boolean
+  requiresPasswordSetup?: boolean
 }
 
 export interface UserAvatar {

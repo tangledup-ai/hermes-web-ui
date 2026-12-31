@@ -2,9 +2,11 @@
 import PluginWorkspaceSidebar from "@/components/layout/PluginWorkspaceSidebar.vue";
 import { usePluginCatalog, pluginPages } from "@/composables/usePluginCatalog";
 import PluginNotifications from '@/components/plugins/PluginNotifications.vue'
-import StarInvitation from '@/components/layout/StarInvitation.vue'
 import NavigationSettingsModal from '@/components/layout/NavigationSettingsModal.vue'
 import { useNavigationStore } from '@/stores/navigation'
+import EnvironmentDriftBanner from '@/components/layout/EnvironmentDriftBanner.vue'
+import IdentityDriftBanner from '@/components/layout/IdentityDriftBanner.vue'
+import USBEventBridge from '@/components/hermes/usb/USBEventBridge.vue'
 import { ensureRemoteBrowserRelay, stopRemoteBrowserRelay } from '@/composables/useRemoteBrowserRelay'
 import { deploymentUrl } from '@/utils/deployment-url'
 import {
@@ -169,7 +171,7 @@ provide(mobileNavigationKey, {
   target: computed(() => !isWideViewport.value && hasNavigationRail.value ? mobileSidebarHost.value : null),
 });
 const hasMobileContextSidebar = computed(() =>
-  usesPluginSidebar.value || !['studio.plugins', 'studio.pluginPage', 'studio.pluginAgentSettings', 'hermes.connections', 'hermes.agentManager', 'hermes.models', 'hermes.usage', 'hermes.apiRelay'].includes(String(route.name)),
+  usesPluginSidebar.value || !['studio.plugins', 'studio.pluginPage', 'studio.pluginAgentSettings', 'hermes.connections', 'hermes.agentManager', 'hermes.models', 'hermes.usage'].includes(String(route.name)),
 );
 watch([hasNavigationRail, isWideViewport], () => { mobileNavigationOpen.value = false; });
 watch(sessionSearchOpen, (open) => { if (open) mobileNavigationOpen.value = false; });
@@ -193,7 +195,6 @@ const usesPageSidebar = computed(() =>
     "hermes.agentManager",
     "hermes.models",
     "hermes.usage",
-    "hermes.apiRelay",
     "hermes.history",
     "hermes.historySession",
     "hermes.globalAgent",
@@ -201,6 +202,12 @@ const usesPageSidebar = computed(() =>
     "hermes.groupChat",
     "hermes.groupChatRoom",
     "hermes.workflow",
+    "hermes.meeting",
+    "hermes.usb",
+    "plugin-scanner.scanner",
+    "plugin-paper-grading.grading",
+    "plugin-paper-grading.grading-batch",
+    "plugin-knowledge.vaults",
   ].includes(route.name as string),
 );
 const usesHermesConfigSidebar = computed(
@@ -346,6 +353,9 @@ useKeyboard();
     <NMessageProvider>
       <PluginNotifications />
       <NavigationSettingsModal v-model:show="navigation.settingsOpen" />
+      <EnvironmentDriftBanner v-if="!isLoginPage && !isInviteOnlyPage" />
+      <IdentityDriftBanner v-if="!isLoginPage && !isInviteOnlyPage" />
+      <USBEventBridge v-if="!isLoginPage && !isInviteOnlyPage" />
       <AuthEventListener />
       <NDialogProvider>
         <NNotificationProvider>
@@ -362,6 +372,7 @@ useKeyboard();
                 'desktop-window-maximized': isDesktopWindowMaximized,
                 'app-shell--custom-background': hasCustomBackground,
                 'app-shell--navigation-rail': showNavigationRail,
+                'app-shell--top-nav': showNavigationRail && !showDesktopTitleBar,
                 'app-shell--resizing-sidebar': appStore.sidebarResizing,
               },
             ]"
@@ -372,7 +383,7 @@ useKeyboard();
               :left-offset="desktopTitleBarLeft"
             />
             <div v-if="showNavigationRail" class="studio-frame-surface" aria-hidden="true" />
-            <StudioNavigationRail v-if="showNavigationRail" />
+            <StudioNavigationRail v-if="showNavigationRail" :horizontal="!showDesktopTitleBar" />
             <MobileNavigationDrawer
               v-if="hasNavigationRail && !isWideViewport"
               v-model:show="mobileNavigationOpen"
@@ -427,7 +438,7 @@ useKeyboard();
                   @click="handleMobileMenuClick"
                 >
                   <img
-                    :src="deploymentUrl('/logo.png')"
+                    :src="deploymentUrl('/quanta.png')"
                     alt="Menu"
                     style="width: 24px; height: 24px"
                   />
@@ -474,9 +485,6 @@ useKeyboard();
           />
           <ComputerUsePermissionPrompt
             v-if="!isLoginPage && !isInviteOnlyPage && !isDesktopPetRoute && desktopBridge()?.computerUsePermissions?.claimReminder"
-          />
-          <StarInvitation
-            v-if="!isLoginPage && !isInviteOnlyPage && !isDesktopPetRoute"
           />
           <StudioAnnouncementPrompt
             v-if="!isLoginPage && !isInviteOnlyPage && !isDesktopPetRoute && !isStandaloneChatPage"
@@ -1053,5 +1061,14 @@ useKeyboard();
   border-bottom: var(--border-width, 1px) solid #fde68a;
   text-align: center;
   line-height: var(--line-height, 1.4);
+}
+
+.app-shell--top-nav {
+  flex-direction: column;
+  --studio-header-inset: 0px;
+  --studio-content-gutter: 10px;
+  .studio-page-header { position: relative; flex: none; }
+  .app-box { padding-top: 0; }
+  .app-layout { margin-inline: 0 var(--studio-content-gutter); }
 }
 </style>

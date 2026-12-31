@@ -23,8 +23,11 @@ const TOKEN_FILE = join(PID_DIR, '.token')
 const LOGIN_LOCK_FILE = join(WEB_UI_HOME, '.login-lock.json')
 const WEB_UI_DB_FILE = join(WEB_UI_HOME, 'hermes-web-ui.db')
 const DEFAULT_PORT = 8648
-const DEFAULT_USERNAME = 'admin'
-const DEFAULT_PASSWORD = '123456'
+const PREVIEW_BACKEND_PORT = 8650
+const PREVIEW_FRONTEND_PORT = 8651
+const PREVIEW_AGENT_BRIDGE_PORT = 18650
+const DEFAULT_USERNAME = 'quanthermes'
+const DEFAULT_PASSWORD = '12345678'
 const DEFAULT_RESTART_GRACE_MS = 5000
 const DEFAULT_STOP_GRACE_MS = 15000
 const STOP_POLL_INTERVAL_MS = 500
@@ -721,7 +724,7 @@ Options:
 }
 
 function doUpdate() {
-  if (!['ekko-studio', 'hermes-web-ui'].includes(PACKAGE_NAME)) {
+  if (!['@quanthermes/hermes-web-ui', 'ekko-studio', 'hermes-web-ui'].includes(PACKAGE_NAME)) {
     throw new Error(`Unsupported Studio npm package: ${PACKAGE_NAME}`)
   }
   console.log(`  ⬆ Updating ${PACKAGE_NAME}...`)

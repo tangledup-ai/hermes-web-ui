@@ -1,26 +1,35 @@
-<h1 align="center">Ekko Studio</h1>
+<h1 align="center">Quant Studio</h1>
+
+[Quant Studio MIT baseline and migration notes](./docs/harness/quant-mit-baseline.md)
 
 <p align="center">
-  Run Ekko Agent, <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a>, Claude Code, and Codex on your own machine.<br/>
-  Give a BOT its own workspace, bring agents into a group chat, or connect their steps in a visual workflow.<br/>
-  Open Studio on desktop or the web and follow the same work from your phone.
-</p>
-
-<p align="center">
-  <a href="https://github.com/EKKOLearnAI/ekko-studio/releases/latest">Download desktop</a> ·
-  <a href="https://ekkostudio.xyz/#download">Download for iOS / Android</a> ·
-  <a href="#quick-start">Quick start</a> ·
+  <strong>Quant Studio</strong>
   <a href="./README_zh.md">中文</a>
 </p>
 
 <p align="center">
-  <a href="./docs/screenshots/overview/bot.png"><img src="./docs/screenshots/overview/bot.png" alt="New BOT role with character selection and a draft for a release assistant" width="960"/></a>
+  A local-first AI workspace for multi-agent chat, coding, and visual workflows.<br/>
+  Available as a desktop app and self-hosted web console, with support for<br/>
+  <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a>, Ekko Agent, and 14 coding-agent integrations, including Claude Code and Codex.<br/>
+  Bring conversations, group collaboration, voice, files, and devices together in one place.
 </p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/ekko-studio"><img src="https://img.shields.io/npm/v/ekko-studio?style=flat-square&color=blue" alt="npm version"/></a>
-  <a href="https://github.com/EKKOLearnAI/ekko-studio/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT License"/></a>
-  <a href="https://github.com/EKKOLearnAI/ekko-studio/stargazers"><img src="https://img.shields.io/github/stars/EKKOLearnAI/ekko-studio?style=flat-square" alt="stars"/></a>
+  <a href="https://github.com/tangledup-ai/hermes-web-ui/releases/latest">Download Quant Studio Desktop</a>
+  ·
+  <a href="https://ekkostudio.xyz/#/docs/getting-started">Documentation</a>
+  ·
+  <code>npm install -g @quanthermes/hermes-web-ui && hermes-web-ui start</code>
+</p>
+
+<p align="center">
+  <img src="./docs/screenshots/overview/new-chat.png" alt="Ekko Studio new-chat page with the Agent carousel and shared composer" width="960"/>
+</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/@quanthermes/hermes-web-ui"><img src="https://img.shields.io/npm/v/@quanthermes/hermes-web-ui?style=flat-square&color=blue" alt="npm version"/></a>
+  <a href="https://github.com/tangledup-ai/hermes-web-ui/blob/main/LICENSE"><img src="https://img.shields.io/npm/l/@quanthermes/hermes-web-ui?style=flat-square" alt="license"/></a>
+  <a href="https://github.com/tangledup-ai/hermes-web-ui/stargazers"><img src="https://img.shields.io/github/stars/tangledup-ai/hermes-web-ui?style=flat-square" alt="stars"/></a>
 </p>
 
 ## Screenshots
@@ -251,23 +260,23 @@ See [JEV configuration and integration status](./docs/jev.md).
 
 - Token-based auth (auto-generated on first run or set via `AUTH_TOKEN` env var)
 - Username/password login with account management in Settings
-- Default bootstrap credentials are `admin` / `123456`; users are prompted after login to change the default username and password
+- Default bootstrap credentials are `quanthermes` / `12345678`; users are prompted after login to change the default username and password
 - Super administrators can manage users and profile bindings; regular administrators can manage their own account details
 
 CLI maintenance commands:
 
 ```bash
 # Delete persisted login IP lock records
-ekko-studio-web clear-login-locks
+hermes-web-ui clear-login-locks
 
 # Delete login locks and restart the running Studio server
-ekko-studio-web clear-login-locks --restart
+hermes-web-ui clear-login-locks --restart
 
-# Create or reset the default super administrator login to admin / 123456
-ekko-studio-web reset-default-login
+# Create or reset the default super administrator login to quanthermes / 12345678
+hermes-web-ui reset-default-login
 ```
 
-`clear-login-locks` removes `${HERMES_WEB_UI_HOME:-~/.hermes-web-ui}/.login-lock.json`. If the server is running, restart it to clear in-memory lock state. `reset-default-login` updates the Studio account database; if an `admin` user already exists, its password is reset to `123456` and the account is enabled as a super administrator.
+`clear-login-locks` removes `${HERMES_WEB_UI_HOME:-~/.hermes-web-ui}/.login-lock.json`. If the server is running, restart it to clear in-memory lock state. `reset-default-login` updates the Studio account database; if a `quanthermes` user already exists, its password is reset to `12345678` and the account is enabled as a super administrator.
 
 ### Settings
 
@@ -313,8 +322,8 @@ ekko-studio-web reset-default-login
 
 ### Desktop App (Recommended)
 
-Download the latest **Ekko Studio** desktop installer from
-[GitHub Releases](https://github.com/EKKOLearnAI/ekko-studio/releases/latest).
+Download the latest **Quant Studio** desktop installer from
+[GitHub Releases](https://github.com/tangledup-ai/hermes-web-ui/releases/latest).
 
 Desktop builds are published for macOS, Windows, and Linux, with separate
 architecture assets where applicable. The desktop app bundles the Studio
@@ -343,9 +352,9 @@ Use `ekko-studio cli -h` for Hermes Agent CLI help and
 surface focused on the current task.
 
 Desktop auto-updates read the latest feed from
-`https://download.ekkolearnai.com/latest` first. If that endpoint is
+`https://tangledup-ai-staging.oss-cn-shanghai.aliyuncs.com/quanthermes_pj/quanthermes_web_ui` first. If that endpoint is
 unavailable, the updater falls back to
-`https://github.com/EKKOLearnAI/ekko-studio/releases/latest/download`.
+`https://github.com/tangledup-ai/hermes-web-ui/releases/latest/download`.
 
 ### Connect the mobile app
 
@@ -359,14 +368,12 @@ For connection options and account requirements, see [App connectivity](./docs/a
 Ekko Studio was previously named Hermes Studio / Hermes Web UI.
 
 ```bash
-npm install -g ekko-studio
-ekko-studio-web start
+npm install -g @quanthermes/hermes-web-ui
+hermes-web-ui start
 ```
 
-The legacy package `hermes-web-ui` continues to receive the same releases.
-Both packages expose `ekko-studio-web` and the existing commands. Install either
-package; their global command aliases overlap. To switch, uninstall the old
-package before installing the other. User data remains in `~/.hermes-web-ui`.
+User data stays under `HERMES_WEB_UI_HOME` or `HERMES_WEBUI_STATE_DIR`, defaulting
+to `~/.hermes-web-ui`. Use the scoped package for this distribution's updates.
 
 Open **http://localhost:8648**
 
@@ -377,10 +384,7 @@ Requires Node.js **23 or newer**. Ekko Agent is included; to use Hermes Agent, i
 Single-container deployment with integrated Hermes Agent:
 
 ```bash
-# Use pre-built image (Recommended)
-WEBUI_IMAGE=ekkoye8888/hermes-web-ui docker compose up -d
-
-# Or build from source
+# Build the local distribution from source
 docker compose up -d --build
 
 docker compose logs -f hermes-webui
@@ -483,7 +487,7 @@ paths, authentication and Hermes Agent settings are unchanged. The new prefix
 identifies these budgets as Studio-owned Coding Agent settings.
 
 Set them in the **Studio server process environment** and restart the server.
-For npm, for example: `EKKO_STUDIO_DSH_ACP_TIMEOUT_MS=240000 ekko-studio-web restart`.
+For npm, for example: `EKKO_STUDIO_DSH_ACP_TIMEOUT_MS=240000 hermes-web-ui restart`.
 For Desktop, fully quit the app and launch it with the variables in its environment;
 remote Desktop clients must configure the remote server. Adding them only to a
 Hermes profile's `.env` or to an agent subprocess does not configure Studio's
@@ -493,20 +497,20 @@ container after changing them. With `docker run`, pass them explicitly using `-e
 
 ### CLI Commands
 
-`hermes-web-ui` remains an alias for the `ekko-studio-web` commands below.
+Use `hermes-web-ui` for the npm server commands below.
 
 | Command | Description |
 | --- | --- |
-| `ekko-studio-web start [port]` | Start in background; accepts a positional port or `--port <port>` |
-| `ekko-studio-web client [port]` | Start for a remote client with gateway autostart disabled and permissive CORS |
-| `ekko-studio-web restart [port]` | Restart; stops the bridge by default |
-| `ekko-studio-web stop` | Stop the background process |
-| `ekko-studio-web status` | Check if running |
-| `ekko-studio-web clear-login-locks [--restart]` | Clear persisted login locks, optionally restart |
-| `ekko-studio-web reset-default-login` | Create or reset the default administrator login |
-| `ekko-studio-web update` / `upgrade` | Update to the latest version and restart |
-| `ekko-studio-web version` / `-v` | Show the version |
-| `ekko-studio-web -h` | Show help |
+| `hermes-web-ui start [port]` | Start in background; accepts a positional port or `--port <port>` |
+| `hermes-web-ui client [port]` | Start for a remote client with gateway autostart disabled and permissive CORS |
+| `hermes-web-ui restart [port]` | Restart; stops the bridge by default |
+| `hermes-web-ui stop` | Stop the background process |
+| `hermes-web-ui status` | Check if running |
+| `hermes-web-ui clear-login-locks [--restart]` | Clear persisted login locks, optionally restart |
+| `hermes-web-ui reset-default-login` | Create or reset the default administrator login |
+| `hermes-web-ui update` / `upgrade` | Update to the latest version and restart |
+| `hermes-web-ui version` / `-v` | Show the version |
+| `hermes-web-ui -h` | Show help |
 | `hermes-web-ui-mcp [api\|browser\|devices\|use\|plan]` | Run one managed Studio MCP toolset (same as `ekko-studio-mcp`) |
 
 Add `--no-open` to `start` or `client` when no browser should open.
@@ -528,7 +532,7 @@ On startup the BFF server automatically:
 ## Development
 
 ```bash
-git clone https://github.com/EKKOLearnAI/ekko-studio.git
+git clone https://github.com/tangledup-ai/hermes-web-ui.git
 cd ekko-studio
 npm install
 npm run dev

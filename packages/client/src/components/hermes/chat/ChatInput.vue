@@ -88,6 +88,8 @@ const showPermissionPopover = ref(false)
 const emit = defineEmits<{
   modelClick: [event: MouseEvent]
   voiceClick: []
+  omniClick: []
+  practiceClick: []
   'update:reasoningEffort': [value: string]
   'update:permissionMode': [value: AgentPermissionMode]
 }>()
@@ -538,6 +540,8 @@ function startResize(e: MouseEvent) {
 }
 
 const inputSettingsOptions = computed<DropdownOption[]>(() => [
+  { label: t('omniRealtime.entry'), key: 'omniMode', disabled: props.draft },
+  { label: t('speechPractice.entry'), key: 'practiceMode', disabled: props.draft },
   {
     label: t('realtimeVoice.mode'),
     key: 'voiceMode',
@@ -620,6 +624,8 @@ onMounted(() => {
 })
 
 function handleInputSettingsSelect(key: string | number) {
+  if (key === 'omniMode') { emit('omniClick'); return }
+  if (key === 'practiceMode') { emit('practiceClick'); return }
   if (key === 'voiceMode') {
     if (!props.draft && chatStore.activeSessionId) emit('voiceClick')
     return

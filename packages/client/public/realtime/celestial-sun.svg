@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480" viewBox="0 0 480 480">
+  <defs>
+    <linearGradient id="dawn" x2="0" y2="1">
+      <stop stop-color="#ffe991"/><stop offset="1" stop-color="#ff9239"/>
+    </linearGradient>
+    <clipPath id="globe"><circle cx="240" cy="240" r="150"/></clipPath>
+  </defs>
+  <g clip-path="url(#globe)">
+    <circle cx="240" cy="240" r="150" fill="url(#dawn)"/>
+    <circle cx="240" cy="224" r="82" fill="#fff7ce"/>
+    <path fill="#73bfff" d="M68 200L211 290L314 236L405 264V409H68Z"/>
+    <path fill="#2264dd" d="M78 292L149 268L255 320L404 246V400H78Z"/>
+    <path fill="#193caf" d="M62 295L255 365L399 325V400H62Z"/>
+  </g>
+  <circle cx="240" cy="240" r="163" fill="none" stroke="#ffba56" stroke-width="3" stroke-dasharray="4 12"/>
+</svg>

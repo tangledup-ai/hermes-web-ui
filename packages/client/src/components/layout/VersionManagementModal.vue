@@ -364,7 +364,7 @@ async function removeRuntime(version: string) {
           >
             <div class="runtime-update-note">
               <span>{{ t('runtimeVersions.cliUpdateDescription') }}</span>
-              <code>ekko-studio cli update</code>
+              <code>hermes-web-ui update</code>
             </div>
           </NAlert>
           <div class="runtime-directory-control">

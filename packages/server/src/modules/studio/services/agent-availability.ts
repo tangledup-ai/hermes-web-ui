@@ -29,7 +29,7 @@ const AGENT_ALIASES: Record<string, AgentStatusId> = {
 
 const AGENT_NAMES: Record<AgentStatusId, string> = {
   hermes: 'Hermes',
-  'ekko-agent': 'Ekko',
+  'ekko-agent': 'Quant',
   'claude-code': 'Claude',
   codex: 'Codex',
   pi: 'Pi',

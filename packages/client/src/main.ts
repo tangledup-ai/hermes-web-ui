@@ -1,3 +1,5 @@
+import { setNavigationAdminCheck } from '@/utils/navigation-entries'
+import { isStoredSuperAdmin } from '@/api/client'
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import router from './router'
@@ -7,6 +9,7 @@ import './styles/global.scss'
 import { onAuthInvalidated } from '@/api/auth-invalidation'
 import { desktopBridge } from '@/utils/desktop-bridge'
 import { useTheme } from '@/composables/useTheme'
+import { BUILTIN_PLUGINS, installClientPlugins } from '@/plugins'
 
 // Apply theme classes before mount to prevent FOUC (Flash of Unstyled Content)
 function storedPreference(key: string, fallback: string): string {
@@ -64,6 +67,8 @@ async function mountApp(): Promise<void> {
   }
   app.use(createPinia())
   app.use(i18n)
+  setNavigationAdminCheck(isStoredSuperAdmin)
+  await installClientPlugins(app, router, i18n, BUILTIN_PLUGINS)
   app.use(router)
   await router.isReady().catch(() => undefined)
   app.mount('#app')
@@ -78,7 +83,7 @@ function renderFatalError(error: unknown): void {
   const container = document.createElement('main')
   container.style.cssText = 'min-height:100vh;box-sizing:border-box;padding:32px;background:#1a1a1a;color:#eee;font-family:system-ui'
   const title = document.createElement('h2')
-  title.textContent = 'Ekko Studio encountered an unexpected interface error'
+  title.textContent = 'Quant Studio encountered an unexpected interface error'
   const details = document.createElement('pre')
   details.style.cssText = 'white-space:pre-wrap;color:#f88'
   details.textContent = error instanceof Error ? error.message : String(error)

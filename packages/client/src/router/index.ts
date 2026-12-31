@@ -8,6 +8,10 @@ const router = createRouter({
   history: createWebHashHistory(),
   routes: [
     { path: '/home', name: 'studio.start', component: { render: () => null } },
+    { path: '/hermes/meeting', name: 'hermes.meeting', component: () => import('@/views/hermes/MeetingView.vue') },
+    { path: '/hermes/usb', name: 'hermes.usb', component: () => import('@/views/hermes/USBView.vue') },
+    { path: '/hermes/devices', name: 'hermes.devices', component: () => import('@/views/hermes/DevicesView.vue'), meta: { requiresSuperAdmin: true } },
+    { path: '/hermes/client-plugins', name: 'hermes.clientPlugins', component: () => import('@/views/hermes/ClientPluginsView.vue') },
     { path: '/studio/plugins', name: 'studio.plugins', component: () => import('@/views/StudioPluginsView.vue') },
     { path: '/studio/plugin-settings/:pluginId/:viewId', name: 'studio.pluginSettings', component: () => import('@/views/PluginPageView.vue') },
     { path: '/studio/plugin-agent-settings/:pluginId/:viewId?', name: 'studio.pluginAgentSettings', component: () => import('@/views/PluginPageView.vue') },
@@ -102,11 +106,6 @@ const router = createRouter({
       path: '/hermes/models',
       name: 'hermes.models',
       component: () => import('@/views/hermes/ChatView.vue'),
-    },
-    {
-      path: '/hermes/api-relay',
-      name: 'hermes.apiRelay',
-      component: () => import('@/views/hermes/ApiRelayView.vue'),
     },
     {
       path: '/hermes/profiles',
@@ -278,7 +277,9 @@ const router = createRouter({
     },
     {
       path: '/hermes/version-preview',
-      redirect: { name: 'studio.plugins' },
+      name: 'hermes.versionPreview',
+      component: () => import('@/views/hermes/VersionPreviewView.vue'),
+      meta: { requiresSuperAdmin: true },
     },
     {
       path: '/hermes/mcp',

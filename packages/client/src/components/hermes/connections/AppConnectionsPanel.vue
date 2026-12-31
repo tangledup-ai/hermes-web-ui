@@ -713,9 +713,9 @@ onUnmounted(() => {
         <section class="app-download-hero" data-theme-surface="card">
           <div class="app-download-intro">
             <div class="app-download-brand">
-              <img class="app-download-logo" :src="deploymentUrl('/logo.png')" alt="">
+              <img class="app-download-logo" :src="deploymentUrl('/quanta.png')" alt="">
               <div>
-                <span>Ekko Studio Mobile</span>
+                <span>Quant Studio Mobile</span>
                 <h3>{{ t('connections.app.downloadTitle') }}</h3>
               </div>
             </div>

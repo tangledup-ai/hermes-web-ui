@@ -86,6 +86,8 @@ export default defineConfig({
     port: FRONTEND_PORT,
     strictPort: true,
     proxy: {
+      // Preserve the browser Origin/Host for the meeting upgrade auth check.
+      '/ws': { target: BACKEND, ws: true },
       '/api': createProxyConfig(),
       '/v1': createProxyConfig(),
       '/health': createProxyConfig(),

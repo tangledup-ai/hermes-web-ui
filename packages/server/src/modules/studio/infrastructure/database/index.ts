@@ -1,21 +1,17 @@
 import { DatabaseSync } from 'node:sqlite'
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'fs'
-import { resolve } from 'path'
-import { config } from '../../public/config'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, existsSync } from 'fs'
+import { join, resolve } from 'path'
+import { tmpdir } from 'os'
+import { getWebUiHome } from '../../public/config'
 
 const isDev = process.env.NODE_ENV !== 'production'
 const isTest = process.env.VITEST === 'true' || process.env.NODE_ENV === 'test'
-
 const testDbDirOverride = process.env.HERMES_WEB_UI_TEST_DB_DIR?.trim()
 
-// In WSL, always use home directory to avoid cross-filesystem issues
+// Tests default to their own database even when the operator has a real Web UI home.
 const DB_DIR = isTest
-  ? testDbDirOverride
-    ? resolve(testDbDirOverride)
-    : resolve(process.cwd(), 'packages/server/data/test-runtime')
-  : isDev
-  ? resolve(process.cwd(), 'packages/server/data')
-  : config.appHome
+  ? testDbDirOverride ? resolve(testDbDirOverride) : mkdtempSync(join(tmpdir(), 'hermes-web-ui-test-'))
+  : getWebUiHome()
 const DB_PATH = resolve(DB_DIR, 'hermes-web-ui.db')
 const JSON_PATH = resolve(DB_DIR, 'hermes-web-ui.json')
 
@@ -38,7 +34,9 @@ export function getDb(): DatabaseSync | null {
   if (!SQLITE_AVAILABLE) return null
   if (!_db) {
     mkdirSync(DB_DIR, { recursive: true })
-    const candidate = new DatabaseSync(DB_PATH)
+    const candidate = new DatabaseSync(DB_PATH, { allowExtension: true })
+    // Knowledge briefly opens the extension gate while loading sqlite-vec.
+    candidate.enableLoadExtension(false)
     try {
       // Install the busy handler before changing journal mode so a transient
       // lock during startup does not immediately abort the whole bootstrap.

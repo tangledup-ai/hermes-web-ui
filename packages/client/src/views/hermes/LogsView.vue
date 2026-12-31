@@ -21,7 +21,7 @@ const levelFilter = ref<string>('')
 const searchQuery = ref('')
 
 function displayLogName(name: string): string {
-  return name.replace(/^ekko-agent(?=\/|$)/, 'Ekko')
+  return name.replace(/^ekko-agent(?=\/|$)/, 'Quant')
 }
 
 const logOptions = computed(() =>
@@ -294,9 +294,13 @@ onUnmounted(() => {
   @container studio-page-header (max-width: 540px) {
     .logs-inline-filter { display: none; }
     .logs-filter-toggle { display: inline-flex; }
+    .logs-filter-toggle, .logs-refresh {
+      flex: none;
+      aspect-ratio: 1;
+      padding-inline: 0;
+    }
     .logs-file-select { min-width: 0; }
     .logs-refresh {
-      padding-inline: calc(6px * var(--spacing-scale, 1));
       :deep(.n-button__content) { display: none; }
       :deep(.n-button__icon) { margin: 0; }
     }

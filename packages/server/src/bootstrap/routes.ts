@@ -1,4 +1,15 @@
 import { deviceSessionRoutes } from '../modules/studio/routes/device-sessions'
+import { realtimeAgentRoutes } from '../modules/studio/routes/realtime-agent'
+import { speechPracticeRoutes } from '../modules/studio/routes/speech-practice'
+import { recoveryPublicRoutes } from '../modules/studio/routes/recovery'
+import { usbRoutes } from '../modules/studio/routes/usb'
+import { meetingASRRoutes } from '../modules/studio/routes/meeting-asr'
+import { meetingStorageRoutes } from '../modules/studio/routes/meeting-storage'
+import { knowledgeRoutes } from '../modules/studio/routes/knowledge'
+import { scannerRoutes } from '../modules/studio/routes/scanner'
+import { realtimeModelRoutes } from '../modules/studio/routes/realtime-model'
+import { xiaozhiPublicRoutes, xiaozhiProtectedRoutes } from '../modules/studio/routes/xiaozhi'
+import { devicePublicRoutes, deviceRoutes } from '../modules/studio/routes/devices'
 import { desktopBrowserRoutes } from '../modules/studio/routes/desktop-browser'
 import { studioPluginRoutes } from '../modules/studio/routes/plugins'
 import './provider-store-adapter'
@@ -96,6 +107,9 @@ export function registerRoutes(app: any, authMiddleware: Array<(ctx: Context, ne
   app.use(modelGatewayMiddleware)
   app.use(healthRoutes.routes())
   app.use(authPublicRoutes.routes())
+  app.use(recoveryPublicRoutes.routes())
+  app.use(devicePublicRoutes.routes())
+  app.use(xiaozhiPublicRoutes.routes())
   app.use(mcuDevicePublicRoutes.routes())
   app.use(ttsRoutes.routes())
   app.use(apiDocsRoutes.routes())
@@ -111,6 +125,16 @@ export function registerRoutes(app: any, authMiddleware: Array<(ctx: Context, ne
 
   // --- Protected routes (auth required) ---
   app.use(authProtectedRoutes.routes())
+  app.use(usbRoutes.routes())
+  app.use(meetingASRRoutes.routes())
+  app.use(meetingStorageRoutes.routes())
+  app.use(knowledgeRoutes.routes())
+  app.use(scannerRoutes.routes())
+  app.use(realtimeModelRoutes.routes())
+  app.use(realtimeAgentRoutes.routes())
+  app.use(speechPracticeRoutes.routes())
+  app.use(xiaozhiProtectedRoutes.routes())
+  app.use(deviceRoutes.routes())
   app.use(studioAgentRoutes.routes())
   app.use(studioPluginRoutes.routes())
   app.use(desktopBrowserRoutes.routes())

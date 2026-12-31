@@ -6,6 +6,7 @@ export {
   issueAppJwt,
   issueModelRunJwt,
   issueUserJwt,
+  issueWeChatUserJwt,
   requireAdmin,
   requireAgentAccountLogin,
   requireSuperAdmin,

@@ -34,7 +34,6 @@ vi.mock('../../packages/server/src/modules/studio/services/person/task-chat', ()
 import { createRequestBodyParser } from '../../packages/server/src/modules/studio/middleware/request-body-parser'
 import { requireUserJwt, resolveUserProfile, signUserJwt } from '../../packages/server/src/modules/studio/middleware/auth'
 import { providerAccountMiddleware } from '../../packages/server/src/modules/studio/middleware/provider-account'
-import { PROVIDER_PRESETS } from '../../packages/server/src/modules/studio/contracts/providers'
 import { mediaRoutes } from '../../packages/server/src/modules/studio/routes/media'
 import { apiKeyImageGenerate } from '../../packages/server/src/modules/studio/controllers/media'
 import { configureProfileConfig } from '../../packages/server/src/modules/studio/public/profile-config'
@@ -110,11 +109,10 @@ async function generate(mode: string, extra = {}, user = 1, bound = user, boundP
   return ctx
 }
 
-it('uses the APIKey global endpoint once for default image generation', async () => {
-  const preset = PROVIDER_PRESETS.find(item => item.value === 'fun-codex')!
-  await writeFile(configPath(), YAML.dump({ providers: { 'fun-codex': { base_url: preset.base_url, api_key: 'image-fixture' } } }))
-  expect((await generate('text')).body.ok).toBe(true)
-  expect(http.mock.calls.map(([url]) => url)).toEqual(['https://ai.api.tm/v1/images/generations'])
+it('does not send image requests to a default third party without configuration', async () => {
+  await writeFile(configPath(), YAML.dump({ providers: {} }))
+  expect((await generate('text')).body.ok).not.toBe(true)
+  expect(http).not.toHaveBeenCalled()
 })
 
 it.each(['text', 'edit'])('routes a projected %s to the account upstream and saves only the final SSE image', async mode => {
@@ -218,7 +216,7 @@ it('uses the current account credential on a shared Profile and never falls back
 })
 
 it('keeps missing provider diagnostics and blocks a revoked projected credential', async () => {
-  expect((await generate('text')).body.code).toBe('missing_fun_codex_provider')
+  expect((await generate('text')).body.code).toBe('image_provider_not_configured')
   expect((await generate('edit', { provider: 'unknown' })).body.code).toBe('missing_apikey_image_provider')
   await project()
   const cfg = await readProfile()

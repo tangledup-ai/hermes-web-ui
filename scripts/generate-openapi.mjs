@@ -43,6 +43,18 @@ const openapi = {
 
 // Tag mappings based on route directories
 const tagMappings = {
+  'modules/studio/routes/realtime-agent.ts': { name: 'Realtime Agent', description: 'Realtime voice agent and terminal tools' },
+  'modules/studio/routes/speech-practice.ts': { name: 'Speech Practice', description: 'Practice recordings, analysis and reports' },
+  'modules/studio/routes/recovery.ts': { name: 'Recovery', description: 'Authenticated local recovery operations' },
+  'modules/studio/routes/usb.ts': { name: 'Usb', description: 'USB storage browsing and workspace import' },
+  'modules/studio/routes/meeting-asr.ts': { name: 'Meeting-Asr', description: 'Meeting transcription and speaker separation' },
+  'modules/studio/routes/meeting-storage.ts': { name: 'Meeting-Storage', description: 'Meeting recordings and saved analysis' },
+  'modules/studio/routes/knowledge.ts': { name: 'Knowledge', description: 'Knowledge vaults and document indexing' },
+  'modules/studio/routes/scanner.ts': { name: 'Scanner', description: 'Paper scanning and grading' },
+  'modules/studio/routes/realtime-model.ts': { name: 'Realtime-Model', description: 'Realtime model configuration' },
+  'modules/studio/routes/xiaozhi.ts': { name: 'Xiaozhi', description: 'XiaoZhi device provisioning and camera' },
+  'modules/studio/routes/devices.ts': { name: 'Devices', description: 'LAN discovery and paired peer tools' },
+
   'modules/studio/routes/person.ts': { name: 'Person', description: 'Account-owned assistant, independent memory, task execution, decisions and durable schedules' },
   'modules/studio/routes/device-sessions.ts': { name: 'Studio Devices', description: 'Local Desktop access to connected Studio sessions' },
   'modules/studio/routes/desktop-browser.ts': { name: 'Desktop Browser', description: 'Authenticated remote Desktop browser relay with explicit Desktop consent' },
@@ -2273,6 +2285,87 @@ for (const [method, path, tag, operationId, summary, properties, required] of co
 }
 openapi.paths['/api/studio/chat-run/runs'].post.responses['202'] = { description: 'Run accepted or queued; JSON includes status, session_id and available run_id/queue_id' }
 const pluginPage = { type: 'string', enum: ['chat', 'history'] }
+
+const meetingProfileSchema = { type: 'string', maxLength: 128 }
+const meetingSessionIdSchema = { type: 'string', minLength: 1, maxLength: 200 }
+const meetingAnalysisFields = {
+  profile: meetingProfileSchema,
+  agentType: { type: 'string', enum: ['ekko', 'hermes'], default: 'ekko',
+    description: 'Report runtime. Live analysis and titles use the configured text model.' },
+  provider: { type: 'string', minLength: 1, description: 'Provider ID from Model Configuration. Supply model with this field.' },
+  model: { type: 'string', minLength: 1, description: 'Model ID from the selected provider. Omit both fields to use the Profile default.' },
+}
+const meetingSceneSchema = { type: 'string', default: 'general' }
+const meetingTranscriptSchema = { type: 'string', minLength: 1 }
+const meetingAnalysisOperations = [
+  ['assist/start', 'Start live meeting analysis', ['sessionId'], {
+    sessionId: meetingSessionIdSchema, sceneTemplate: meetingSceneSchema, speechContext: { type: 'object' },
+  }, { type: 'object', required: ['status', 'sessionId', 'sceneTemplate', 'profile'], properties: {
+    status: { type: 'string', enum: ['started'] }, sessionId: meetingSessionIdSchema,
+    sceneTemplate: meetingSceneSchema, profile: meetingProfileSchema,
+  } }],
+  ['report/stream', 'Generate a meeting report', ['sessionId', 'transcript'], {
+    sessionId: meetingSessionIdSchema, transcript: meetingTranscriptSchema, sceneTemplate: meetingSceneSchema,
+  }, { type: 'string' }],
+  ['title', 'Suggest a meeting title', ['transcript'], {
+    transcript: meetingTranscriptSchema,
+  }, { type: 'object', required: ['title'], properties: { title: { type: 'string', nullable: true, maxLength: 40 } } }],
+]
+for (const [suffix, summary, required, fields, result] of meetingAnalysisOperations) {
+  const operation = openapi.paths[`/api/studio/meeting-asr/${suffix}`].post
+  const stream = suffix === 'report/stream'
+  operation.summary = summary
+  operation.requestBody = { required: true, content: { 'application/json': { schema: {
+    type: 'object', properties: { ...fields, ...meetingAnalysisFields }, required,
+    anyOf: [{ required: ['provider', 'model'] }, { not: { anyOf: [{ required: ['provider'] }, { required: ['model'] }] } }],
+  } } } }
+  operation.responses['200'] = {
+    description: stream
+      ? 'SSE data frames contain {text} chunks, {fallback: true} to reset text after a Hermes fallback, or {error: {message, type}}. A successful stream ends with [DONE].'
+      : 'JSON result',
+    content: { [stream ? 'text/event-stream' : 'application/json']: { schema: result } },
+  }
+  operation.responses['403'] = { description: 'Profile access denied' }
+}
+
+const transcriptionSettingFields = {
+  asrProvider: { type: 'string', enum: ['dashscope', 'minimax'] },
+  ...Object.fromEntries([
+    'asrModel', 'paraformerModel', 'paraformerWsUrl', 'paraformerLanguageHints',
+    'minimaxAsrModel', 'minimaxBaseUrl', 'ossBucket', 'ossEndpoint', 'ossPathPrefix',
+  ].map(name => [name, { type: 'string', maxLength: 300 }])),
+}
+const transcriptionSettingFlags = Object.fromEntries([
+  'saved', 'dashscopeKeyConfigured', 'minimaxKeyConfigured', 'ossAccessKeyIdConfigured',
+  'ossAccessKeySecretConfigured', 'ossConfigured',
+].map(name => [name, { type: 'boolean', readOnly: true }]))
+const transcriptionSettingProperties = { ...transcriptionSettingFields, ...transcriptionSettingFlags }
+const transcriptionSettings = openapi.paths['/api/studio/models/meeting-transcription']
+for (const method of ['get', 'put']) {
+  const operation = transcriptionSettings[method]
+  operation.summary = method === 'get' ? 'Read meeting transcription settings' : 'Update meeting transcription settings'
+  operation.description = 'Meeting transcription provider, model, storage configuration, and credential availability for the selected Profile.'
+  operation.parameters = [
+    { name: 'profile', in: 'query', schema: meetingProfileSchema, description: 'Authorized Profile. Omit to use your active or default Profile.' },
+  ]
+  operation.responses['200'] = { description: 'Effective transcription settings', content: { 'application/json': { schema: {
+    type: 'object', required: ['setting'], properties: { setting: {
+      type: 'object', required: Object.keys(transcriptionSettingProperties), properties: transcriptionSettingProperties,
+    } },
+  } } } }
+  operation.responses['403'] = { description: 'Profile access denied or custom endpoint requires super administrator access' }
+}
+transcriptionSettings.put.requestBody = { required: true, content: { 'application/json': { schema: {
+  type: 'object', properties: {
+    ...transcriptionSettingFields,
+    ...Object.fromEntries(['dashscopeApiKey', 'minimaxApiKey', 'ossAccessKeyId', 'ossAccessKeySecret'].map(name => [name, {
+      type: 'string', maxLength: 1000, writeOnly: true,
+      description: 'Omit to retain the existing credential. Use an empty string to clear it.',
+    }])),
+    migrateLegacy: { type: 'boolean', description: 'Import missing fields without overwriting existing Profile settings.' },
+  },
+} } } }
+
 const pluginOperations = [
   ['get', '/page-scripts', 'listPluginPageScripts', 'List enabled installed scripts for the current chat or history detail', null],
   ['post', '/{id}/page-bundle', 'readPluginPageBundle', 'Read the installed page module for the current package instance', { instance: { type: 'string' }, page: pluginPage }],

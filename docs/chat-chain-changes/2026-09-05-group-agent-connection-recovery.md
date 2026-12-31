@@ -1,3 +1,10 @@
+---
+date: 2026-10-08
+feature: Group agent reconnect isolation
+impact: Dedicated sockets rejoin rooms after reconnect without relay transport interference.
+commit: 0d7c6c3e97742f6429f26f6312e7bb3a5d6eec87
+---
+
 # Group Agent connection isolation and recovery
 
 Group Agent sockets now use their own Socket.IO manager. Previously the first

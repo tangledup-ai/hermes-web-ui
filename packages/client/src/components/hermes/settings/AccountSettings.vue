@@ -6,8 +6,9 @@ import { NButton, NInput, NModal, NForm, NFormItem, NPopconfirm, useMessage } fr
 import { useI18n } from "vue-i18n";
 import { changePassword, changeUsername, fetchLockedIps, unlockSpecificIp, unlockAllIps, updateMyAvatar, resetMyAvatar } from "@/api/studio/auth";
 import type { LockedIp } from "@/api/studio/auth";
+import WeChatAccountSettings from "@/components/auth/WeChatAccountSettings.vue";
 import ProfileAvatar from "@/components/hermes/profiles/ProfileAvatar.vue";
-import boring from "boring-avatars-vanilla";
+import { quantAvatar } from "@/utils/quant-avatar";
 
 const { t } = useI18n();
 const message = useMessage();
@@ -91,8 +92,7 @@ async function handleRandomAvatar() {
       ? crypto.randomUUID()
       : Math.random().toString(36).slice(2)
     const seed = `${username.value || 'default'}-${Date.now()}-${randomPart}`
-    const svg = boring({ name: seed, variant: 'beam' })
-    const dataUrl = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svg)))
+    const dataUrl = quantAvatar(seed)
     await updateMyAvatar({ type: 'image', dataUrl, seed })
     avatar.value = { type: 'image', dataUrl, seed }
     message.success(t('settings.userAvatar.saveSuccess'))
@@ -274,6 +274,8 @@ onMounted(() => { loadLockedIps(); });
         </div>
       </div>
     </div>
+
+    <WeChatAccountSettings />
 
     <!-- Locked IPs management -->
     <div class="locked-ips-section">

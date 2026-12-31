@@ -4,6 +4,9 @@ import { fileURLToPath } from 'url'
 import { createRequire } from 'node:module'
 import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'fs'
 
+import { assertTerminalRuntimeBundle } from './verify-terminal-runtime.mjs'
+import { precompressClientAssets } from './precompress-client-assets.mjs'
+
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const pkg = JSON.parse(readFileSync(resolve(rootDir, 'package.json'), 'utf-8'))
 const version = pkg.version
@@ -29,6 +32,13 @@ await esbuild.build({
   logLevel: 'info',
 })
 
+assertTerminalRuntimeBundle(resolve(serverOutDir, 'index.js'), 'dist/server/index.js')
+
+const clientAssetStats = precompressClientAssets(resolve(rootDir, 'dist/client'))
+if (clientAssetStats.files) {
+  console.log(`[build-server] precompressed ${clientAssetStats.files} client assets (${(clientAssetStats.bytes / 1024 / 1024).toFixed(1)} MiB of gzip variants)`)
+}
+
 const bridgeOutDir = resolve(serverOutDir, 'agent-bridge', 'python')
 const bridgeSrcDir = resolve(rootDir, 'packages/server/src/modules/hermes/services/bridge/python')
 mkdirSync(bridgeOutDir, { recursive: true })
@@ -48,6 +58,37 @@ cpSync(
   resolve(rootDir, 'docs/openapi.json'),
   resolve(serverOutDir, 'openapi.json'),
 )
+
+// Bundle the meeting-asr Python backend (FastAPI app + requirements) into
+// dist/server/python-backend/ + dist/server/requirements.txt, matching the
+// runtime layout that packages/server/src/modules/studio/services/meeting-asr/index.ts
+// expects via __dirname. Skip the platform-specific .venv/ and __pycache__/
+// artifacts that ship on the dev machine but cannot run on the target
+// device. The on-device runtime rebuilds .venv from requirements.txt via
+// ensureVirtualEnv().
+const meetingAsrSrcRoot = resolve(rootDir, 'packages/server/src/modules/studio/services/meeting-asr')
+const meetingAsrPythonSrc = resolve(meetingAsrSrcRoot, 'python-backend')
+const meetingAsrPythonOut = resolve(serverOutDir, 'python-backend')
+if (existsSync(meetingAsrPythonSrc)) {
+  rmSync(meetingAsrPythonOut, { recursive: true, force: true })
+  mkdirSync(meetingAsrPythonOut, { recursive: true })
+  cpSync(meetingAsrPythonSrc, meetingAsrPythonOut, {
+    recursive: true,
+    filter: (src) => {
+      const base = src.split(/[\\/]/).pop() || ''
+      if (base === '.venv' || base === '__pycache__') return false
+      if (base.endsWith('.pyc')) return false
+      return true
+    },
+  })
+}
+const requirementsSrc = resolve(meetingAsrSrcRoot, 'requirements.txt')
+if (existsSync(requirementsSrc)) {
+  cpSync(requirementsSrc, resolve(serverOutDir, 'requirements.txt'))
+}
+if (existsSync(meetingAsrPythonOut)) {
+  console.log('[build-server] meeting-asr python-backend bundled into dist/server/')
+}
 
 const builtinPluginsOutDir = resolve(rootDir, 'dist/plugins/builtin')
 rmSync(builtinPluginsOutDir, { recursive: true, force: true })

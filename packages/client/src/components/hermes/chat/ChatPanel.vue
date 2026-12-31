@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { agentSupportsSurface, agentSupportsAskPermission, agentSupportsSessionModelSwitching } from "@/utils/agent-catalog"
+import { isPluginEnabled } from '@/plugins/types'
 import { agentMetadata, isNativeCodingAgent, isGlobalOnlyCodingAgent, isPluginAgentId } from '@/utils/agent-catalog'
 import SessionListSidebar from "./SessionListSidebar.vue"
 import SessionBatchArchiveDialog, { type ArchiveItem } from "./SessionBatchArchiveDialog.vue"
@@ -62,14 +63,8 @@ import ChatInput from "./ChatInput.vue";
 import NewChatAgentCards from "./NewChatAgentCards.vue";
 import NewChatPage from "./NewChatPage.vue";
 import { prepareAgentDeployment, type AgentDeploymentController } from "./agentDeployment.mjs";
-import RealtimeVoiceStage from "./RealtimeVoiceStage.vue";
-import ConversationMonitorPane from "./ConversationMonitorPane.vue";
-import MessageList from "./MessageList.vue";
 import SessionListItem from "./SessionListItem.vue";
 import ListActionsMenu from "@/components/layout/ListActionsMenu.vue";
-import OutlinePanel from "./OutlinePanel.vue";
-import ChatToolsPanel from "./ChatToolsPanel.vue";
-import SubagentStreamPanel from "./SubagentStreamPanel.vue";
 import { chatSessionAgentAvatar } from "@/utils/chat-agent-avatar";
 import { isHermesSession } from "@/utils/hermes/session-agent";
 import { isDirectChatPermissionSurface } from '../../../../../shared/agent-permission';
@@ -106,6 +101,21 @@ const props = withDefaults(defineProps<{
 });
 
 provide('hermesWorkspaceFilePreview', true);
+const GradingScannerPanel = defineAsyncComponent(() => import('@/plugins/grading/GradingScannerPanel.vue'));
+const gradingMode = computed(() => ['grading', 'grading-batch'].includes(String(route.query.mode))
+  && isPluginEnabled('scanner', false) && isPluginEnabled('paper-grading', false));
+function closeGradingMode() { void router.replace({ query: { ...route.query, mode: undefined } }); }
+async function handleGradingSendToAgent(payload: { image: string; ocrText: string; studentName?: string; scanId?: string }) {
+  if (!payload.image) return;
+  const response = await fetch(payload.image);
+  const blob = await response.blob();
+  const file = new File([blob], `${payload.studentName || 'scan'}.jpg`, { type: blob.type || 'image/jpeg' });
+  const attachment: Attachment = { id: crypto.randomUUID(), name: file.name, type: file.type, size: file.size, url: URL.createObjectURL(file), file };
+  const hint = payload.scanId ? `\n\nscanId: ${payload.scanId}. Use paper-grading tools and save annotations to this scan.` : '';
+  await chatStore.sendMessage((payload.ocrText || t('grading.chatHint')) + hint, [attachment]);
+  message.success(t('grading.sendToAgentDone'));
+}
+
 
 const SessionTasksDrawer = defineAsyncComponent(async () => (await import('@/components/hermes/tasks/SessionTasksDrawer.vue')).default);
 const ConnectionsPanel = defineAsyncComponent(async () => (await import('@/components/hermes/connections/ConnectionsPanel.vue')).default);
@@ -113,6 +123,12 @@ const AgentManagerPanel = defineAsyncComponent(async () => (await import('@/view
 const ModelsPanel = defineAsyncComponent(async () => (await import('@/views/hermes/ModelsView.vue')).default);
 const WorkspaceDiffPreview = defineAsyncComponent(async () => (await import('@/components/hermes/files/WorkspaceDiffPreview.vue')).default);
 const FilePreview = defineAsyncComponent(async () => (await import('@/components/hermes/files/FilePreview.vue')).default);
+const MessageList = defineAsyncComponent(() => import('./MessageList.vue'));
+const OutlinePanel = defineAsyncComponent(() => import('./OutlinePanel.vue'));
+const ChatToolsPanel = defineAsyncComponent(() => import('./ChatToolsPanel.vue'));
+const SubagentStreamPanel = defineAsyncComponent(() => import('./SubagentStreamPanel.vue'));
+const ConversationMonitorPane = defineAsyncComponent(() => import('./ConversationMonitorPane.vue'));
+const RealtimeVoiceStage = defineAsyncComponent(() => import('./RealtimeVoiceStage.vue'));
 
 const chatStore = useChatStore();
 const sessionStates = useSessionReadState(() => props.contentMode === 'chat' && !chatStore.isLoadingMessages ? chatStore.activeSessionId : null);
@@ -146,6 +162,8 @@ const activeSessionSupportsPersistence = computed(() =>
   Boolean(chatStore.activeSession && !chatStore.activeSession.isLocalOnly),
 );
 const showRealtimeVoice = ref(false);
+const localRealtimeMode = ref<'omni' | 'practice' | null>(null);
+const LocalRealtimeLauncher = defineAsyncComponent(() => import('./LocalRealtimeLauncher.vue'));
 const messageListRef = ref<InstanceType<typeof MessageList> | null>(null);
 const messageSelectionActionsTarget = ref<HTMLElement | null>(null);
 const chatInputRef = ref<(InstanceType<typeof ChatInput> & {
@@ -954,7 +972,7 @@ function loadNewChatAgent(): "hermes" | ChatCodingAgentId {
 let preferredNewChatAgent = loadNewChatAgent();
 const newChatAgent = ref<"hermes" | ChatCodingAgentId>(preferredNewChatAgent);
 const newChatAgentMode = ref<"global" | "scoped">("scoped");
-const newChatPermissionMode = ref<"full_access" | "ask">("full_access");
+const newChatPermissionMode = ref<"full_access" | "ask">("ask");
 const newChatProfile = ref<string>("default");
 const newChatProvider = ref<string>("");
 const newChatModel = ref<string>("");
@@ -1460,7 +1478,7 @@ async function openNewChatPage(options: { preserveSidebar?: boolean } = {}) {
   preferredNewChatAgent = saved?.agent || loadNewChatAgent();
   selectPreferredNewChatAgent();
   newChatAgentMode.value = saved?.mode || "scoped";
-  newChatPermissionMode.value = "full_access";
+  newChatPermissionMode.value = "ask";
   newChatAgentPreset.value = saved?.agentPreset;
   newChatReasoningEffort.value = saved?.reasoningEffort || "";
   newChatNativeSelections.value = saved?.nativeModels || {};
@@ -3264,6 +3282,10 @@ watch(newChatRequested, (requested) => {
           @dragleave="handleChatDragLeave"
           @drop="handleChatDrop"
         >
+          <aside v-if="gradingMode" class="chat-grading-scanner" :aria-label="t('grading.title')">
+            <NButton size="small" @click="closeGradingMode">{{ t('grading.close') }}</NButton>
+            <GradingScannerPanel :session-id="chatStore.activeSessionId" :send-to-agent="handleGradingSendToAgent" />
+          </aside>
           <div ref="chatMainContentRef" class="chat-main-content" data-agent-deployment-surface
             :data-agent-deployment-session="chatStore.activeSessionId || ''"
             :data-agent-deployment-active="currentMode === 'chat' && !showNewChatPage"
@@ -3356,6 +3378,7 @@ watch(newChatRequested, (requested) => {
             </NewChatPage>
             <template v-else>
             <MessageList
+              v-if="chatStore.activeSessionId"
               ref="messageListRef"
               :selection-actions-target="messageSelectionActionsTarget"
               :approval-portal-to-body="showRealtimeVoice"
@@ -3369,6 +3392,7 @@ watch(newChatRequested, (requested) => {
               :permission-disabled="savingActivePermission"
               :send-disabled="savingActivePermission"
               @update:permission-mode="changeActivePermissionMode"
+              class="session-composer"
               :model-label="activeSessionModelLabel"
               :model-disabled="!activeSessionCanSwitchModel"
               :native-reasoning-efforts="activeSessionUsesGlobalCodingAgentConfig ? activeSessionNativeReasoningEfforts : undefined"
@@ -3378,6 +3402,8 @@ watch(newChatRequested, (requested) => {
               :persist-draft="composerPersistDraft"
               @model-click="handleHeaderModelClick"
               @voice-click="openRealtimeVoice"
+              @omni-click="localRealtimeMode = 'omni'"
+              @practice-click="localRealtimeMode = 'practice'"
             >
               <template #before-context-usage>
                 <div ref="messageSelectionActionsTarget" />
@@ -3448,6 +3474,7 @@ watch(newChatRequested, (requested) => {
       </template>
     </div>
     <Teleport to="body">
+      <LocalRealtimeLauncher v-if="localRealtimeMode" :mode="localRealtimeMode" @close="localRealtimeMode = null" />
       <RealtimeVoiceStage
         v-if="showRealtimeVoice"
         @close="closeRealtimeVoice"
@@ -3812,6 +3839,18 @@ watch(newChatRequested, (requested) => {
   }
 }
 
+.chat-grading-scanner {
+  order: 1;
+  flex: 0 1 46%;
+  min-width: 280px;
+  min-height: 0;
+  overflow: auto;
+  border-inline-start: 1px solid var(--border-color);
+}
+@media (max-width: 768px) {
+  .chat-content-wrapper:has(.chat-grading-scanner) { flex-direction: column; }
+  .chat-grading-scanner { flex-basis: 45%; min-width: 0; border-inline-start: 0; border-top: 1px solid var(--border-color); }
+}
 .chat-content-wrapper {
   flex: 1;
   display: flex;
@@ -3839,6 +3878,10 @@ watch(newChatRequested, (requested) => {
   flex-direction: column;
   min-width: 0;
   background-color: var(--theme-content-bg, $bg-main-surface);
+}
+
+.session-composer {
+  margin-block-start: auto;
 }
 
 .chat-header {
@@ -4021,7 +4064,7 @@ watch(newChatRequested, (requested) => {
     top: 0;
     right: 0;
     bottom: 0;
-    z-index: 70;
+    z-index: 90;
     left: 0;
     width: 100% !important;
     max-width: 100vw !important;

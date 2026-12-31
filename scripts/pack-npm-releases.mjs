@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-// Build once, then pack both identities without changing the source manifest.
+// Pack the independent distribution without rewriting its package identity.
 export function packNpmReleases(rootDir, outputDir, npmCli = process.env.npm_execpath) {
   if (!npmCli) throw new Error('Run this script with npm run pack:npm -- <output-directory>')
   const pkg = JSON.parse(readFileSync(join(rootDir, 'package.json'), 'utf8'))
-  if (pkg.name !== 'ekko-studio' || pkg.private) throw new Error('Expected the public ekko-studio source package')
+  if (pkg.name !== '@quanthermes/hermes-web-ui' || pkg.private) throw new Error('Expected the public @quanthermes/hermes-web-ui source package')
   const required = ['package.json', 'LICENSE', 'dist/client/index.html', 'dist/server/index.js',
     'bin/plugin-development.mjs', 'bin/studio-home.mjs', 'dist/plugin-sdk/package.json', 'dist/plugin-sdk/src/index.ts',
     'dist/plugin-sdk/docs/STUDIO_CTX.md', 'dist/plugin-sdk/harness/project.mjs', 'dist/plugin-sdk/template/AGENTS.md',
@@ -20,9 +20,9 @@ export function packNpmReleases(rootDir, outputDir, npmCli = process.env.npm_exe
   const stagingRoot = mkdtempSync(join(tmpdir(), 'ekko-npm-releases-'))
   try {
     const packages = []
-    for (const name of ['ekko-studio', 'hermes-web-ui']) {
+    for (const name of [pkg.name]) {
       const staging = join(stagingRoot, name)
-      mkdirSync(staging)
+      mkdirSync(staging, { recursive: true })
       for (const path of ['bin', 'dist', 'README.md', 'LICENSE']) {
         cpSync(join(rootDir, path), join(staging, path), { recursive: true })
       }

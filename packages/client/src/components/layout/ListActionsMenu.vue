@@ -85,8 +85,9 @@ function select(key: string) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 34px;
+  flex: none;
+  width: var(--sidebar-action-size, 34px);
+  height: var(--sidebar-action-size, 34px);
   padding: 0;
   border: 0;
   border-radius: $radius-sm;

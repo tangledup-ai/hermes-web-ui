@@ -3,7 +3,6 @@
  * Synced from hermes-agent hermes_cli/models.py _PROVIDER_MODELS.
  */
 
-import { APIKEY_ORIGIN } from './api-relay'
 
 export const RETIRED_PROVIDER_MESSAGE = 'OpenCode Free is no longer supported. Use OpenCode Zen or OpenCode Go with an API key.'
 
@@ -52,36 +51,6 @@ export interface ProviderPreset {
 }
 
 export const PROVIDER_PRESETS: ProviderPreset[] = [
-  {
-    label: 'Codex-apikey.fan',
-    value: 'fun-codex',
-    builtin: true,
-    base_url: `${APIKEY_ORIGIN}/v1`,
-    api_mode: 'codex_responses',
-    catalog_api_mode: 'codex_responses',
-    models: [
-      'gpt-5.5',
-      'gpt-5.4',
-      'gpt-5.4-mini',
-      'gpt-5.3-codex',
-      'gpt-5.3-codex-spark',
-    ],
-  },
-  {
-    label: 'Claude-apikey.fan',
-    value: 'fun-claude',
-    builtin: true,
-    base_url: APIKEY_ORIGIN,
-    api_mode: "anthropic_messages",
-    catalog_api_mode: "anthropic_messages",
-    models: [
-      'claude-opus-4-8',
-      'claude-opus-4-7',
-      'claude-opus-4-6',
-      'claude-sonnet-4-6',
-      'claude-haiku-4-5'
-    ],
-  },
   {
     label: 'LM Studio',
     value: 'lmstudio',

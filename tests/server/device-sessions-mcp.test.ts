@@ -105,7 +105,9 @@ it('previews recent turns but imports a complete, separate local session through
   const call = client(ready.owner)
   const limited = client(ready.limited)
   const args = { device_id, session_id }
-  expect((await call()).tools.map((t: any) => t.name)).toEqual(['list', 'sessions_list', 'session_get', 'session_import', 'terminal_open', 'terminal_exec', 'terminal_close'].map(n => 'ekko_studio_devices_' + n))
+  expect((await call()).tools.map((t: any) => t.name)).toEqual(['ekko_studio_devices_toolset'])
+  const catalog = await call('toolset', { action: 'list' })
+  expect(catalog.operations.map((t: any) => t.name)).toEqual(expect.arrayContaining(['list', 'sessions_list', 'session_get', 'session_import', 'terminal_open', 'terminal_exec', 'terminal_close'].map(n => 'ekko_studio_devices_' + n)))
   expect(await limited('list')).toMatchObject({ isError: true })
   expect(await call('list', { url: 'https://untrusted.invalid' })).toMatchObject({ isError: true })
   expect(await call('session_get', { ...args, session_id: '../other' })).toMatchObject({ isError: true })

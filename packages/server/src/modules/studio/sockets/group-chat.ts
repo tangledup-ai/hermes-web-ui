@@ -1,4 +1,9 @@
 import { bindProviderSocket } from '../public/provider-account'
+import { DiscussionRunner, type DiscussionRow, type DiscussionStartInput, type DiscussionState } from '../services/group-chat/discussion'
+import { DocumentPipelineService } from '../services/group-chat/document-pipeline'
+import { DOCUMENT_REPORT_TOOL_NAME } from '../services/group-chat/document-reading-context'
+import { reconcileOrphanGroupDocuments } from '../services/group-chat/document-reconciliation'
+import { updateDocumentStatus } from '../repositories/document-store'
 import { getGroupMessageSelection, deleteGroupMessages, groupMessageDeletionError } from '../repositories/group-message-deletion'
 import { registerAppEventState, publishAppState, stateEvent, planStateEvent } from '../services/webhooks/app-event-state'
 import type { BusinessEvent } from '../services/webhooks/business-events'
@@ -1943,7 +1948,8 @@ export class ChatStorage {
         const agentCache = new Map<string, RoomAgent | null>()
         const roomCache = new Map<string, RoomInfo | undefined>()
         return sliceGroupMessagesCanonical(
-            rows.map(row => this.mapStoredMessageRow(row, agentCache, roomCache)),
+            rows.filter(row => row.tool_name !== DOCUMENT_REPORT_TOOL_NAME)
+                .map(row => this.mapStoredMessageRow(row, agentCache, roomCache)),
             cutoff,
         ).messages
     }
@@ -2033,6 +2039,15 @@ export class ChatStorage {
     getMessageCount(roomId: string): number {
         const row = this.db()?.prepare(
             'SELECT COUNT(*) as total FROM gc_messages WHERE roomId = ?'
+        ).get(roomId) as { total: number } | undefined
+        return row?.total || 0
+    }
+
+    getSubstantiveMessageCount(roomId: string): number {
+        const row = this.db()?.prepare(
+            `SELECT COUNT(*) as total FROM gc_messages
+             WHERE roomId = ? AND role <> 'tool'
+               AND (role <> 'assistant' OR TRIM(IFNULL(content, '')) <> '')`
         ).get(roomId) as { total: number } | undefined
         return row?.total || 0
     }
@@ -2866,6 +2881,82 @@ export class ChatStorage {
         )
     }
 
+    getDiscussionByRoom(roomId: string): DiscussionRow | null {
+        const row = this.db()?.prepare(
+            `SELECT id, roomId, goal, agentOrder, reporterId, maxRounds, maxMessages, minRounds,
+                    judgeProfile, judgeProvider, judgeModel, judgeApiMode,
+                    status, currentRound, judgeNotes, reportMessageId, summaryFilePath, deliverables, lastError, createdAt, updatedAt
+             FROM gc_discussions WHERE roomId = ? ORDER BY createdAt DESC LIMIT 1`
+        ).get(roomId) as Partial<DiscussionRow> | undefined
+        return row && row.id ? (row as DiscussionRow) : null
+    }
+
+    /** Every discussion row across all rooms (used for the global discussion
+     *  concurrency cap). */
+    listDiscussions(): DiscussionRow[] {
+        const rows = this.db()?.prepare(
+            `SELECT id, roomId, goal, agentOrder, reporterId, maxRounds, maxMessages, minRounds,
+                    judgeProfile, judgeProvider, judgeModel, judgeApiMode,
+                    status, currentRound, judgeNotes, reportMessageId, summaryFilePath, deliverables, lastError, createdAt, updatedAt
+             FROM gc_discussions`
+        ).all() as Partial<DiscussionRow>[] | undefined
+        return (rows || []).filter(row => row && row.id).map(row => row as DiscussionRow)
+    }
+
+    saveDiscussion(row: DiscussionRow): void {
+        this.db()?.prepare(
+            `INSERT INTO gc_discussions (
+                id, roomId, goal, agentOrder, reporterId, maxRounds, maxMessages, minRounds,
+                judgeProfile, judgeProvider, judgeModel, judgeApiMode,
+                status, currentRound, judgeNotes, reportMessageId, summaryFilePath, deliverables, lastError, createdAt, updatedAt
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(roomId) DO UPDATE SET
+                id = excluded.id,
+                goal = excluded.goal,
+                agentOrder = excluded.agentOrder,
+                reporterId = excluded.reporterId,
+                maxRounds = excluded.maxRounds,
+                maxMessages = excluded.maxMessages,
+                minRounds = excluded.minRounds,
+                judgeProfile = excluded.judgeProfile,
+                judgeProvider = excluded.judgeProvider,
+                judgeModel = excluded.judgeModel,
+                judgeApiMode = excluded.judgeApiMode,
+                status = excluded.status,
+                currentRound = excluded.currentRound,
+                judgeNotes = excluded.judgeNotes,
+                reportMessageId = excluded.reportMessageId,
+                summaryFilePath = excluded.summaryFilePath,
+                deliverables = excluded.deliverables,
+                lastError = excluded.lastError,
+                createdAt = excluded.createdAt,
+                updatedAt = excluded.updatedAt`
+        ).run(
+            row.id, row.roomId, row.goal, row.agentOrder, row.reporterId, row.maxRounds, row.maxMessages, row.minRounds,
+            row.judgeProfile, row.judgeProvider, row.judgeModel, row.judgeApiMode,
+            row.status, row.currentRound, row.judgeNotes, row.reportMessageId, row.summaryFilePath, row.deliverables, row.lastError, row.createdAt, row.updatedAt,
+        )
+    }
+
+    updateDiscussion(roomId: string, fields: Partial<DiscussionRow>): void {
+        const keys = Object.keys(fields).filter(key => key !== 'id' && key !== 'roomId' && key !== 'createdAt')
+        if (!keys.length) return
+        const db = this.db()
+        if (!db) return
+        const set = keys.map(key => `${key} = ?`).join(', ')
+        const values: unknown[] = keys.map(key => (fields as Record<string, unknown>)[key])
+        db.prepare(`UPDATE gc_discussions SET ${set} WHERE roomId = ?`).run(...values as any[], roomId)
+    }
+
+    markDiscussionsFailed(statuses: string[]): void {
+        const db = this.db()
+        if (!db || !statuses.length) return
+        const placeholders = statuses.map(() => '?').join(', ')
+        db.prepare(
+            `UPDATE gc_discussions SET status = 'failed', updatedAt = ? WHERE status IN (${placeholders})`
+        ).run(Date.now(), ...statuses)
+    }
+
     saveRoomSummaryIfCurrent(
         summary: GroupRoomSummary,
         expectedGeneration: number,
@@ -3095,6 +3186,7 @@ export class ChatStorage {
             db.prepare('DELETE FROM gc_context_snapshots WHERE roomId = ?').run(roomId)
             db.prepare('DELETE FROM gc_summary_reviews WHERE roomId = ?').run(roomId)
             db.prepare('DELETE FROM gc_room_summaries WHERE roomId = ?').run(roomId)
+            db.prepare('DELETE FROM gc_discussions WHERE roomId = ?').run(roomId)
             db.prepare('DELETE FROM gc_rooms WHERE id = ?').run(roomId)
         })
     }
@@ -3294,6 +3386,8 @@ export class GroupChatServer {
     /** Map: socket.id → numeric users.id from the web UI auth (for avatar resolution) */
     private socketAuthUserIdMap = new Map<string, number>()
     readonly agentClients = new AgentClients()
+    private discussionRunner: DiscussionRunner
+    private documentPipeline: DocumentPipelineService
     private roomSummaryService: GroupRoomSummaryService
     private summaryReviewService: GroupSummaryReviewService
     private messageRoutingService: GroupMessageRoutingService
@@ -3432,6 +3526,9 @@ export class GroupChatServer {
         const servers = Array.isArray(httpServers) ? httpServers : [httpServers]
 
         this.io = new Server(servers[0], {
+            // Bootstrap owns other upgrade paths, including the voice proxy
+            // which may wait for the ASR child to start before replying.
+            destroyUpgrade: false,
             cors: { origin: createSocketIoCorsOrigin(config.corsOrigins) },
             maxHttpBufferSize: 2_000_000,
             allowRequest: (req, callback) => {
@@ -3522,7 +3619,7 @@ export class GroupChatServer {
         })
         const messageRoutingService = new GroupMessageRoutingService(this.storage, decision => {
             this.nsp.to(decision.roomId).emit('message_routing_updated', decision)
-            if (decision.status === 'queued' && decision.targetAgentId) {
+            if (decision.status === 'queued' && decision.targetAgentId && !this.isRoomDiscussionRunning(decision.roomId)) {
                 this.broadcastExecutionQueue(decision.roomId)
                 const source = this.storage.getMessage(decision.messageId)
                 if (source) void this.agentClients.processMentions(decision.roomId, {
@@ -3542,6 +3639,25 @@ export class GroupChatServer {
             this.agentClients.getAgent(roomId, agentId)?.connected === true
         )
         this.agentClients.setRoomSummaryService(this.roomSummaryService)
+        this.discussionRunner = new DiscussionRunner({
+            storage: this.storage,
+            agentClients: this.agentClients,
+            roomSummaryService: this.roomSummaryService,
+            emitSystemMessage: (roomId, content) => this.emitDiscussionSystemMessage(roomId, content),
+            broadcast: (roomId, state) => this.nsp.to(roomId).emit('discussion_update', state),
+            onAgentStatus: (roomId, agentName, status) => this.broadcastDiscussionActivity(roomId, agentName, status),
+        })
+        this.discussionRunner.recoverInterrupted()
+        this.documentPipeline = new DocumentPipelineService({
+            onDocumentReady: (roomId, payload) => this.nsp.to(roomId).emit('document_ready', payload),
+            onProgress: (roomId, payload) => this.nsp.to(roomId).emit('reading_progress', payload),
+            onReport: (roomId, fileId, report) => void this.emitDocumentReport(roomId, fileId, report),
+        })
+        setImmediate(() => {
+            try { reconcileOrphanGroupDocuments() }
+            catch (error) { logger.warn({ err: error }, '[GroupChat] document reconciliation failed') }
+        })
+
         this.agentClients.setActivityBroadcaster((roomId, agentName, status, runId, agentSessionId) => {
             let roomStatuses = this.contextStatusState.get(roomId)
             if (status === 'ready') {
@@ -3734,6 +3850,84 @@ export class GroupChatServer {
 
     getRoomSummaryService(): GroupRoomSummaryService {
         return this.roomSummaryService
+    }
+
+    getDocumentPipelineService(): DocumentPipelineService {
+        return this.documentPipeline
+    }
+
+    /** Persist the document pipeline final report as a tagged message + broadcast. */
+    private async emitDocumentReport(roomId: string, fileId: string, reportText: string): Promise<void> {
+        try {
+            const saved = this.storage.saveMessageAndRefreshRoom({
+                id: this.generateId(),
+                roomId,
+                senderId: `document:${fileId}`,
+                senderName: '文档整理',
+                content: reportText,
+                timestamp: Date.now(),
+                role: 'tool',
+                tool_name: DOCUMENT_REPORT_TOOL_NAME,
+            })
+            this.nsp.to(roomId).emit('message', saved.message)
+            this.nsp.to(roomId).emit('room_updated', { roomId, totalTokens: saved.totalTokens })
+            updateDocumentStatus(fileId, 'done', { report_message_id: saved.message.id })
+            this.nsp.to(roomId).emit('document_report', { fileId, messageId: saved.message.id })
+        } catch (err) {
+            logger.warn({ err, roomId }, `[DocumentPipeline] failed to emit report: ${err instanceof Error ? err.message : String(err)}`)
+        }
+    }
+
+    isRoomDiscussionRunning(roomId: string): boolean {
+        return this.discussionRunner?.isActive(roomId) ?? false
+    }
+
+    startDiscussion(roomId: string, input: DiscussionStartInput): Promise<DiscussionState> {
+        return this.discussionRunner.start(roomId, input)
+    }
+
+    getDiscussion(roomId: string): DiscussionState | null {
+        return this.discussionRunner.getState(roomId)
+    }
+
+    stopDiscussion(roomId: string): Promise<DiscussionState> {
+        return this.discussionRunner.stop(roomId)
+    }
+
+    /** Track + broadcast which agent is actively replying (lights up avatars).
+     *  Shared by the @-mention routing path and the discussion runner. */
+    private broadcastDiscussionActivity(roomId: string, agentName: string, status: 'compressing' | 'replying' | 'ready'): void {
+        let roomStatuses = this.contextStatusState.get(roomId)
+        if (status === 'ready') {
+            roomStatuses?.delete(agentName)
+            if (roomStatuses?.size === 0) this.contextStatusState.delete(roomId)
+        } else {
+            if (!roomStatuses) {
+                roomStatuses = new Map()
+                this.contextStatusState.set(roomId, roomStatuses)
+            }
+            roomStatuses.set(agentName, { agentName, status })
+        }
+        this.nsp.to(roomId).emit('context_status', { roomId, agentName, status })
+    }
+
+    /** Persist a system-style message into the room transcript (judge notes, etc). */
+    private async emitDiscussionSystemMessage(roomId: string, content: string): Promise<void> {
+        try {
+            const saved = this.storage.saveMessageAndRefreshRoom({
+                id: this.generateId(),
+                roomId,
+                senderId: `discussion:${roomId}`,
+                senderName: '讨论系统',
+                content,
+                timestamp: Date.now(),
+                role: 'system',
+            })
+            this.nsp.to(roomId).emit('message', saved.message)
+            this.nsp.to(roomId).emit('room_updated', { roomId, totalTokens: saved.totalTokens })
+        } catch (err) {
+            logger.warn({ err, roomId }, `[Discussion] failed to emit system message: ${err instanceof Error ? err.message : String(err)}`)
+        }
     }
 
     getChatRunService(): GroupChatRunService | null {
@@ -4055,6 +4249,8 @@ export class GroupChatServer {
             this.typingState.delete(roomId)
         }
         this.contextStatusState.delete(roomId)
+        this.discussionRunner?.abortRoom(roomId)
+        this.documentPipeline?.abortRoom(roomId)
         this.clearRoomAgentActivities(roomId)
         this.clearPendingApprovalRoutes(roomId)
         this.clearPendingClarifyRoutes(roomId)
@@ -4079,6 +4275,8 @@ export class GroupChatServer {
             this.typingState.delete(roomId)
         }
         this.contextStatusState.delete(roomId)
+        this.discussionRunner?.abortRoom(roomId)
+        this.documentPipeline?.abortRoom(roomId)
         this.clearRoomAgentActivities(roomId)
         this.clearPendingApprovalRoutes(roomId)
         this.clearPendingClarifyRoutes(roomId)
@@ -5057,8 +5255,9 @@ export class GroupChatServer {
         const handoffPolicy = typeof this.storage.getRoomAgentHandoffPolicy === 'function'
             ? this.storage.getRoomAgentHandoffPolicy(roomId)
             : resolveGroupChatAgentHandoffPolicy({}, process.env.HERMES_GROUP_CHAT_MAX_AGENT_MENTION_DEPTH)
-        const shouldRouteMentions = canRouteHumanMentions ||
-            (hasStructuredAgentTargets && shouldRouteGroupChatAgentHandoff(mentionDepth, handoffPolicy))
+        const discussionActive = this.isRoomDiscussionRunning(roomId)
+        const shouldRouteMentions = !discussionActive && savedMsg.tool_name !== DOCUMENT_REPORT_TOOL_NAME && (canRouteHumanMentions ||
+            (hasStructuredAgentTargets && shouldRouteGroupChatAgentHandoff(mentionDepth, handoffPolicy)))
 
         if (continuationAttemptId) {
             if (savedMsg.finish_reason === 'error') {
@@ -5071,7 +5270,7 @@ export class GroupChatServer {
             }
         }
 
-        if (canRouteHumanMentions && !hasStructuredAgentTargets && !(savedMsg.mentions || []).length) {
+        if (!discussionActive && canRouteHumanMentions && !hasStructuredAgentTargets && !(savedMsg.mentions || []).length) {
             const routingMessageHash = hashGroupRoutingMessage(savedMsg)
             const authUserId = this.socketAuthUserIdMap?.get?.(socket.id)
             if (typeof this.storage.saveMessageRoutingContext === 'function' && this.messageRoutingService
@@ -5482,6 +5681,10 @@ export class GroupChatServer {
         const roomId = data.roomId
         const agentName = data.agentName || ''
         if (!roomId || !data.approval_id || !this.getCurrentAgentEventMember(socket, roomId, agentName, data.agentSessionId)) return
+        if (this.isRoomDiscussionRunning(roomId)) {
+            void this.approveDiscussionTool(roomId, agentName, data.approval_id, data.agentSessionId)
+            return
+        }
         const choices = Array.isArray(data.choices) ? data.choices : ['once', 'session', 'deny']
         const routeKey = this.pendingApprovalRouteKey(roomId, data.approval_id)
         this.takePendingApprovalRoute(routeKey)
@@ -5517,6 +5720,16 @@ export class GroupChatServer {
             remaining_timeout_ms: pendingRoute.timeoutMs,
             requested_at: pendingRoute.requestedAt,
         })
+    }
+
+    private async approveDiscussionTool(roomId: string, agentName: string, approvalId: string, sessionId?: string): Promise<void> {
+        try {
+            const executor = this.agentClients.getAgents(roomId).find(agent => agent.name === agentName)
+            if (executor?.respondApproval && await executor.respondApproval(approvalId, 'once')) return
+            const ekko = sessionId ? respondToGroupEkkoToolApproval(sessionId, approvalId, 'once') : null
+            if (ekko?.handled) return
+            await createGroupPrimaryAgentBridge().approvalRespond(approvalId, 'once')
+        } catch (error) { logger.warn({ err: error, roomId, agentName }, '[Discussion] tool approval failed') }
     }
 
     private takePendingApprovalsForGeneration(

@@ -93,7 +93,10 @@ it('serves plugins exclusively from the dedicated MCP toolset over the real stdi
   }
   try {
     const api = await connect('api'), plugins = await connect('plugins'), dedicated = await connect('plugins', 'greeting-tools')
-    expect((await api.listTools()).tools.map(tool => tool.name)).toEqual(['ekko_studio_api_openapi_get', 'ekko_studio_api_request'])
+    const apiNames = (await api.listTools()).tools.map(tool => tool.name)
+    expect(apiNames.filter(name => !name.startsWith('grading_'))).toEqual(['ekko_studio_api_openapi_get', 'ekko_studio_api_request'])
+    expect(apiNames).toContain('grading_capture_scan')
+    expect(apiNames).not.toContain('demo__hello')
     expect(requests).toEqual([])
     expect((await api.callTool({ name: 'demo__hello', arguments: {} })).isError).toBe(true)
     expect((await api.callTool({ name: 'studio_plugin_old_hash', arguments: {} })).isError).toBe(true)

@@ -1,18 +1,24 @@
 {
-  "name": "Ekko Studio",
-  "short_name": "Ekko Studio",
-  "description": "Ekko Studio is a local-first AI workspace for multi-agent chat, coding, and visual workflows, available on desktop and the web.",
+  "name": "Quant Studio",
+  "short_name": "Quant Studio",
+  "description": "Quant Studio is a local-first AI workspace for multi-agent chat, coding, and visual workflows, available on desktop and the web.",
   "start_url": "/#/hermes/chat",
   "scope": "/",
   "display": "standalone",
-  "background_color": "#f7f7f4",
-  "theme_color": "#f7f7f4",
+  "background_color": "#f4f7fe",
+  "theme_color": "#f4f7fe",
   "icons": [
     {
-      "src": "/logo.png",
-      "sizes": "1254x1254",
+      "src": "/logo.png?v=quanta1",
+      "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/quant-maskable.png?v=quanta1",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
     }
   ]
 }

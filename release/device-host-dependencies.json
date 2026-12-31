@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "aptPackages": [
+    "python3-pyudev",
+    "ntfs-3g",
+    "exfatprogs",
+    "util-linux",
+    "python3-venv",
+    "python3-dev",
+    "gcc",
+    "build-essential"
+  ]
+}

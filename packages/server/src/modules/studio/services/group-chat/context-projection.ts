@@ -74,7 +74,7 @@ export function buildProjectedGroupChatHistory(
     }
 
     history.push(...messages
-        .filter((message) => !isWorkspaceDiffToolMessage(message) && message.tool_name !== 'task_plan' && message.tool_name !== 'run_usage')
+        .filter((message) => !isWorkspaceDiffToolMessage(message) && message.tool_name !== 'task_plan' && message.tool_name !== 'run_usage' && message.tool_name !== 'document_report')
         .map((message) => projectGroupChatMessage(message, ownAgent)))
     return history
 }

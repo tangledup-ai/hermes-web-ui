@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { deploymentUrl } from '@/utils/deployment-url'
+import { isPluginEnabled } from '@/plugins/types'
 import { computed } from 'vue'
 import { NTooltip } from 'naive-ui'
 import { useI18n } from 'vue-i18n'
@@ -8,7 +9,7 @@ import { useSessionSearch } from '@/composables/useSessionSearch'
 import DesktopUpdateDownloadTab from './DesktopUpdateDownloadTab.vue'
 import { useNavigationRail } from '@/composables/useNavigationRail'
 
-type ActiveSection = 'person' | 'chat' | 'history' | 'connections' | 'agents' | 'models' | 'usage' | 'apiRelay' | 'group' | 'global' | 'workflow'
+type ActiveSection = 'person' | 'chat' | 'history' | 'connections' | 'agents' | 'models' | 'usage' | 'group' | 'global' | 'workflow' | 'meeting'
 
 const props = defineProps<{
   active: ActiveSection
@@ -23,6 +24,9 @@ const { t } = useI18n()
 const router = useRouter()
 const { openSessionSearch } = useSessionSearch()
 const hasNavigationRail = useNavigationRail()
+
+const gradingAvailable = computed(() => isPluginEnabled('paper-grading', false) && isPluginEnabled('scanner', false))
+function openGrading() { void router.push({ name: 'hermes.chat', query: { mode: 'grading-batch' } }) }
 
 const primaryText = computed(() => props.primaryLabel || t('chat.newChat'))
 
@@ -66,15 +70,15 @@ function openWorkflow() {
   void router.push({ name: 'hermes.workflow' })
 }
 
-function openApiRelay() {
-  if (props.active === 'apiRelay') return
-  void router.push({ name: 'hermes.apiRelay' })
-}
 </script>
 
 <template>
   <div class="page-sidebar-nav" :class="{ 'page-sidebar-nav--compact': hasNavigationRail }">
     <DesktopUpdateDownloadTab />
+    <div v-if="!hasNavigationRail" class="quant-wordmark" dir="ltr">
+      <img :src="deploymentUrl('/quanta.png')" width="38" height="38" alt="" />
+      <strong>Quant <span>Studio</span></strong>
+    </div>
     <div class="page-sidebar-tabs" role="tablist" aria-label="Chat actions">
       <div class="page-sidebar-search-row">
         <button
@@ -116,6 +120,9 @@ function openApiRelay() {
           <slot name="actions" />
         </div>
       </div>
+      <button v-if="gradingAvailable" class="page-sidebar-tab" type="button" @click="openGrading">
+        <span>{{ t('grading.mode') }}</span>
+      </button>
       <button
         v-if="!hasNavigationRail"
         class="page-sidebar-tab"
@@ -195,10 +202,6 @@ function openApiRelay() {
           <rect x="17" y="3" width="4" height="18" rx="1" />
         </svg>
         <span>{{ t('sidebar.usage') }}</span>
-      </button>
-      <button v-if="!hasNavigationRail" class="page-sidebar-tab" :class="{ active: active === 'apiRelay' }" type="button" :aria-label="t('sidebar.apiRelay')" :aria-current="active === 'apiRelay' ? 'page' : undefined" @click="openApiRelay">
-        <img class="api-relay-logo" :src="deploymentUrl('/relay-logo.png')" width="18" height="18" alt="" aria-hidden="true" />
-        <span>{{ t('sidebar.apiRelay') }}</span>
       </button>
     </div>
     <div v-if="!hasNavigationRail" class="conversation-switch conversation-switch--four" role="tablist" aria-label="Conversation type">
@@ -290,6 +293,7 @@ function openApiRelay() {
 @use "@/styles/variables" as *;
 
 .page-sidebar-nav {
+  --sidebar-action-size: 34px;
   display: flex;
   flex-direction: column;
   gap: calc(8px * var(--spacing-scale, 1));
@@ -308,7 +312,7 @@ function openApiRelay() {
   gap: calc(4px * var(--spacing-scale, 1));
   min-width: 0;
 
-  .page-sidebar-primary { flex: 0 0 100%; }
+  .page-sidebar-primary { flex: 0 0 100%; height: 40px; }
   .page-sidebar-search { flex: 1; }
 }
 
@@ -323,16 +327,15 @@ function openApiRelay() {
 .page-sidebar-nav--compact {
   .page-sidebar-search-row { flex-wrap: nowrap; }
   .page-sidebar-search { order: 0; flex: 1; background: rgba(var(--accent-primary-rgb), 0.05); }
-  .page-sidebar-primary { order: 1; flex: 0 0 32px; width: 32px; padding: 0; justify-content: center; }
+  .page-sidebar-primary { order: 1; flex: none; width: var(--sidebar-action-size); height: var(--sidebar-action-size); padding: 0; justify-content: center; }
   .page-sidebar-primary span { display: none; }
 }
 
-.api-relay-logo { border-radius: var(--radius-component, 4px); }
 
 .page-sidebar-tab {
   width: 100%;
   min-width: 0;
-  height: 34px;
+  height: var(--sidebar-action-size);
   border: none;
   border-radius: $radius-sm;
   background: transparent;
@@ -419,4 +422,42 @@ function openApiRelay() {
     inset 0 0 0 1px $border-color,
     0 2px 5px rgba(0, 0, 0, 0.22);
 }
+
+.quant-wordmark {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 5px 10px;
+  font-size: 19px;
+  letter-spacing: -.04em;
+  color: $text-primary;
+  span { color: $accent-primary; font-weight: 500; }
+}
+.page-sidebar-nav:not(.page-sidebar-nav--compact) {
+  .page-sidebar-tabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    > .page-sidebar-tab {
+      height: 52px;
+      flex-direction: column;
+      justify-content: center;
+      gap: 4px;
+      background: rgba(var(--accent-primary-rgb), .05);
+      span { max-width: 100%; font-size: 12px; }
+      &:hover, &.active { background: rgba(var(--accent-primary-rgb), .14); color: $accent-primary; }
+      &:last-child:nth-child(even) { grid-column: span 2; flex-direction: row; height: 36px; }
+    }
+  }
+  .page-sidebar-search-row { grid-column: 1 / -1; }
+}
+.page-sidebar-search-row .page-sidebar-primary {
+  background: $accent-primary;
+  color: var(--text-on-accent);
+  font-weight: 600;
+  justify-content: center;
+  &:hover { background: var(--accent-hover); }
+}
+.conversation-switch { border-block: 1px solid $border-light; background: transparent; padding-block: 6px; }
+.conversation-switch-tab.active { color: $accent-primary; }
 </style>

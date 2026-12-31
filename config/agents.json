@@ -4,12 +4,12 @@
   "agents": [
     {
       "id": "ekko-agent",
-      "name": "Ekko",
+      "name": "Quant",
       "kind": "built-in",
       "aliases": [],
       "sessionId": "ekko-agent",
       "groupId": "ekko",
-      "icon": "/static/agents/ekko.png",
+      "icon": "/quanta.png",
       "modes": [
         "scoped"
       ],

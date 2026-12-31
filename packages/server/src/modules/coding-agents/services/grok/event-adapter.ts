@@ -44,4 +44,3 @@ export function applyGrokStreamEvent(event: GrokStreamEvent, sink: GrokEventSink
   } else if (event.type === 'error') sink.error(event.message, event.usage)
   else if (event.type === 'status') sink.status(event.message)
 }
-

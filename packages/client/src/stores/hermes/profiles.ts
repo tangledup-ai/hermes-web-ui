@@ -127,6 +127,20 @@ export const useProfilesStore = defineStore('profiles', () => {
     }
   }
 
+  async function updateDisplayName(name: string, displayName: string) {
+    const res = await profilesApi.updateProfileDisplayName(name, displayName)
+    profiles.value = profiles.value.map(profile => (
+      profile.name === name ? { ...profile, displayName: res.displayName } : profile
+    ))
+    if (detailMap.value[name]) {
+      detailMap.value[name] = { ...detailMap.value[name], displayName: res.displayName }
+    }
+    if (activeProfile.value?.name === name) {
+      activeProfile.value = { ...activeProfile.value, displayName: res.displayName }
+    }
+    return res
+  }
+
   async function createProfile(name: string, clone?: boolean) {
     const res = await profilesApi.createProfile(name, clone)
     if (res.success) await refreshProfilesAfterMutation()
@@ -199,6 +213,7 @@ export const useProfilesStore = defineStore('profiles', () => {
   }
 
   return {
+    updateDisplayName,
     profiles,
     activeProfile,
     activeProfileName,

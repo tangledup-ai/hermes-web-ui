@@ -3,6 +3,7 @@ import { request, getBaseUrlValue, getApiKey } from '../client'
 
 export interface HermesProfile {
   name: string
+  displayName?: string
   active: boolean
   model: string
   gatewayStatus?: string
@@ -12,6 +13,7 @@ export interface HermesProfile {
 
 export interface HermesProfileDetail {
   name: string
+  displayName?: string
   path: string
   model: string
   provider: string
@@ -242,4 +244,8 @@ export async function importProfile(file: File): Promise<ProfileArchiveResult> {
   } catch (err: any) {
     return { success: false, error: err?.message }
   }
+}
+
+export async function updateProfileDisplayName(name: string, displayName: string): Promise<{ displayName: string }> {
+  return request(`/api/hermes/profiles/${encodeURIComponent(name)}/display-name`, { method: 'PUT', body: JSON.stringify({ displayName }) })
 }

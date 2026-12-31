@@ -82,6 +82,12 @@ export interface GroupRoomSummaryStorage {
   recoverExpiredRoomSummaryRun(roomId: string, now: number): boolean
 }
 
+export interface ArchiveRoomResult {
+  archived: boolean
+  deletedMessages: number
+  summary: GroupRoomSummary
+}
+
 export type GroupSummaryRunner = (input: {
   profile: string
   provider: string
@@ -266,6 +272,15 @@ export class GroupRoomSummaryService {
 
   async checkAfterMessage(roomId: string, currentMessageId: string): Promise<void> {
     await this.startSummaryIfNeeded(roomId, currentMessageId)
+  }
+
+  /** Force the pending transcript through the existing leased summary pipeline.
+   * Raw rows stay available in history; the committed anchor bounds Agent context. */
+  async archiveRoom(roomId: string): Promise<ArchiveRoomResult> {
+    const previous = this.getState(roomId)
+    await this.startSummaryIfNeeded(roomId, undefined, true)
+    const summary = this.getState(roomId)
+    return { archived: summary.version > previous.version, deletedMessages: 0, summary }
   }
 
   async runExclusive<T>(roomId: string, task: () => Promise<T> | T): Promise<T> {

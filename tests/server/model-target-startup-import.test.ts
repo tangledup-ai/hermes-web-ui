@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { parse } from 'yaml'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 const fixture = vi.hoisted(() => ({ home: '', migrate: vi.fn(), codex: vi.fn(), pi: vi.fn(), account: 0 }))
@@ -52,7 +51,7 @@ it('retries an interrupted import on the next launch instead of marking it compl
   expect((await runRegisteredStartupTasks()).completed).toContain('2026-11-17-legacy-model-target-index-v1')
 })
 
-it('migrates APIKey URLs in both stores even when the older startup tasks have completed', async () => {
+it('leaves existing account and Hermes model URLs untouched', async () => {
   const task = '2026-12-21-apikey-endpoint-v2'
   await runStartupTasks(getStartupTasks().filter(item => item.id !== task))
   const hermes = join(fixture.home, 'hermes')
@@ -61,7 +60,6 @@ it('migrates APIKey URLs in both stores even when the older startup tasks have c
   await mkdir(hermes)
   await mkdir(profile, { recursive: true })
   const legacy = 'https://api.apikey.fan'
-  const next = 'https://ai.api.tm'
   const config = `providers:
   fun-codex: {base_url: ${legacy}/v1, api_key: fixture}
   fun-claude: {base_url: ${legacy}}
@@ -72,15 +70,8 @@ it('migrates APIKey URLs in both stores even when the older startup tasks have c
   await writeFile(join(hermes, 'config.yaml'), `custom_providers:\n  - name: fun-codex\n    base_url: ${legacy}/v1\n`)
   await writeFile(join(hermes, '.env'), `OPENAI_BASE_URL="${legacy}/v1" # keep\r\nNOTE=${legacy}\r\n`)
 
-  expect((await runRegisteredStartupTasks()).completed).toEqual([task])
-  expect(await readFile(join(account, 'config.yaml.bak'), 'utf8')).toBe(config)
-  const migrated = parse(await readFile(join(account, 'config.yaml'), 'utf8'))
-  expect(migrated.providers).toEqual({
-    'fun-codex': { base_url: `${next}/v1`, api_key: 'fixture' },
-    'fun-claude': { base_url: next },
-    other: { url: `${legacy}.invalid/v1` },
-  })
-  for (const dir of [profile, hermes]) expect(await readFile(join(dir, 'config.yaml'), 'utf8')).toContain(`${next}/v1`)
-  expect(await readFile(join(hermes, '.env'), 'utf8')).toBe(`OPENAI_BASE_URL="${next}/v1" # keep\r\nNOTE=${legacy}\r\n`)
-  expect((await runRegisteredStartupTasks()).skipped).toContain(task)
+  expect((await runRegisteredStartupTasks()).completed).not.toContain(task)
+  expect(await readFile(join(account, 'config.yaml'), 'utf8')).toBe(config)
+  for (const dir of [profile, hermes]) expect(await readFile(join(dir, 'config.yaml'), 'utf8')).toContain(`${legacy}/v1`)
+  expect(await readFile(join(hermes, '.env'), 'utf8')).toBe(`OPENAI_BASE_URL="${legacy}/v1" # keep\r\nNOTE=${legacy}\r\n`)
 })

@@ -1,12 +1,12 @@
 {
-  "name": "ekko-studio",
+  "name": "@quanthermes/hermes-web-ui",
   "version": "0.8.50",
-  "description": "Ekko Studio is a local-first AI workspace for multi-agent chat, coding, and visual workflows, available on desktop and the web.",
+  "description": "Quant Studio is a local-first AI workspace for multi-agent chat, coding, and visual workflows, available on desktop and the web.",
   "repository": {
     "type": "git",
-    "url": "https://github.com/EKKOLearnAI/ekko-studio.git"
+    "url": "git+https://github.com/tangledup-ai/hermes-web-ui.git"
   },
-  "homepage": "https://ekkostudio.xyz",
+  "homepage": "https://github.com/tangledup-ai/hermes-web-ui",
   "license": "MIT",
   "engines": {
     "node": ">=23.0.0"
@@ -43,9 +43,9 @@
     "ekko-studio": "./bin/hermes-web-ui.mjs"
   },
   "scripts": {
-    "start": "vite --host --port 8648",
+    "start": "vite --host 0.0.0.0 --port 6060",
     "dev": "concurrently \"npm run dev:server\" \"npm run dev:client\"",
-    "dev:client": "cross-env HERMES_WEB_UI_BACKEND_PORT=8647 vite --host --port 8649 --strictPort",
+    "dev:client": "cross-env HERMES_WEB_UI_BACKEND_PORT=8647 vite --host 0.0.0.0 --port 6060 --strictPort",
     "dev:server": "nodemon",
     "build": "node scripts/plugin-docs-harness.mjs && npm run openapi:generate && vue-tsc -b && vite build && tsc --noEmit -p packages/server/tsconfig.json && node scripts/build-server.mjs",
     "harness:check": "node scripts/harness-check.mjs && npm --prefix packages/ekko-agent run api:docs:check",
@@ -76,7 +76,20 @@
     "openapi:generate": "node scripts/generate-openapi.mjs",
     "claude": "claude --dangerously-skip-permissions",
     "pack:npm": "node scripts/pack-npm-releases.mjs",
-    "publish:npm": "node scripts/publish-npm-releases.mjs"
+    "publish:npm": "node scripts/publish-npm-releases.mjs",
+    "check:release-consistency": "node scripts/check-release-consistency.mjs",
+    "test:device-package-release": "vitest run tests/server/build-device-package-script.test.ts tests/server/device-package-contract.test.ts tests/server/device-package-strategy.test.ts tests/server/update-manifest-client.test.ts tests/server/verify-terminal-runtime.test.ts tests/release/device-package-manifest.test.ts",
+    "build:device-package": "node scripts/build-device-package.mjs",
+    "build:verify": "node scripts/guard-no-inline-data-urls.mjs",
+    "prepublishOnly": "npm run build",
+    "release:npm": "npm publish --access public",
+    "desktop:install:webui": "npm ci --ignore-scripts && npm rebuild node-pty",
+    "desktop:restore-deps": "npm ci --no-audit --no-fund",
+    "desktop:prune": "npm prune --omit=dev --no-audit --no-fund",
+    "build:desktop:release": "npm run check:release-consistency && npm run build && npm run desktop:prune && npm run verify:sharp-runtime && npm run desktop:install && npm --prefix packages/desktop run dist -- --publish never",
+    "build:desktop:release:mac": "npm run check:release-consistency && npm run build && npm run desktop:prune && npm run verify:sharp-runtime && npm run desktop:install && npm --prefix packages/desktop run dist -- --mac --publish never",
+    "build:desktop:release:win": "npm run check:release-consistency && npm run build && npm run desktop:prune && npm run verify:sharp-runtime && npm run desktop:install && npm --prefix packages/desktop run dist -- --win --publish never",
+    "build:desktop:release:linux": "npm run check:release-consistency && npm run build && npm run desktop:prune && npm run verify:sharp-runtime && npm run desktop:install && npm --prefix packages/desktop run dist -- --linux --publish never"
   },
   "files": [
     "bin/",
@@ -110,7 +123,14 @@
     "socket.io-client": "^4.8.3",
     "vue-draggable-plus": "0.6.1",
     "werift": "0.24.4",
-    "yaml": "^2.9.0"
+    "yaml": "^2.9.0",
+    "@huggingface/transformers": "^3.8.1",
+    "chokidar": "^4.0.3",
+    "docx": "^9.7.1",
+    "konva": "^10.3.3",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^5.7.284",
+    "roughjs": "^4.6.6"
   },
   "optionalDependencies": {
     "sherpa-onnx-darwin-arm64": "1.13.3",
@@ -118,7 +138,13 @@
     "sherpa-onnx-linux-arm64": "1.13.3",
     "sherpa-onnx-linux-x64": "1.13.3",
     "sherpa-onnx-win-ia32": "1.13.3",
-    "sherpa-onnx-win-x64": "1.13.3"
+    "sherpa-onnx-win-x64": "1.13.3",
+    "sqlite-vec": "^0.1.9",
+    "sqlite-vec-darwin-arm64": "^0.1.9",
+    "sqlite-vec-darwin-x64": "^0.1.9",
+    "sqlite-vec-linux-arm64": "^0.1.9",
+    "sqlite-vec-linux-x64": "^0.1.9",
+    "sqlite-vec-windows-x64": "^0.1.9"
   },
   "devDependencies": {
     "@aiden0z/pptx-renderer": "^1.2.4",
@@ -184,7 +210,9 @@
     "vue-router": "^4.6.4",
     "vue-tsc": "^3.2.8",
     "vue-virtual-scroller": "^3.0.4",
-    "ws": "^8.23.4"
+    "ws": "^8.23.4",
+    "@multiavatar/multiavatar": "^1.0.7",
+    "iconv-lite": "^0.7.3"
   },
   "overrides": {
     "sherpa-onnx-darwin-arm64": "1.13.3",

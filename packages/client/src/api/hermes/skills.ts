@@ -229,3 +229,22 @@ export async function importSkill(files: File[], category?: string, target: Skil
   }
   return payload || { name: '' }
 }
+
+export interface PracticeSkillListItem {
+  category: string
+  name: string
+  description: string
+  enabled: boolean
+  source: string
+  /** 服务端解析的 hermes_practice 契约（客户端按需做结构归一化）。 */
+  manifest: Record<string, unknown>
+}
+
+export async function fetchPracticeSkills(): Promise<PracticeSkillListItem[]> {
+  try {
+    const res = await request<{ skills?: PracticeSkillListItem[] }>('/api/hermes/skills/practice')
+    return Array.isArray(res.skills) ? res.skills : []
+  } catch {
+    return []
+  }
+}

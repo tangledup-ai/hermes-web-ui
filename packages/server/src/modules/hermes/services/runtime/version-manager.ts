@@ -11,8 +11,10 @@ import { detectHermesHome } from './path'
 import { cleanupRuntimePath, removeRuntimePath, renameRuntimePath } from './runtime-filesystem'
 
 const ACTIVE_VERSION_FILE = 'active-version.json'
-const DEFAULT_REMOTE_MANIFEST_URL = 'https://api.ekkostudio.xyz/api/studio/versions'
-const FALLBACK_REMOTE_MANIFEST_URL = 'https://ekkostudio.xyz/versions.json'
+const DEFAULT_REMOTE_MANIFEST_URL = 'https://tangledup-ai-staging.oss-cn-shanghai.aliyuncs.com/quanthermes_pj/quanthermes_web_ui/versions.json'
+const FALLBACK_REMOTE_MANIFEST_URL = process.env.HERMES_WEB_UI_VERSION_MANIFEST_FALLBACK_URL?.trim() || ''
+const DEFAULT_DOWNLOAD_BASE_URL = 'https://tangledup-ai-staging.oss-cn-shanghai.aliyuncs.com/quanthermes_pj/quanthermes_web_ui'
+const DEFAULT_GITHUB_REPO = 'tangledup-ai/hermes-web-ui'
 
 export interface ActiveVersionManifest {
   schema: number

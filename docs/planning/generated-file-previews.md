@@ -1,7 +1,7 @@
 # Generated File Preview Plan
 
 Date: 2026-07-17
-Issue: https://github.com/EKKOLearnAI/ekko-studio/issues/2103
+Issue: https://github.com/EKKOLearnAI/hermes-studio/issues/2103
 
 ## Context
 
@@ -81,7 +81,7 @@ download.
 Add a bounded binary read path for session workspaces, for example:
 
 ```text
-GET /api/studio/sessions/:id/workspace-file/content?path=<relative-path>
+GET /api/hermes/sessions/:id/workspace-file/content?path=<relative-path>
 ```
 
 The endpoint must reuse the existing session access check and workspace path

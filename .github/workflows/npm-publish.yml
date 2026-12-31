@@ -47,8 +47,8 @@ jobs:
           node <<'NODE'
           const { appendFileSync } = require('node:fs')
           const { name, version, private: isPrivate } = require('./package.json')
-          if (name !== 'ekko-studio' || isPrivate) {
-            throw new Error('Expected the public ekko-studio source package')
+          if (name !== '@quanthermes/hermes-web-ui' || isPrivate) {
+            throw new Error('Expected the public @quanthermes/hermes-web-ui source package')
           }
           if (![version, `v${version}`].includes(process.env.RELEASE_TAG)) {
             throw new Error(`Release tag must match package version ${version}`)
@@ -69,7 +69,7 @@ jobs:
       - name: Build package
         run: npm run build
 
-      - name: Pack and verify both npm packages
+      - name: Pack and verify the branded npm package
         run: |
           npm run pack:npm -- "$RUNNER_TEMP/npm-packages"
 
@@ -87,7 +87,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [ekko-studio, hermes-web-ui]
+        package: ['quanthermes-hermes-web-ui']
     steps:
       - name: Download verified npm packages
         uses: actions/download-artifact@v4

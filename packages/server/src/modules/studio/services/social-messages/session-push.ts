@@ -45,8 +45,8 @@ const MAX_PREVIEW_LENGTH = 1_200
 const AGENT_DISPLAY_NAMES: Record<string, string> = {
   bridge: 'Hermes',
   hermes: 'Hermes',
-  ekko: 'Ekko',
-  'ekko-agent': 'Ekko',
+  ekko: 'Quant',
+  'ekko-agent': 'Quant',
   claude: 'Claude',
   'claude-code': 'Claude',
   codex: 'Codex',

@@ -44,7 +44,7 @@ test('plugin settings receive typography and regional theme updates and clear ov
       regions: { card: { opacity: 0, radius: 20, backgroundColor: '#315a76' }, input: { opacity: .4, radius: 4 }, overlay: { radius: 18 } } } })
     document.documentElement.style.setProperty('--font-size-base', '18px')
   })
-  await expect.poll(appearance).toMatchObject({ background: 'rgba(49, 90, 118, 0)', border: 'rgba(224, 224, 224, 0)', radius: '20px', padding: '16.8px', fontSize: '18px' })
+  await expect.poll(appearance).toMatchObject({ background: 'rgba(49, 90, 118, 0)', border: 'rgba(214, 225, 244, 0)', radius: '20px', padding: '16.8px', fontSize: '18px' })
   await expect.poll(() => frame.getByLabel('Configuration').evaluate(el => getComputedStyle(el).borderRadius)).toBe('4px')
   await frame.getByLabel('Configuration').fill('updated')
   await expect(frame.getByLabel('Configuration')).toHaveValue('updated')

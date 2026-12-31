@@ -1,11 +1,11 @@
 {
-  "name": "hermes-studio",
+  "name": "@quanthermes/hermes-web-ui-desktop",
   "desktopName": "com.hermeswebui.studio.desktop",
   "version": "0.8.50",
-  "description": "Ekko Studio desktop app for multi-agent chat, coding, and visual workflows, with bundled local runtimes.",
-  "homepage": "https://ekkostudio.xyz",
+  "description": "Quant Studio desktop distribution with bundled Python runtime and hermes-agent",
+  "homepage": "https://github.com/tangledup-ai/hermes-web-ui",
   "author": {
-    "name": "Ekko Studio Contributors",
+    "name": "Hermes Studio Contributors",
     "email": "noreply@hermes-studio.local"
   },
   "license": "MIT",

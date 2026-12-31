@@ -107,24 +107,8 @@ it.each(['chat_completions', 'codex_responses', 'anthropic_messages', 'gemini_co
   else expect(ctx.body.model).toBe('deepseek/family/model')
 })
 
-it.each([
-  ['fun-codex', 'codex_responses', 'responses'],
-  ['fun-claude', 'anthropic_messages', 'messages'],
-] as const)('routes the %s preset through the shared gateway to the APIKey global endpoint', async (provider, protocol, endpoint) => {
-  const preset = PROVIDER_PRESETS.find(item => item.value === provider)!
-  fixtures.provider = provider
-  fixtures.model = preset.models[0]
-  fixtures.mode = preset.api_mode!
-  fixtures.baseUrl = preset.base_url
-  const model = `${provider}/${fixtures.model}`
-  fixtures.respond = () => Response.json(protocol === 'codex_responses'
-    ? { id: 'res', model: fixtures.model, status: 'completed', output: [] }
-    : { id: 'msg', model: fixtures.model, type: 'message', content: [] })
-  const ctx = context(protocol === 'codex_responses' ? { model, input: 'hi' }
-    : { model, messages: [{ role: 'user', content: 'hi' }], max_tokens: 32 }, `/api/ekko-studio/models/v1/${endpoint}`)
-  await serveModelGateway(ctx, protocol, ['default'])
-  expect(ctx.status).toBe(200)
-  expect(fixtures.calls.map(call => call.url)).toEqual([`https://ai.api.tm/v1/${endpoint}`])
+it.each(['fun-codex', 'fun-claude'])('does not provision a third-party %s relay in Quant', provider => {
+  expect(PROVIDER_PRESETS.some(item => item.value === provider)).toBe(false)
 })
 
 it.each(['custom:硅基流动', 'custom:中转/%2F%25 +🚀', 'custom:relay'])('round-trips %s through the Ekko client and gateway', async provider => {

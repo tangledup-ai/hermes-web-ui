@@ -45,7 +45,7 @@ async function openLogin(page: Page, options: { loginHandler?: (body: { username
     return route.fulfill({ json: {} })
   })
   await page.goto('/#/?redirect=%2Fhermes%2Fsettings')
-  await expect(page.getByRole('heading', { name: 'Ekko Studio' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Quant Studio' })).toBeVisible()
 }
 
 test('supports password visibility toggle, theme switching, and validation on login', async ({ page }) => {

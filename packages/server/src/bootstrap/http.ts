@@ -1,5 +1,20 @@
 import { restoreStudioModelTarget } from '../modules/studio/public/model-target-store'
 import { gatewayToken } from '../modules/studio/public/model-gateway-adapters'
+import { scheduleAutoDeliveryCleanup, stopAutoDeliveryCleanup } from '../modules/studio/services/group-chat/delivery'
+import './meeting-runtime-adapter'
+import { migrateLegacyWeChatAccounts } from './wechat-auth-adapter'
+import { getLanPeerSocketManager, getLanPeerSocketPath } from '../modules/studio/services/network/lan-peer-socket'
+import { initializeBrowserSurfaceGate } from '../modules/studio/public/browser-surface'
+import { createBrowserSurfaceProbe } from '../modules/studio/services/browser/surface-probe'
+import { startWebBrowserBroker, stopWebBrowserBroker } from '../modules/studio/services/browser/broker-instance'
+import { startUSBService, stopUSBService } from '../modules/studio/services/usb'
+import { USBSocketServer } from '../modules/studio/services/usb/USBSocketServer'
+import { installGradingSocket } from '../modules/studio/services/grading/client-requests'
+import { meetingASRService } from '../modules/studio/services/meeting-asr'
+import { deviceMeetingLiveService } from '../modules/studio/services/meeting-asr/device-live'
+import { realtimeAssistService } from '../modules/studio/services/meeting-asr/realtime-assist'
+import { startReconcileLoop, stopReconcileLoop } from './update'
+import { MEETING_WEBSOCKET_PATHS, setupMeetingWebSocketProxy } from './meeting-websocket'
 import { registerDesktopBrowserRelay } from '../modules/studio/sockets/desktop-browser'
 import { registerPluginSessions } from '../modules/studio/sockets/plugin-sessions'
 import { getPluginManager, startPluginHost, stopPluginHost } from '../modules/studio/services/plugins/host'
@@ -7,15 +22,18 @@ import { createPluginHttpMiddleware } from '../modules/studio/services/plugins/h
 import { registerPluginMcpSync } from './plugin-mcp'
 import { setupMobileTerminal } from '../modules/hermes/sockets/mobile-terminal'
 import { getSessionMetadata as getTerminalSessionMetadata } from '../modules/studio/public/sessions'
+import http from 'node:http'
+import https from 'node:https'
+import net from 'node:net'
 import Koa from 'koa'
 import type { Context } from 'koa'
 import cors from '@koa/cors'
 import serve from 'koa-static'
 import send from 'koa-send'
-import { relative, resolve } from 'path'
+import { join, relative, resolve } from 'path'
 import { mkdir } from 'fs/promises'
-import { readFileSync } from 'fs'
-import { config, shouldCreateWebUiDataDir } from '../modules/studio/public/config'
+import { existsSync, readFileSync } from 'fs'
+import { config, getLoopbackPort, getServerCertDir, shouldCreateWebUiDataDir } from '../modules/studio/public/config'
 import { ensurePrivateDirectory } from '../modules/studio/public/private-directory'
 import { initLoginLimiter } from '../modules/studio/services/auth/login-limiter'
 import { createShutdownHandler } from './lifecycle'
@@ -151,21 +169,75 @@ process.on('unhandledRejection', (reason) => {
 interface ListenResult {
   primary: any
   servers: any[]
-}
-
-function listen(app: Koa, port: number, host: string): Promise<any> {
-  return new Promise((resolve, reject) => {
-    const s = app.listen(port, host)
-    s.once('listening', () => resolve(s))
-    s.once('error', reject)
-  })
+  loopback: http.Server
 }
 
 async function listenWithFallback(app: Koa, port: number, host?: string): Promise<ListenResult> {
   const bindHost = host || '0.0.0.0'
-  console.log(`[bootstrap] listening on ${bindHost}:${port}`)
-  const primary = await listen(app, port, bindHost)
-  return { primary, servers: [primary] }
+  const certDir = getServerCertDir()
+  const certPath = join(certDir, 'server.crt')
+  const keyPath = join(certDir, 'server.key')
+
+  if (existsSync(certPath) && existsSync(keyPath)) {
+    const httpsOptions: https.ServerOptions = {
+      cert: readFileSync(certPath),
+      key: readFileSync(keyPath),
+    }
+    // Protocol-sniffing single-port server: bind once on `port` and dispatch each
+    // connection by its first byte. TLS ClientHello records always start with
+    // 0x16 (22); plain HTTP requests start with an ASCII method letter. This lets
+    // http://<lan-ip>:6060 and https://<lan-ip>:6060 both work on the same port —
+    // browsers pick HTTPS when the user clicks "meeting mode", while normal usage
+    // stays on HTTP with no self-signed-cert warning.
+    const httpHandler = http.createServer(app.callback())
+    const httpsHandler = https.createServer(httpsOptions, app.callback())
+    const sniffer = net.createServer((socket) => {
+      socket.once('readable', () => {
+        const first = socket.read(1)
+        if (!first) {
+          socket.destroy()
+          return
+        }
+        // Put the byte back so the target handler can parse the full stream.
+        socket.unshift(first)
+        const target = first[0] === 0x16 ? httpsHandler : httpHandler
+        target.emit('connection', socket)
+      })
+    })
+    const primary = await new Promise<any>((resolve, reject) => {
+      sniffer.listen(port, bindHost)
+      sniffer.once('listening', () => {
+        console.log(`[bootstrap] protocol-sniffing HTTP/HTTPS listening on ${bindHost}:${port}`)
+        resolve(sniffer)
+      })
+      sniffer.once('error', reject)
+    })
+    // Keep a plain-HTTP loopback server bound to 127.0.0.1 so on-device
+    // processes (Node clients, Python agents, shell/curl scripts) never have to
+    // negotiate the self-signed cert. Socket.IO and WS upgrade handlers attach
+    // to every server in the returned `servers` array below.
+    const loopbackPort = getLoopbackPort()
+    const loopbackServer = http.createServer(app.callback())
+    await new Promise<void>((resolveLoopback, rejectLoopback) => {
+      loopbackServer.once('error', rejectLoopback)
+      loopbackServer.listen(loopbackPort, '127.0.0.1', () => resolveLoopback())
+    })
+    console.log(`[bootstrap] internal loopback HTTP listening on 127.0.0.1:${loopbackPort}`)
+    return { primary, servers: [primary, httpHandler, httpsHandler, loopbackServer], loopback: loopbackServer }
+  }
+
+  // Dev fallback: HTTP when certs not available
+  console.log('[bootstrap] TLS certs not found, falling back to HTTP')
+  const httpServer = http.createServer(app.callback())
+  const primary = await new Promise<any>((resolve, reject) => {
+    httpServer.listen(port, bindHost)
+    httpServer.once('listening', () => {
+      console.log(`[bootstrap] HTTP listening on ${bindHost}:${port}`)
+      resolve(httpServer)
+    })
+    httpServer.once('error', reject)
+  })
+  return { primary, servers: [primary], loopback: httpServer }
 }
 
 function getLoopbackBaseUrl(httpServer: any): string {
@@ -378,6 +450,12 @@ export async function bootstrap() {
     await ensureStartupDirectory(config.dataDir, 'development data')
   }
 
+  initializeBrowserSurfaceGate({ probe: createBrowserSurfaceProbe() })
+  await startWebBrowserBroker()
+  additionalShutdownSteps.push({ name: 'Managed browser', close: stopWebBrowserBroker })
+  startReconcileLoop()
+  additionalShutdownSteps.push({ name: 'Update reconciliation', close: stopReconcileLoop })
+
   const lockedDesktopSelection = readLockedDesktopHermesSelection()
   let hermesSelection: HermesRuntimeSelection = lockedDesktopSelection
     || { source: 'none', version: '', path: '' }
@@ -473,6 +551,7 @@ export async function bootstrap() {
   // Initialize all web-ui SQLite tables
   const { initAllStores } = await import('../modules/studio/infrastructure/database/init')
   initAllStores()
+  await migrateLegacyWeChatAccounts()
   // Refresh once on every startup; context and cost lookups can use the disk cache immediately.
   void refreshModelCatalog(true)
   const { interruptOrphanedTaskPlans } = await import('../modules/studio/repositories/task-plan-store')
@@ -506,8 +585,11 @@ export async function bootstrap() {
 
   // SPA fallback
   const distDir = resolve(__dirname, '..', 'client')
-  app.use(createStaticCompressionMiddleware())
+  app.use(createStaticCompressionMiddleware({ precompressedRoot: distDir }))
   app.use(serve(distDir, {
+    // Negotiate sidecars and dynamic compression together in the middleware.
+    gzip: false,
+    brotli: false,
     setHeaders(res, filePath) {
       const cacheControl = getStaticCacheControl(relative(distDir, filePath))
       if (cacheControl) res.setHeader('Cache-Control', cacheControl)
@@ -518,7 +600,7 @@ export async function bootstrap() {
       !ctx.path.startsWith('/api') &&
       ctx.path !== '/health') {
       ctx.set('Cache-Control', SPA_ENTRY_CACHE_CONTROL)
-      await send(ctx, 'index.html', { root: distDir })
+      await send(ctx, 'index.html', { root: distDir, gzip: false, brotli: false })
     }
   })
   console.log('[bootstrap] SPA fallback registered')
@@ -556,12 +638,14 @@ export async function bootstrap() {
   })
   console.log('[bootstrap] terminal + kanban websocket setup')
 
-  const loopbackBaseUrl = getLoopbackBaseUrl(server)
+  const loopbackBaseUrl = getLoopbackBaseUrl(listenResult.loopback)
 
   // Group chat Socket.IO (must be after server is created)
   const activeGroupChatServer = new GroupChatServer(servers)
   groupChatServer = activeGroupChatServer
   setGroupChatServer(activeGroupChatServer)
+  scheduleAutoDeliveryCleanup()
+  additionalShutdownSteps.push({ name: 'Group delivery cleanup', close: stopAutoDeliveryCleanup })
   groupAgentRelayServer = new GroupAgentRelayServer(activeGroupChatServer.getIO(), activeGroupChatServer)
   additionalShutdownSteps.push({
     name: 'Group agent relay',
@@ -638,6 +722,22 @@ export async function bootstrap() {
   additionalShutdownSteps.push({ name: 'Person presence', close: () => personPresenceServer.close() })
   registerDesktopBrowserRelay(activeGroupChatServer.getIO())
   registerPluginSessions(activeGroupChatServer.getIO())
+  installGradingSocket(activeGroupChatServer.getIO())
+  const usbSocketServer = new USBSocketServer(activeGroupChatServer.getIO())
+  usbSocketServer.init()
+  startUSBService()
+  realtimeAssistService.init(activeGroupChatServer.getIO())
+  deviceMeetingLiveService.init(activeGroupChatServer.getIO())
+  additionalShutdownSteps.push({ name: 'USB monitor', close: async () => { usbSocketServer.close(); await stopUSBService() } })
+  additionalShutdownSteps.push({ name: 'Meeting ASR', close: async () => {
+    deviceMeetingLiveService.close()
+    realtimeAssistService.stopAllSessions()
+    await meetingASRService.stop()
+  } })
+  setupMeetingWebSocketProxy(servers)
+  getLanPeerSocketManager().setupServer(servers)
+  additionalShutdownSteps.push({ name: 'LAN peer tools', close: () => getLanPeerSocketManager().close() })
+
 
   startGlobalAgentServer(activeGroupChatServer.getIO(), { localBaseUrl: loopbackBaseUrl })
   console.log('[bootstrap] global agent server ready')
@@ -662,6 +762,8 @@ export async function bootstrap() {
         return
       }
       if (!dshPluginUi.handlesUpgrade(req) &&
+        !MEETING_WEBSOCKET_PATHS.has(url.pathname) &&
+        url.pathname !== getLanPeerSocketPath() &&
         url.pathname !== '/api/hermes/terminal' &&
         url.pathname !== '/api/hermes/kanban/events' &&
         !url.pathname.startsWith('/socket.io/')) {

@@ -13,7 +13,7 @@ import { basename, dirname, extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { resolveStudioHome } from './studio-home.mjs'
 
-const DEFAULT_PORT = process.env.HERMES_WEB_UI_PORT || process.env.PORT || '8648'
+const DEFAULT_PORT = process.env.HERMES_WEB_UI_PORT || process.env.PORT || '6060'
 const DEFAULT_BASE_URL = `http://127.0.0.1:${DEFAULT_PORT}`
 const DISPLAY_COMMAND = 'ekko-studio-mcp'
 const SERVER_NAME = process.env.HERMES_MCP_SERVER_NAME || DISPLAY_COMMAND
@@ -165,6 +165,17 @@ function baseUrl() {
 function jsonText(data) {
   return {
     content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
+  }
+}
+
+function imageContent(payload) {
+  const match = /^data:([^;]+);base64,(.+)$/i.exec(payload?.image || '')
+  if (!match) throw new Error('Image unavailable')
+  return {
+    content: [
+      { type: 'text', text: JSON.stringify({ width: payload.width, height: payload.height, mimeType: match[1] }, null, 2) },
+      { type: 'image', data: match[2], mimeType: match[1] },
+    ],
   }
 }
 
@@ -999,7 +1010,26 @@ const remoteSession = {
   device_id: deviceId,
   session_id: { type: 'string', description: 'Remote session_id returned by ekko_studio_devices_sessions_list.' },
 }
+const gradingTools = {
+  capture_scan: { description: 'Ask the teacher to capture a paper in the open grading workspace. Returns scanId, never image data.', fields: { pageNumber: { type: 'integer' }, examId: { type: 'string' } }, required: [] },
+  ocr: { description: 'Recognize a cached scan once, returning text lines and coordinates.', fields: {}, required: ['scanId'] },
+  detect_questions: { description: 'Group cached OCR text into questions.', fields: { rubric: { type: 'string' } }, required: ['scanId', 'rubric'] },
+  grade: { description: 'Grade questions using only cached text and the teacher rubric.', fields: { rubric: { type: 'string' }, subject: { type: 'string' } }, required: ['scanId','rubric'] },
+  apply_edits: { description: 'Convert validated grade operations into deterministic annotations.', fields: {}, required: ['scanId'] },
+  render: { description: 'Ask the open grading workspace to render and download annotated PNG/PDF.', fields: { style: { type: 'string', enum: ['rough', 'printed'] } }, required: ['scanId'] },
+  summary: { description: 'Summarize submissions and question-level wrong-answer rates.', fields: { scanIds: { type: 'array', items: { type: 'string' } } }, required: ['scanIds'] },
+  list: { description: 'List scanned papers in the profile grading folder (currently no class/exam grouping).', fields: {}, required: [] },
+  lines: { description: 'Return OCR text lines grouped into rows, each with a merged pixel bbox and its word list. Use these boxes to anchor marks (circle/underline/comment/badge) to exact text instead of estimating coordinates.', fields: {}, required: ['scanId'] },
+  get: { description: 'Read a full cached scan without image bytes: OCR words, detected questions, score results and existing annotations.', fields: {}, required: ['scanId'] },
+  view_image: { description: 'Return the cached scan image as a vision image block so the model can visually read the paper.', fields: {}, required: ['scanId'] },
+  preview: { description: 'Return the scan composited with its CURRENT annotations as a vision image block. Use this to verify mark positions/overlaps after writing annotations, then fix them one-by-one.', fields: { style: { type: 'string', enum: ['rough', 'printed'] } }, required: ['scanId'] },
+  add_annotation: { description: 'Add, update or remove one annotation on a scan (badge/comment/circle/cross/underline/pen). Pass annotationId with remove:true to delete, or annotationId alone to update fields. bbox must be a flat 4-element array [x, y, width, height] in original-image pixels (numeric strings accepted).', fields: { annotationId: { type: 'string' }, remove: { type: 'boolean' }, kind: { type: 'string', enum: ['badge', 'comment', 'circle', 'cross', 'underline', 'pen'] }, bbox: { type: 'array', items: {}, minItems: 4, maxItems: 4, description: '[x, y, width, height] in original-image pixels; numeric strings accepted.' }, content: { type: 'string', description: 'Annotation text (score label, comment, etc.).' }, color: { type: 'string' }, width: { type: 'number' }, fontFamily: { type: 'string' }, solid: { type: 'boolean' }, points: { type: 'array', items: {}, description: 'Freehand pen point list [x1,y1,x2,y2,...] as flat numbers.' } }, required: ['scanId'] },
+  add_annotations: { description: 'Add MULTIPLE annotations to a scan in one call (agent loop: batch-add, then grading_preview to check, then fix by annotationId). Each entry needs kind and a flat 4-number bbox [x,y,w,h].', fields: { annotations: { type: 'array', items: { type: 'object', properties: { kind: { type: 'string', enum: ['badge', 'comment', 'circle', 'cross', 'underline', 'pen'] }, bbox: { type: 'array', items: {}, minItems: 4, maxItems: 4 }, content: { type: 'string' }, color: { type: 'string' }, width: { type: 'number' }, fontFamily: { type: 'string' }, solid: { type: 'boolean' }, points: { type: 'array', items: {} } }, required: ['kind', 'bbox'] } } }, required: ['scanId', 'annotations'] },
+  rotate: { description: 'Rotate the stored scan image 90° so it faces forward before grading. Clears OCR/questions/results/annotations (they were computed on the old orientation); re-run grading_ocr afterwards.', fields: { direction: { type: 'string', enum: ['right', 'left'] } }, required: ['scanId'] },
+}
+
 const tools = [
+  ...Object.entries(gradingTools).map(([action, spec]) => ({ name: `grading_${action}`, toolset: 'api', description: spec.description, inputSchema: { type: 'object', properties: { scanId: { type: 'string' }, profile: { type: 'string' }, ...spec.fields }, required: spec.required, additionalProperties: false } })),
   {
     name: 'ekko_studio_browser_tabs',
     toolset: 'browser',
@@ -1909,15 +1939,196 @@ const tools = [
         },
       }, ['workflow_id', 'run_id']),
   },
+  {
+    name: 'ekko_studio_lan_devices_list',
+    toolset: 'devices',
+    description: 'List known LAN and remote devices from Hermes Web UI, including pairing and online status.',
+    inputSchema: inputSchema(),
+  },
+  {
+    name: 'ekko_studio_lan_devices_scan',
+    toolset: 'devices',
+    description: 'Refresh LAN device discovery cache and return known devices with pairing and online status.',
+    inputSchema: inputSchema(),
+  },
+  {
+    name: 'ekko_studio_lan_peer_connect',
+    toolset: 'devices',
+    description: 'Connect to a paired LAN device by device id.',
+    inputSchema: inputSchema({ device_id: { type: 'string' } }, ['device_id']),
+  },
+  {
+    name: 'ekko_studio_lan_peer_connections',
+    toolset: 'devices',
+    description: 'List active LAN peer socket connections.',
+    inputSchema: inputSchema(),
+  },
+  {
+    name: 'ekko_studio_lan_peer_disconnect',
+    toolset: 'devices',
+    description: 'Disconnect an active LAN peer socket connection.',
+    inputSchema: inputSchema({ connection_id: { type: 'string' } }, ['connection_id']),
+  },
+  {
+    name: 'ekko_studio_lan_terminal_create',
+    toolset: 'devices',
+    description: 'Create an interactive terminal on a connected LAN peer.',
+    inputSchema: inputSchema({
+        connection_id: { type: 'string' },
+        shell: { type: 'string' },
+        cols: { type: 'number' },
+        rows: { type: 'number' },
+      }, ['connection_id']),
+  },
+  {
+    name: 'ekko_studio_lan_terminal_list',
+    toolset: 'devices',
+    description: 'List interactive terminals tracked for a connected LAN peer, including IDs that can be read or closed.',
+    inputSchema: inputSchema({
+        connection_id: { type: 'string' },
+      }, ['connection_id']),
+  },
+  {
+    name: 'ekko_studio_lan_terminal_input',
+    toolset: 'devices',
+    description: 'Write input to an interactive terminal on a connected LAN peer.',
+    inputSchema: inputSchema({
+        connection_id: { type: 'string' },
+        terminal_id: { type: 'string' },
+        data: { type: 'string' },
+      }, ['connection_id', 'terminal_id', 'data']),
+  },
+  {
+    name: 'ekko_studio_lan_terminal_read',
+    toolset: 'devices',
+    description: 'Read buffered terminal output from an interactive terminal.',
+    inputSchema: inputSchema({
+        connection_id: { type: 'string' },
+        terminal_id: { type: 'string' },
+      }, ['connection_id', 'terminal_id']),
+  },
+  {
+    name: 'ekko_studio_lan_terminal_resize',
+    toolset: 'devices',
+    description: 'Resize an interactive terminal on a connected LAN peer.',
+    inputSchema: inputSchema({
+        connection_id: { type: 'string' },
+        terminal_id: { type: 'string' },
+        cols: { type: 'number' },
+        rows: { type: 'number' },
+      }, ['connection_id', 'terminal_id', 'cols', 'rows']),
+  },
+  {
+    name: 'ekko_studio_lan_terminal_close',
+    toolset: 'devices',
+    description: 'Close an interactive terminal on a connected LAN peer.',
+    inputSchema: inputSchema({
+        connection_id: { type: 'string' },
+        terminal_id: { type: 'string' },
+      }, ['connection_id', 'terminal_id']),
+  },
+  {
+    name: 'ekko_studio_lan_command_exec',
+    toolset: 'devices',
+    description: 'Run a command on a connected LAN peer using command plus args, without shell string execution.',
+    inputSchema: inputSchema({
+        connection_id: { type: 'string' },
+        command: { type: 'string' },
+        args: { type: 'array', items: { type: 'string' } },
+        cwd: { type: 'string' },
+        timeout_ms: { type: 'number' },
+      }, ['connection_id', 'command']),
+  },
+  {
+    name: 'ekko_studio_lan_file_download',
+    toolset: 'devices',
+    description: 'Download a file from a connected LAN peer remote path to a local path on this machine.',
+    inputSchema: inputSchema({
+        connection_id: { type: 'string' },
+        remote_path: { type: 'string' },
+        local_path: { type: 'string' },
+        timeout_ms: { type: 'number' },
+      }, ['connection_id', 'remote_path', 'local_path']),
+  },
+  {
+    name: 'ekko_studio_lan_file_upload',
+    toolset: 'devices',
+    description: 'Upload a local file path from this machine to a connected LAN peer remote path.',
+    inputSchema: inputSchema({
+        connection_id: { type: 'string' },
+        local_path: { type: 'string' },
+        remote_path: { type: 'string' },
+        timeout_ms: { type: 'number' },
+      }, ['connection_id', 'local_path', 'remote_path']),
+  },
+  {
+    name: 'ekko_studio_usb_devices_list',
+    toolset: 'devices',
+    description: 'List mounted USB storage devices known to Hermes Web UI.',
+    inputSchema: inputSchema(),
+  },
+  {
+    name: 'ekko_studio_usb_files_list',
+    toolset: 'devices',
+    description: 'List files or folders for one mounted USB device path.',
+    inputSchema: inputSchema({
+      uuid: { type: 'string' },
+      path: { type: 'string', description: 'USB relative path such as / or /docs/readme.txt.' },
+    }, ['uuid']),
+  },
+  {
+    name: 'ekko_studio_usb_file_read',
+    toolset: 'devices',
+    description: 'Read one USB file through the Web UI safety layer.',
+    inputSchema: inputSchema({
+      uuid: { type: 'string' },
+      path: { type: 'string', description: 'USB relative file path such as /notes.txt.' },
+    }, ['uuid', 'path']),
+  },
+  {
+    name: 'ekko_studio_usb_copy_to_workspace',
+    toolset: 'devices',
+    description: 'Copy one USB file into the current Hermes session workspace so the active session can read it safely.',
+    inputSchema: inputSchema({
+      uuid: { type: 'string' },
+      path: { type: 'string', description: 'USB relative file path such as /notes.txt.' },
+      session_id: { type: 'string', description: 'Existing Hermes session id whose workspace should receive the file.' },
+      target_path: { type: 'string', description: 'Optional relative destination path inside the workspace.' },
+    }, ['uuid', 'path', 'session_id']),
+  },
 ]
 
 const TOOL_ALIASES = new Map([
+  ['hermes_lan_devices_list', 'ekko_studio_lan_devices_list'],
+  ['hermes_lan_devices_scan', 'ekko_studio_lan_devices_scan'],
+  ['hermes_lan_peer_connect', 'ekko_studio_lan_peer_connect'],
+  ['hermes_lan_peer_connections', 'ekko_studio_lan_peer_connections'],
+  ['hermes_lan_peer_disconnect', 'ekko_studio_lan_peer_disconnect'],
+  ['hermes_lan_terminal_create', 'ekko_studio_lan_terminal_create'],
+  ['hermes_lan_terminal_list', 'ekko_studio_lan_terminal_list'],
+  ['hermes_lan_terminal_input', 'ekko_studio_lan_terminal_input'],
+  ['hermes_lan_terminal_read', 'ekko_studio_lan_terminal_read'],
+  ['hermes_lan_terminal_resize', 'ekko_studio_lan_terminal_resize'],
+  ['hermes_lan_terminal_close', 'ekko_studio_lan_terminal_close'],
+  ['hermes_lan_command_exec', 'ekko_studio_lan_command_exec'],
+  ['hermes_lan_file_download', 'ekko_studio_lan_file_download'],
+  ['hermes_lan_file_upload', 'ekko_studio_lan_file_upload'],
+  ['hermes_usb_devices_list', 'ekko_studio_usb_devices_list'],
+  ['hermes_usb_files_list', 'ekko_studio_usb_files_list'],
+  ['hermes_usb_file_read', 'ekko_studio_usb_file_read'],
+  ['hermes_usb_copy_to_workspace', 'ekko_studio_usb_copy_to_workspace'],
   ['hermes_api_openapi_get', 'ekko_studio_api_openapi_get'],
   ['hermes_api_request', 'ekko_studio_api_request'],
   ['ekko_studio_use_workflow_run_rerun_from_node', 'ekko_studio_use_workflow_rerun_node'],
 ])
 
 const CATEGORY_TOOLSETS = {
+  devices: {
+    name: 'ekko_studio_devices_toolset',
+    coverage: 'LAN and remote device discovery and status; paired peer connect/disconnect; interactive terminal create/list/input/read/resize/close; structured remote command execution; file upload and download.',
+    description: 'Discover and invoke Hermes Studio LAN/remote-device operations without loading every device tool schema into the model context. Covers device list/scan, paired peer connections, interactive terminal lifecycle and I/O, structured command execution using command plus argument arrays, and remote file upload/download. Use action=list for the compact operation catalog, action=describe for one full input schema, then action=call with that exact tool name and arguments.',
+  },
+
   browser: {
     name: 'ekko_studio_browser_toolset',
     coverage: 'Ekko Studio Desktop browser tabs and leases; HTTP/HTTPS navigation; accessibility snapshots with stable refs including iframes; single or sequential batch trusted click, double/right click, type, hover, select, drag, coordinate click/drag, key press, and scroll interaction; alert/confirm dialog handling; in-memory file upload (including intercepted file pickers) and download; waiting for page text; viewport or full-page screenshots; bounded console and network log read and clear.',
@@ -2014,6 +2225,7 @@ async function visibleTools() {
 
 function isToolCallable(name) {
   const resolved = resolveToolName(name)
+  if (ACTIVE_TOOLSET === 'api' && resolved.startsWith('grading_') && gradingTools[resolved.slice(8)]) return true
   const categoryToolset = categoryToolsetDefinition(ACTIVE_TOOLSET)
   if (categoryToolset?.name === resolved) return true
   return activeToolsetTools().some(tool => tool.name === resolved)
@@ -2061,6 +2273,26 @@ async function callToolInner(name, args = {}, signal) {
   const resolvedName = resolveToolName(name)
   const categoryToolset = categoryToolsetDefinition(ACTIVE_TOOLSET)
   if (resolvedName === categoryToolset?.name) return await callCategoryToolset(args, signal)
+  if (resolvedName === 'grading_view_image') {
+    try {
+      return imageContent(await request('/api/studio/scanner/grading/view_image', withAuthArgs(args, { method: 'POST', body: args })))
+    } catch (error) {
+      return errorText(error instanceof Error ? error.message : String(error))
+    }
+  }
+  if (resolvedName === 'grading_preview') {
+    try {
+      return imageContent(await request('/api/studio/scanner/grading/preview', withAuthArgs(args, { method: 'POST', body: args })))
+    } catch (error) {
+      return errorText(error instanceof Error ? error.message : String(error))
+    }
+  }
+  if (resolvedName === 'grading_get') {
+    return jsonText(await request('/api/studio/scanner/grading/get', withAuthArgs(args, { method: 'POST', body: { ...args, omitImage: true } })))
+  }
+  if (resolvedName.startsWith('grading_') && gradingTools[resolvedName.slice(8)]) {
+    return jsonText(await request(`/api/studio/scanner/grading/${resolvedName.slice(8)}`, withAuthArgs(args, { method: 'POST', body: args })))
+  }
   const browserTool = tools.find(tool => tool.name === resolvedName && tool.toolset === 'browser')
   if (browserTool) {
     const error = validateBrowserArguments(browserTool, args)
@@ -2383,6 +2615,67 @@ async function callToolInner(name, args = {}, signal) {
     case 'ekko_studio_use_workflow_run_delete':
       return jsonText(await request(`/api/studio/workflows/${encodeURIComponent(args.workflow_id)}/runs/${encodeURIComponent(args.run_id)}`, withAuthArgs(args, {
         method: 'DELETE',
+      })))
+    case 'ekko_studio_lan_devices_list':
+      return jsonText(await request('/api/studio/devices', withAuthArgs(args)))
+    case 'ekko_studio_lan_devices_scan':
+      return jsonText(await request('/api/studio/devices/scan', withAuthArgs(args, { method: 'POST' })))
+    case 'ekko_studio_lan_peer_connect':
+      return jsonText(await request(`/api/studio/devices/${encodeURIComponent(args.device_id)}/connect`, withAuthArgs(args, { method: 'POST' })))
+    case 'ekko_studio_lan_peer_connections':
+      return jsonText(await request('/api/studio/devices/peer-connections', withAuthArgs(args)))
+    case 'ekko_studio_lan_peer_disconnect':
+      return jsonText(await request(`/api/studio/devices/peer-connections/${encodeURIComponent(args.connection_id)}/disconnect`, withAuthArgs(args, { method: 'POST' })))
+    case 'ekko_studio_lan_terminal_create':
+      return jsonText(await request(`/api/studio/devices/peer-connections/${encodeURIComponent(args.connection_id)}/terminal`, withAuthArgs(args, {
+        method: 'POST',
+        body: { shell: args.shell, cols: args.cols, rows: args.rows },
+      })))
+    case 'ekko_studio_lan_terminal_list':
+      return jsonText(await request(`/api/studio/devices/peer-connections/${encodeURIComponent(args.connection_id)}/terminals`, withAuthArgs(args)))
+    case 'ekko_studio_lan_terminal_input':
+      return jsonText(await request(`/api/studio/devices/peer-connections/${encodeURIComponent(args.connection_id)}/terminal/${encodeURIComponent(args.terminal_id)}/input`, withAuthArgs(args, {
+        method: 'POST',
+        body: { data: args.data },
+      })))
+    case 'ekko_studio_lan_terminal_read':
+      return jsonText(await request(`/api/studio/devices/peer-connections/${encodeURIComponent(args.connection_id)}/terminal/${encodeURIComponent(args.terminal_id)}/read`, withAuthArgs(args)))
+    case 'ekko_studio_lan_terminal_resize':
+      return jsonText(await request(`/api/studio/devices/peer-connections/${encodeURIComponent(args.connection_id)}/terminal/${encodeURIComponent(args.terminal_id)}/resize`, withAuthArgs(args, {
+        method: 'POST',
+        body: { cols: args.cols, rows: args.rows },
+      })))
+    case 'ekko_studio_lan_terminal_close':
+      return jsonText(await request(`/api/studio/devices/peer-connections/${encodeURIComponent(args.connection_id)}/terminal/${encodeURIComponent(args.terminal_id)}/close`, withAuthArgs(args, { method: 'POST' })))
+    case 'ekko_studio_lan_command_exec':
+      return jsonText(await request(`/api/studio/devices/peer-connections/${encodeURIComponent(args.connection_id)}/exec`, withAuthArgs(args, {
+        method: 'POST',
+        body: { command: args.command, args: args.args || [], cwd: args.cwd, timeout_ms: args.timeout_ms },
+      })))
+    case 'ekko_studio_lan_file_download':
+      return jsonText(await request(`/api/studio/devices/peer-connections/${encodeURIComponent(args.connection_id)}/download`, withAuthArgs(args, {
+        method: 'POST',
+        body: { remote_path: args.remote_path, local_path: args.local_path, timeout_ms: args.timeout_ms },
+      })))
+    case 'ekko_studio_lan_file_upload':
+      return jsonText(await request(`/api/studio/devices/peer-connections/${encodeURIComponent(args.connection_id)}/upload`, withAuthArgs(args, {
+        method: 'POST',
+        body: { local_path: args.local_path, remote_path: args.remote_path, timeout_ms: args.timeout_ms },
+      })))
+    case 'ekko_studio_usb_devices_list':
+      return jsonText(await request('/api/studio/usb/devices', withAuthArgs(args)))
+    case 'ekko_studio_usb_files_list':
+      return jsonText(await request(`/api/studio/usb/devices/${encodeURIComponent(args.uuid)}/ls`, withAuthArgs(args, {
+        query: pickDefined(args, ['path']),
+      })))
+    case 'ekko_studio_usb_file_read':
+      return jsonText(await request(`/api/studio/usb/devices/${encodeURIComponent(args.uuid)}/read`, withAuthArgs(args, {
+        query: pickDefined(args, ['path']),
+      })))
+    case 'ekko_studio_usb_copy_to_workspace':
+      return jsonText(await request(`/api/studio/usb/devices/${encodeURIComponent(args.uuid)}/copy-to-workspace`, withAuthArgs(args, {
+        method: 'POST',
+        body: pickDefined(args, ['path', 'session_id', 'target_path']),
       })))
     default:
       return errorText(`Unknown tool: ${name}`)

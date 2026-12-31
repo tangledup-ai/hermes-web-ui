@@ -196,7 +196,7 @@ function handleUpdateClick() {
         }}
       </NButton>
       <NButton
-        v-else-if="appStore.updateAvailable"
+        v-else-if="appStore.updateAvailable && appStore.updateEnabled"
         type="primary"
         size="tiny"
         block
@@ -210,6 +210,10 @@ function handleUpdateClick() {
             : t("sidebar.updateVersion", { version: appStore.latestVersion })
         }}
       </NButton>
+      <div v-if="appStore.updating || appStore.updateTaskError" class="device-update-status" role="status">
+        <span>{{ appStore.updateTaskError || appStore.updateTaskMessage || t('sidebar.updating') }}</span>
+        <NButton v-if="appStore.updateTaskStatus === 'failed'" text size="tiny" @click="appStore.clearStaleUpdateStatus()">{{ t('sidebar.updateClearStale') }}</NButton>
+      </div>
     </div>
 
     <NModal

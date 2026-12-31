@@ -1,26 +1,35 @@
-<h1 align="center">Ekko Studio</h1>
+<h1 align="center">Quant Studio</h1>
+
+[Quant Studio 技术基线与迁移记录](./docs/harness/quant-mit-baseline.md)
 
 <p align="center">
-  在自己的机器上运行 Ekko Agent、<a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a>、Claude Code 和 Codex。<br/>
-  给 BOT 分配工作区，邀请多个 Agent 加入群聊，或在画布上把它们的任务连成工作流。<br/>
-  在桌面端或浏览器里开始工作，出门后用手机继续对话、查看进度。
-</p>
-
-<p align="center">
-  <a href="https://github.com/EKKOLearnAI/ekko-studio/releases/latest">下载桌面版</a> ·
-  <a href="https://ekkostudio.xyz/#download">下载手机 App（iOS / Android）</a> ·
-  <a href="#快速开始">快速开始</a> ·
+  <strong>Quant Studio</strong>
   <a href="./README.md">English</a>
 </p>
 
 <p align="center">
-  <a href="./docs/screenshots/overview/bot-zh.png"><img src="./docs/screenshots/overview/bot-zh.png" alt="新建 BOT 角色，选择角色外观并为发布小助手起草第一条消息" width="960"/></a>
+  本地优先的 AI 工作区，支持多 Agent 聊天、编码和可视化工作流。<br/>
+  提供桌面应用和可自托管的 Web 控制台，支持<br/>
+  <a href="https://github.com/NousResearch/hermes-agent">Hermes Agent</a>、Ekko Agent，以及包含 Claude Code、Codex 在内的 14 种 Coding Agent 集成。<br/>
+  在同一个工作区中管理对话、群组协作、语音、文件和设备。
 </p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/ekko-studio"><img src="https://img.shields.io/npm/v/ekko-studio?style=flat-square&color=blue" alt="npm 版本"/></a>
-  <a href="https://github.com/EKKOLearnAI/ekko-studio/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue?style=flat-square" alt="MIT 许可证"/></a>
-  <a href="https://github.com/EKKOLearnAI/ekko-studio/stargazers"><img src="https://img.shields.io/github/stars/EKKOLearnAI/ekko-studio?style=flat-square" alt="Star"/></a>
+  <a href="https://github.com/tangledup-ai/hermes-web-ui/releases/latest">下载 Quant Studio 桌面版</a>
+  ·
+  <a href="https://ekkostudio.xyz/#/docs/getting-started">使用文档</a>
+  ·
+  <code>npm install -g @quanthermes/hermes-web-ui && hermes-web-ui start</code>
+</p>
+
+<p align="center">
+  <img src="./docs/screenshots/overview/new-chat.png" alt="Quant Studio 新建聊天页面：Agent 轮播卡片与统一输入框" width="960"/>
+</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/@quanthermes/hermes-web-ui"><img src="https://img.shields.io/npm/v/@quanthermes/hermes-web-ui?style=flat-square&color=blue" alt="npm 版本"/></a>
+  <a href="https://github.com/tangledup-ai/hermes-web-ui/blob/main/LICENSE"><img src="https://img.shields.io/npm/l/@quanthermes/hermes-web-ui?style=flat-square" alt="许可证"/></a>
+  <a href="https://github.com/tangledup-ai/hermes-web-ui/stargazers"><img src="https://img.shields.io/github/stars/tangledup-ai/hermes-web-ui?style=flat-square" alt="Star"/></a>
 </p>
 
 ## 界面预览
@@ -48,7 +57,7 @@
 
 ## 核心能力
 
-| 模块 | Ekko Studio 能做什么 |
+| 模块 | Quant Studio 能做什么 |
 |---|---|
 | 多 Agent 运行时 | 接入下表所列的 Agent，支持流式回复、工具调用轨迹、生成文件预览、持久化会话和桌面独立聊天窗口。 |
 | Studio 工作区 | 为不同 Agent 运行时提供统一的单聊、群聊、Global Agent、工作流、文件、语音、媒体、设备、主题、日志、用量和 App 连接能力。 |
@@ -251,23 +260,23 @@
 
 - 基于 Token 的认证（首次运行自动生成或通过 `AUTH_TOKEN` 环境变量设置）
 - 用户名/密码登录，并在设置页提供账户管理
-- 默认登录名/密码为 `admin` / `123456`；登录后会提示尽快修改默认账户和密码
+- 默认登录名/密码为 `quanthermes` / `12345678`；登录后会提示尽快修改默认账户和密码
 - 超级管理员可以管理用户和 Profile 绑定；普通管理员只能管理自己的账户信息
 
 CLI 维护命令：
 
 ```bash
 # 删除持久化的登录 IP 锁记录
-ekko-studio-web clear-login-locks
+hermes-web-ui clear-login-locks
 
 # 删除登录锁并重启正在运行的 Studio 服务
-ekko-studio-web clear-login-locks --restart
+hermes-web-ui clear-login-locks --restart
 
-# 创建或重置默认超级管理员登录名/密码为 admin / 123456
-ekko-studio-web reset-default-login
+# 创建或重置默认超级管理员登录名/密码为 quanthermes / 12345678
+hermes-web-ui reset-default-login
 ```
 
-`clear-login-locks` 会删除 `${HERMES_WEB_UI_HOME:-~/.hermes-web-ui}/.login-lock.json`。如果服务正在运行，需要重启服务才能清理内存中的锁定状态。`reset-default-login` 会更新 Studio 账户数据库；如果已存在 `admin` 用户，则会把密码重置为 `123456`，并启用为超级管理员账户。
+`clear-login-locks` 会删除 `${HERMES_WEB_UI_HOME:-~/.hermes-web-ui}/.login-lock.json`。如果服务正在运行，需要重启服务才能清理内存中的锁定状态。`reset-default-login` 会更新 Studio 账户数据库；如果已存在 `quanthermes` 用户，则会把密码重置为 `12345678`，并启用为超级管理员账户。
 
 ### 设置
 
@@ -305,7 +314,7 @@ ekko-studio-web reset-default-login
 - 受支持的 Windows/macOS 环境可在截图时隐藏 Studio；Linux 按桌面环境使用 X11 或系统 Screenshot Portal
 - 桌面自动更新优先使用 Cloudflare 下载端点获取更新元数据和安装包
 - 如果 Cloudflare 更新源不可用，会回退到 GitHub Releases `latest` 资源
-- Windows 升级时会先尝试关闭已有 Ekko Studio 进程，再替换文件
+- Windows 升级时会先尝试关闭已有 Quant Studio 进程，再替换文件
 
 ---
 
@@ -313,8 +322,8 @@ ekko-studio-web reset-default-login
 
 ### 桌面应用（推荐）
 
-从 [GitHub Releases](https://github.com/EKKOLearnAI/ekko-studio/releases/latest)
-下载最新的 **Ekko Studio** 桌面安装包。
+从 [GitHub Releases](https://github.com/tangledup-ai/hermes-web-ui/releases/latest)
+下载最新的 **Quant Studio** 桌面安装包。
 
 桌面版会发布 macOS、Windows 和 Linux 构建；适用时会区分不同 CPU 架构。
 桌面应用内置 Studio 运行时；在 Windows、macOS 和 Linux 上，Hermes Agent 数据统一保存到 `~/.hermes`。
@@ -327,7 +336,7 @@ ekko-studio-web reset-default-login
 
 | 命令 | 说明 |
 |---|---|
-| `ekko-studio` | 打开 Ekko Studio 桌面应用 |
+| `ekko-studio` | 打开 Quant Studio 桌面应用 |
 | `ekko-studio cli ...` | 运行内置 Hermes Agent CLI |
 | `ekko-studio web ...` | 运行内置 `hermes-web-ui` 命令 |
 | `ekko-studio -h` | 显示 wrapper 帮助 |
@@ -339,9 +348,9 @@ ekko-studio-web reset-default-login
 `ekko-studio web -h` 查看服务端 CLI 帮助。`ekko-studio-mcp` 默认暴露
 `api` 工具集；按任务选择 `browser`、`devices`、`use` 或 `plan`，可以缩小 MCP 暴露面。
 
-桌面自动更新会优先读取 `https://download.ekkolearnai.com/latest`。
+桌面自动更新会优先读取 `https://tangledup-ai-staging.oss-cn-shanghai.aliyuncs.com/quanthermes_pj/quanthermes_web_ui`。
 如果该端点不可用，更新器会回退到
-`https://github.com/EKKOLearnAI/ekko-studio/releases/latest/download`。
+`https://github.com/tangledup-ai/hermes-web-ui/releases/latest/download`。
 
 ### 连接手机 App
 
@@ -355,13 +364,12 @@ ekko-studio-web reset-default-login
 Ekko Studio 原名 Hermes Studio / Hermes Web UI。
 
 ```bash
-npm install -g ekko-studio
-ekko-studio-web start
+npm install -g @quanthermes/hermes-web-ui
+hermes-web-ui start
 ```
 
-旧包 `hermes-web-ui` 会继续同步更新。两个包都提供 `ekko-studio-web` 和原有命令。
-选择其中一个包安装即可；全局命令有重叠，切换包名时请先卸载原包再安装新包。
-用户数据仍保存在 `~/.hermes-web-ui`。
+用户数据位于 `HERMES_WEB_UI_HOME` 或 `HERMES_WEBUI_STATE_DIR`，默认是
+`~/.hermes-web-ui`。请使用上述带作用域的 npm 包更新本项目。
 
 打开 **http://localhost:8648**
 
@@ -372,10 +380,7 @@ ekko-studio-web start
 单容器部署，内置 Hermes Agent 运行时：
 
 ```bash
-# 使用预构建镜像（推荐）
-WEBUI_IMAGE=ekkoye8888/hermes-web-ui docker compose up -d
-
-# 或从源码构建
+# 从源码构建本地发行版
 docker compose up -d --build
 
 docker compose logs -f hermes-webui
@@ -399,7 +404,7 @@ Studio 启动后端聊天能力时，会优先使用包含 `run_agent.py` 的源
 
 ## Studio 环境变量
 
-这些变量用于配置 Ekko Studio、本地 Hermes Runtime 集成以及开发/预览辅助能力。Provider API Key 和 Hermes Agent 相关设置通常仍通过 Hermes Profile 管理；这里列出的变量是进程级覆盖项。
+这些变量用于配置 Quant Studio、本地 Hermes Runtime 集成以及开发/预览辅助能力。Provider API Key 和 Hermes Agent 相关设置通常仍通过 Hermes Profile 管理；这里列出的变量是进程级覆盖项。
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
@@ -444,8 +449,8 @@ Studio 启动后端聊天能力时，会优先使用包含 `run_agent.py` 的源
 | `HERMES_BRIDGE_TOOLSETS` | profile/默认值 | bridge 运行时的 toolset 覆盖。 |
 | `HERMES_BRIDGE_MAX_TURNS` | profile/默认值 | bridge 运行时的最大轮数覆盖。 |
 | `HERMES_BRIDGE_SUPPRESS_PLATFORM_HINT` | `cli` | 控制传给 Hermes Agent 的 bridge platform hint suppression。 |
-| `HERMES_OPENROUTER_APP_REFERER` | `https://ekkostudio.xyz` | bridge 运行发送给 OpenRouter 的 attribution referer。 |
-| `HERMES_OPENROUTER_APP_TITLE` | `Ekko Studio` | Bridge 运行发送给 OpenRouter 的 Attribution Title。 |
+| `HERMES_OPENROUTER_APP_REFERER` | `https://github.com/tangledup-ai/hermes-web-ui` | bridge 运行发送给 OpenRouter 的 attribution referer。 |
+| `HERMES_OPENROUTER_APP_TITLE` | `Quanthermes Web UI` | Bridge 运行发送给 OpenRouter 的 Attribution Title。 |
 | `HERMES_OPENROUTER_APP_CATEGORIES` | `cli-agent,personal-agent` | bridge 运行发送给 OpenRouter 的 attribution categories。 |
 | `HERMES_WEB_UI_MANAGED_GATEWAY` | 默认开启 | 控制 Studio 托管 Hermes Gateway 进程；设为 `0`、`false`、`no` 或 `off` 时改用 `hermes gateway start`。 |
 | `HERMES_WEB_UI_DISABLE_GATEWAY_AUTOSTART` | 未设置 | 覆盖需手动开启的 Hermes Gateway 自动启动策略。设为 `1`、`true`、`yes` 或 `on` 时，即使设置中已开启，也跳过启动检查和配置驱动的状态协调。 |
@@ -462,20 +467,20 @@ Studio 启动后端聊天能力时，会优先使用包含 `run_agent.py` 的源
 
 ### CLI 命令
 
-原有 `hermes-web-ui` 命令仍可作为下列 `ekko-studio-web` 命令的别名使用。
+原有 `hermes-web-ui` 命令仍可作为下列 `hermes-web-ui` 命令的别名使用。
 
 | 命令 | 说明 |
 |---|---|
-| `ekko-studio-web start [port]` | 后台启动；支持位置端口或 `--port <port>` |
-| `ekko-studio-web client [port]` | 为远程客户端启动，关闭 Gateway 自动启动并允许跨域 |
-| `ekko-studio-web restart [port]` | 重启；默认会关闭 Bridge Broker |
-| `ekko-studio-web stop` | 停止后台进程 |
-| `ekko-studio-web status` | 查看运行状态 |
-| `ekko-studio-web clear-login-locks [--restart]` | 清理持久登录锁，可选择重启 |
-| `ekko-studio-web reset-default-login` | 创建或重置默认管理员登录 |
-| `ekko-studio-web update` / `upgrade` | 更新到最新版本并重启 |
-| `ekko-studio-web version` / `-v` | 显示版本号 |
-| `ekko-studio-web -h` | 显示帮助信息 |
+| `hermes-web-ui start [port]` | 后台启动；支持位置端口或 `--port <port>` |
+| `hermes-web-ui client [port]` | 为远程客户端启动，关闭 Gateway 自动启动并允许跨域 |
+| `hermes-web-ui restart [port]` | 重启；默认会关闭 Bridge Broker |
+| `hermes-web-ui stop` | 停止后台进程 |
+| `hermes-web-ui status` | 查看运行状态 |
+| `hermes-web-ui clear-login-locks [--restart]` | 清理持久登录锁，可选择重启 |
+| `hermes-web-ui reset-default-login` | 创建或重置默认管理员登录 |
+| `hermes-web-ui update` / `upgrade` | 更新到最新版本并重启 |
+| `hermes-web-ui version` / `-v` | 显示版本号 |
+| `hermes-web-ui -h` | 显示帮助信息 |
 | `hermes-web-ui-mcp [api\|browser\|devices\|use\|plan]` | 运行一个受管 Studio MCP 工具集（等同于 `ekko-studio-mcp`） |
 
 如不希望自动打开浏览器，可在 `start` 或 `client` 后添加 `--no-open`。
@@ -497,7 +502,7 @@ Studio 启动后端聊天能力时，会优先使用包含 `run_agent.py` 的源
 ## 开发
 
 ```bash
-git clone https://github.com/EKKOLearnAI/ekko-studio.git
+git clone https://github.com/tangledup-ai/hermes-web-ui.git
 cd ekko-studio
 npm install
 npm run dev

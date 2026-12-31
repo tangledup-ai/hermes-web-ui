@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import boring from 'boring-avatars-vanilla'
+import { quantAvatar } from '@/utils/quant-avatar'
 import type { ProfileAvatar } from '@/api/hermes/profiles'
 
 const props = withDefaults(defineProps<{
@@ -11,12 +11,7 @@ const props = withDefaults(defineProps<{
   size: 24,
 })
 
-const fallbackSeed = computed(() => props.name || 'default')
-const generatedSvg = computed(() => boring({
-  name: props.avatar?.seed || fallbackSeed.value,
-  variant: 'beam',
-  size: props.size,
-}))
+const generatedAvatar = computed(() => quantAvatar(props.avatar?.seed || props.name || 'default'))
 const style = computed(() => ({
   width: `${props.size}px`,
   height: `${props.size}px`,
@@ -27,13 +22,11 @@ const style = computed(() => ({
 <template>
   <span class="profile-avatar-view" :style="style">
     <img
-      v-if="avatar?.type === 'image' && avatar.dataUrl"
       class="profile-avatar-image"
-      :src="avatar.dataUrl"
+      :src="avatar?.type === 'image' && avatar.dataUrl ? avatar.dataUrl : generatedAvatar"
       alt=""
       draggable="false"
     >
-    <span v-else class="profile-avatar-svg" v-html="generatedSvg" />
   </span>
 </template>
 
@@ -46,15 +39,10 @@ const style = computed(() => ({
   background: var(--bg-secondary);
 }
 
-.profile-avatar-image,
-.profile-avatar-svg,
-.profile-avatar-svg :deep(svg) {
+.profile-avatar-image {
   width: 100%;
   height: 100%;
   display: block;
-}
-
-.profile-avatar-image {
   object-fit: cover;
 }
 </style>

@@ -74,6 +74,12 @@ tracked history document
 supported. The latter is an explicit legacy exception, not an exemption for new
 one-off audit reports elsewhere in `docs/`.
 
+The retained fork also has exact maintained-history exceptions for its meeting
+ASR safety contract, meeting board audit, speech-practice change fragment,
+pre-launch audit and update-events audit. These paths are enumerated in
+`scripts/task-artifacts.mjs`; new reports beside them remain rejected. They
+preserve existing incident knowledge, not new task-output storage.
+
 This is a workflow check, not a filesystem sandbox. It runs when invoked or in
 CI; it cannot prevent an arbitrary process from writing a file. Unrecognized
 filenames, alternate reporter/CLI output overrides, protected runtime areas,

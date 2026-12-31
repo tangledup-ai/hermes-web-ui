@@ -1,3 +1,5 @@
+import { seedQuantaSoul } from '../services/profiles/seed-quanta-soul'
+import { setProfileDisplayName, clearProfileDisplayName } from '../services/profiles/metadata'
 import { createReadStream, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'fs/promises'
 import { basename, join } from 'path'
@@ -415,6 +417,9 @@ export async function create(ctx: any) {
 
     await injectBundledSkillsForProfile(name)
     setRuntimeStatusCache(inactiveRuntimeStatus(name))
+    await seedQuantaSoul(name)
+    const displayName = typeof ctx.request.body?.displayName === 'string' ? ctx.request.body.displayName.trim() : ''
+    if (displayName) setProfileDisplayName(name, displayName)
 
     ctx.body = {
       success: true,
@@ -487,10 +492,36 @@ export async function deleteAvatar(ctx: any) {
   const name = String(ctx.params.name || '').trim() || 'default'
   if (denyProfile(ctx, name)) return
   try {
-    removeProfileMetadata(name)
+    rmSync(join(profileMetadataDir(name), 'avatar.json'), { force: true })
     ctx.body = { success: true }
   } catch (err: any) {
     ctx.status = 500
+    ctx.body = { error: err.message }
+  }
+}
+
+export async function updateDisplayName(ctx: any) {
+  const name = String(ctx.params.name || '').trim() || 'default'
+  if (denyProfile(ctx, name)) return
+  if (isForbiddenProfileName(name)) {
+    ctx.status = 400
+    ctx.body = { error: `Profile name '${name}' is reserved` }
+    return
+  }
+  const raw = ctx.request.body?.displayName
+  const displayName = typeof raw === 'string' ? raw.trim() : ''
+  try {
+    if (displayName) {
+      setProfileDisplayName(name, displayName)
+    } else {
+      clearProfileDisplayName(name)
+    }
+    ctx.body = {
+      success: true,
+      displayName: displayName || '',
+    }
+  } catch (err: any) {
+    ctx.status = 400
     ctx.body = { error: err.message }
   }
 }

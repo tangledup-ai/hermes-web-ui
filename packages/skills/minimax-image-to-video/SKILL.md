@@ -41,7 +41,7 @@ Always send the Hermes Web UI server bearer token. Resolve it in this order:
 1. `AUTH_TOKEN`, if set.
 2. `${HERMES_WEB_UI_HOME}/.token`, if `HERMES_WEB_UI_HOME` is set.
 3. `${HERMES_WEBUI_STATE_DIR}/.token`, if `HERMES_WEBUI_STATE_DIR` is set.
-4. `~/.hermes-web-ui/.token` if `~/.hermes-web-ui` exists, otherwise `~/.ekko-studio/.token`.
+4. `~/.hermes-web-ui/.token`.
 
 If the run instructions include `[Current Hermes profile: <name>]`, send the exact profile in `X-Hermes-Profile`. If no profile is provided, omit that header.
 
@@ -73,11 +73,7 @@ Example:
 TOKEN="${AUTH_TOKEN:-}"
 STUDIO_HOME="${HERMES_WEB_UI_HOME:-${HERMES_WEBUI_STATE_DIR:-}}"
 if [ -z "$STUDIO_HOME" ]; then
-  if [ -d "$HOME/.hermes-web-ui" ]; then
-    STUDIO_HOME="$HOME/.hermes-web-ui"
-  else
-    STUDIO_HOME="$HOME/.ekko-studio"
-  fi
+  STUDIO_HOME="$HOME/.hermes-web-ui"
 fi
 if [ -z "$TOKEN" ] && [ -f "$STUDIO_HOME/.token" ]; then
   TOKEN="$(cat "$STUDIO_HOME/.token")"

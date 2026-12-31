@@ -51,7 +51,8 @@ async function setup(page: Page) {
 test('opens the shared host picker from an isolated plugin and returns a canonical selection or cancellation', async ({ page }, testInfo) => {
   const { frame, modal, profiles, saved, errors } = await setup(page)
   const choose = frame.getByRole('button', { name: 'Choose model', exact: true })
-  await choose.click()
+  // Use keyboard activation inside the sandbox; headless Chrome can drop iframe pointer input.
+  await choose.press('Enter')
   await expect(modal).toBeVisible()
   await expect(modal).toHaveAttribute('aria-label', 'Picker demo · 选择模型...')
   await expect(modal.getByRole('menuitemradio', { name: /disabled-model/ })).toBeDisabled()
@@ -71,7 +72,7 @@ test('opens the shared host picker from an isolated plugin and returns a canonic
     await fixture.theme(true); fixture.wallpaper(true)
     fixture.appearance({ brightness: 'dark', appearance: { global: { opacity: .7 }, regions: { card: { opacity: 0, blur: 4, radius: 12, backgroundColor: '#315a76' } } } })
   })
-  await choose.click()
+  await choose.press('Enter')
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(modal).toBeVisible()
   expect(await modal.evaluate(el => el.getBoundingClientRect().width <= innerWidth)).toBe(true)
@@ -84,15 +85,15 @@ test('opens the shared host picker from an isolated plugin and returns a canonic
 
 test('settles concurrent calls and closes the old picker when the plugin Profile changes', async ({ page }) => {
   const { frame, modal, profiles, errors } = await setup(page)
-  await frame.getByRole('button', { name: 'Choose twice', exact: true }).click()
+  await frame.getByRole('button', { name: 'Choose twice', exact: true }).press('Enter')
   await expect(modal).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(frame.locator('#result')).toHaveText(JSON.stringify([{ value: null }, { error: 'A model picker is already open for this plugin view' }]))
-  await frame.getByRole('button', { name: 'Choose model', exact: true }).click()
+  await frame.getByRole('button', { name: 'Choose model', exact: true }).press('Enter')
   await expect(modal).toBeVisible()
   await page.evaluate(() => (window as any).pluginFixture.profile('team'))
   await expect(modal).toHaveCount(0)
-  await frame.getByRole('button', { name: 'Choose model', exact: true }).click()
+  await frame.getByRole('button', { name: 'Choose model', exact: true }).press('Enter')
   await expect(modal.getByRole('menuitem', { name: /team provider/ })).toBeVisible()
   await modal.getByRole('menuitemradio', { name: /my-custom-model/ }).click()
   await expect(frame.locator('#result')).toHaveText(JSON.stringify({ profile: 'team', provider: 'custom:test', model: 'my-custom-model' }))
@@ -103,11 +104,11 @@ test('settles concurrent calls and closes the old picker when the plugin Profile
 test('returns catalog errors to the plugin and permits cancelling an empty catalog after retry', async ({ page }) => {
   const { frame, modal, state, errors } = await setup(page)
   state.status = 403
-  await frame.getByRole('button', { name: 'Choose model', exact: true }).click()
+  await frame.getByRole('button', { name: 'Choose model', exact: true }).press('Enter')
   await expect(frame.locator('#result')).toContainText('Profile access denied')
   await expect(modal).toHaveCount(0)
   state.status = 200; state.empty = true
-  await frame.getByRole('button', { name: 'Choose model', exact: true }).click()
+  await frame.getByRole('button', { name: 'Choose model', exact: true }).press('Enter')
   await expect(modal.getByText('无模型', { exact: true })).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(frame.locator('#result')).toHaveText('null')

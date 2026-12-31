@@ -1,29 +1,30 @@
-// 黑白水墨 — Pure Ink
-// 纯黑白灰，无彩色
-// 支持 light / dark / comic 三主题
+// Quant Studio · cobalt, ice and midnight
 
 // ─── CSS Custom Properties ─────────────────────────────────────
 
 :root {
   --font-size-base: 14px;
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
   --studio-drawer-width: min(520px, 100vw);
   --studio-workspace-picker-width: min(520px, calc(100vw - 32px));
 
   // Backgrounds
-  --bg-primary: #fafafa;
-  --bg-primary-rgb: 250, 250, 250;
-  --bg-secondary: #f0f0f0;
-  --bg-sidebar: #f5f5f5;
+  --bg-primary: #f4f7fe;
+  --bg-primary-rgb: 244, 247, 254;
+  --bg-secondary: #e8effd;
+  --bg-sidebar: #edf3ff;
   --bg-card: #ffffff;
   --bg-card-rgb: 255, 255, 255;
-  --bg-card-hover: #fafafa;
+  --bg-card-hover: #f2f6ff;
   --bg-hover: rgba(var(--text-primary-rgb), 0.06);
   --bg-input: #ffffff;
+  --bg-sidebar-surface: #edf3ff;
+  --bg-sidebar-surface-rgb: 237, 243, 255;
+  --bg-main-surface: #fcfdff;
+  --bg-main-surface-rgb: 252, 253, 255;
   --bg-composer: #ffffff;
-  --bg-sidebar-surface: var(--bg-card);
-  --bg-sidebar-surface-rgb: var(--bg-card-rgb);
-  --bg-main-surface: var(--bg-card);
-  --bg-main-surface-rgb: var(--bg-card-rgb);
 
   // Custom backgrounds: frame, contextual sidebar, then the foreground page.
   --glass-chrome-bg: rgba(var(--bg-primary-rgb), 0.6);
@@ -32,18 +33,18 @@
   --glass-divider-color: rgba(var(--text-primary-rgb), 0.1);
 
   // Borders
-  --border-color: #e0e0e0;
-  --border-light: #ebebeb;
+  --border-color: #d6e1f4;
+  --border-light: #e3eaf8;
 
   // Accent
-  --accent-primary: #333333;
-  --accent-hover: #1a1a1a;
-  --accent-muted: #888888;
+  --accent-primary: #2456db;
+  --accent-hover: #1842b6;
+  --accent-muted: #617cb9;
 
   // Text
-  --text-primary: #1a1a1a;
-  --text-secondary: #666666;
-  --text-muted: #999999;
+  --text-primary: #101b34;
+  --text-secondary: #425574;
+  --text-muted: #647491;
   --input-placeholder-color: var(--text-muted);
   --input-border-color: rgba(var(--accent-primary-rgb), 0.18);
   --input-border-hover-color: rgba(var(--accent-primary-rgb), 0.32);
@@ -69,12 +70,12 @@
   --git-decoration-conflicting: #ad0707;
 
   // Message bubbles
-  --msg-user-bg: #f5f5f5;
-  --msg-assistant-bg: #f5f5f5;
+  --msg-user-bg: #e4edff;
+  --msg-assistant-bg: #f3f6fc;
   --msg-system-border: #bdbdbd;
 
   // Code
-  --code-bg: #f4f4f4;
+  --code-bg: #edf2fb;
 
   // Utility
   --text-on-accent: #ffffff;
@@ -82,11 +83,11 @@
   --accent-info: #4a90d9;
 
   // RGB components (for rgba() usage)
-  --accent-primary-rgb: 51, 51, 51;
-  --accent-hover-rgb: 26, 26, 26;
-  --text-primary-rgb: 26, 26, 26;
-  --text-secondary-rgb: 102, 102, 102;
-  --text-muted-rgb: 153, 153, 153;
+  --accent-primary-rgb: 36, 86, 219;
+  --accent-hover-rgb: 24, 66, 182;
+  --text-primary-rgb: 16, 27, 52;
+  --text-secondary-rgb: 66, 85, 116;
+  --text-muted-rgb: 100, 116, 145;
   --success-rgb: 46, 125, 50;
   --error-rgb: 198, 40, 40;
   --warning-rgb: 245, 127, 23;
@@ -95,27 +96,27 @@
 
 .dark {
   // Backgrounds
-  --bg-primary: #1a1a1a;
-  --bg-primary-rgb: 26, 26, 26;
-  --bg-secondary: #252525;
-  --bg-sidebar: #202020;
-  --bg-card: #2a2a2a;
-  --bg-card-rgb: 42, 42, 42;
-  --bg-card-hover: #333333;
+  --bg-primary: #0d1528;
+  --bg-primary-rgb: 13, 21, 40;
+  --bg-secondary: #1e2d4b;
+  --bg-sidebar: #101c34;
+  --bg-card: #192743;
+  --bg-card-rgb: 25, 39, 67;
+  --bg-card-hover: #213557;
+  --bg-input: #192743;
+  --bg-sidebar-surface: #101c34;
+  --bg-sidebar-surface-rgb: 16, 28, 52;
+  --bg-main-surface: #0d1528;
+  --bg-main-surface-rgb: 13, 21, 40;
   --bg-hover: rgba(var(--text-primary-rgb), 0.08);
-  --bg-input: #2a2a2a;
   --bg-composer: #242424;
-  --bg-sidebar-surface: var(--bg-primary);
-  --bg-sidebar-surface-rgb: var(--bg-primary-rgb);
-  --bg-main-surface: var(--bg-primary);
-  --bg-main-surface-rgb: var(--bg-primary-rgb);
 
   --glass-chrome-bg: rgba(var(--bg-primary-rgb), 0.9);
   --glass-content-bg: rgba(var(--bg-card-rgb), 0.82);
 
   // Borders
-  --border-color: #3a3a3a;
-  --border-light: #333333;
+  --border-color: #314566;
+  --border-light: #253859;
   --composer-border-color: rgba(var(--text-primary-rgb), 0.12);
   --composer-border-hover-color: rgba(var(--text-primary-rgb), 0.22);
   --composer-border-focus-color: rgba(var(--accent-primary-rgb), 0.38);
@@ -124,14 +125,14 @@
   --overlay-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
 
   // Accent
-  --accent-primary: #e0e0e0;
-  --accent-hover: #f5f5f5;
-  --accent-muted: #888888;
+  --accent-primary: #81cbff;
+  --accent-hover: #abe6ff;
+  --accent-muted: #85add5;
 
   // Text
-  --text-primary: #e0e0e0;
-  --text-secondary: #a0a0a0;
-  --text-muted: #888888;
+  --text-primary: #eaf2ff;
+  --text-secondary: #bacbe6;
+  --text-muted: #93a8c9;
 
   // Status
   --success: #66bb6a;
@@ -147,12 +148,12 @@
   --git-decoration-conflicting: #e4676b;
 
   // Message bubbles
-  --msg-user-bg: #292929;
-  --msg-assistant-bg: #292929;
+  --msg-user-bg: #203e6a;
+  --msg-assistant-bg: #182742;
   --msg-system-border: #555555;
 
   // Code
-  --code-bg: #1e1e1e;
+  --code-bg: #111e36;
 
   // Utility
   --text-on-accent: #1a1a1a;
@@ -160,11 +161,11 @@
   --accent-info: #6ba3d6;
 
   // RGB components
-  --accent-primary-rgb: 224, 224, 224;
-  --accent-hover-rgb: 245, 245, 245;
-  --text-primary-rgb: 224, 224, 224;
-  --text-secondary-rgb: 160, 160, 160;
-  --text-muted-rgb: 136, 136, 136;
+  --accent-primary-rgb: 129, 203, 255;
+  --accent-hover-rgb: 171, 230, 255;
+  --text-primary-rgb: 234, 242, 255;
+  --text-secondary-rgb: 186, 203, 230;
+  --text-muted-rgb: 147, 168, 201;
   --success-rgb: 102, 187, 106;
   --error-rgb: 239, 83, 80;
   --warning-rgb: 255, 183, 77;

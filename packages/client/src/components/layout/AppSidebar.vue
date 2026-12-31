@@ -22,6 +22,7 @@ const { expanded, isMobile } = usePageSidebarState();
 const selectedKey = computed(() => {
   return route.name as string;
 });
+const inPreview = import.meta.env.VITE_HERMES_PREVIEW === "1";
 const isSuperAdmin = computed(() => isStoredSuperAdmin());
 const isDesktopShell = computed(
   () =>
@@ -61,6 +62,12 @@ function handleSidebarClick(event: MouseEvent) {
   >
     <SidebarResizeHandle />
     <nav class="sidebar-nav">
+      <RouteLinkItem v-if="isSuperAdmin" class="nav-item" :to="{ name: 'hermes.devices' }" :active="selectedKey === 'hermes.devices'">
+        <span>{{ t('sidebar.devices') }}</span>
+      </RouteLinkItem>
+      <RouteLinkItem class="nav-item" :to="{ name: 'hermes.clientPlugins' }" :active="selectedKey === 'hermes.clientPlugins'">
+        <span>{{ t('clientPlugins.title') }}</span>
+      </RouteLinkItem>
       <RouteLinkItem
         class="nav-item"
         :to="{ name: 'hermes.logs' }"
@@ -148,6 +155,13 @@ function handleSidebarClick(event: MouseEvent) {
           <path d="M15 3c2 5 2 13 0 18" />
         </svg>
         <span>{{ t("sidebar.browser") }}</span>
+      </RouteLinkItem>
+      <RouteLinkItem v-if="isSuperAdmin && !inPreview && hasRoute('hermes.versionPreview')"
+        class="nav-item" :to="{ name: 'hermes.versionPreview' }" :active="selectedKey === 'hermes.versionPreview'">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M9 13l3 2-3 2M14 17h3"/>
+        </svg>
+        <span>{{ t('githubPreview.title') }}</span>
       </RouteLinkItem>
       <RouteLinkItem
         class="nav-item"

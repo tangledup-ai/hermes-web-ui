@@ -7,6 +7,7 @@ import { useChatStore } from '@/stores/hermes/chat'
 import { useProfilesStore } from '@/stores/hermes/profiles'
 import { useI18n } from 'vue-i18n'
 import ProfileAvatar from './ProfileAvatar.vue'
+import ProfileDisplayNameModal from './ProfileDisplayNameModal.vue'
 
 const props = defineProps<{ profile: HermesProfile }>()
 const emit = defineEmits<{}>()
@@ -17,6 +18,7 @@ const message = useMessage()
 const dialog = useDialog()
 const router = useRouter()
 
+const editingDisplayName = ref(false)
 const expanded = ref(false)
 const detailLoading = ref(false)
 const exporting = ref(false)
@@ -116,11 +118,13 @@ function handleEditConfig() {
 </script>
 
 <template>
+  <ProfileDisplayNameModal v-if="editingDisplayName" :profile-name="profile.name" :current-display-name="profile.displayName" @close="editingDisplayName = false" @saved="editingDisplayName = false" />
   <div class="profile-card" :class="{ active: profile.active }">
     <div class="card-header">
       <div class="profile-title">
         <ProfileAvatar :name="profile.name" :avatar="profile.avatar" :size="28" />
-        <h3 class="profile-name">{{ profile.name }}</h3>
+        <h3 class="profile-name">{{ profile.displayName || profile.name }}</h3>
+        <NButton quaternary size="tiny" :aria-label="t('profiles.editDisplayName')" @click="editingDisplayName = true">{{ t('profiles.editDisplayName') }}</NButton>
       </div>
       <NTag v-if="profile.active" size="tiny" type="primary" :bordered="false">
         {{ t('profiles.active') }}

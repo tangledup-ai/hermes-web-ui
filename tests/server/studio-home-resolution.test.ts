@@ -36,7 +36,7 @@ afterEach(() => {
 
 describe('Studio data directory resolution (Server, CLI, MCP, Docker entrypoint)', () => {
   it('uses consistent directory name constants across server and bin entrypoints', () => {
-    expect(DEFAULT_STUDIO_HOME_DIR_NAME).toBe('.ekko-studio')
+    expect(DEFAULT_STUDIO_HOME_DIR_NAME).toBe('.hermes-web-ui')
     expect(LEGACY_STUDIO_HOME_DIR_NAME).toBe('.hermes-web-ui')
     expect(BIN_DEFAULT_DIR_NAME).toBe(DEFAULT_STUDIO_HOME_DIR_NAME)
     expect(BIN_LEGACY_DIR_NAME).toBe(LEGACY_STUDIO_HOME_DIR_NAME)
@@ -74,9 +74,9 @@ describe('Studio data directory resolution (Server, CLI, MCP, Docker entrypoint)
     }
   })
 
-  it('defaults to ~/.ekko-studio on a fresh home without creating or mutating directories', () => {
+  it('defaults to ~/.hermes-web-ui on a fresh home without creating or mutating directories', () => {
     const userHome = makeTempHome()
-    const expected = resolve(userHome, '.ekko-studio')
+    const expected = resolve(userHome, '.hermes-web-ui')
 
     expect(getWebUiHome({}, userHome)).toBe(expected)
     expect(resolveStudioHome({}, userHome)).toBe(expected)
@@ -98,15 +98,15 @@ describe('Studio data directory resolution (Server, CLI, MCP, Docker entrypoint)
     expect(readFileSync(join(legacyDir, 'marker.txt'), 'utf8')).toBe('legacy-only')
   })
 
-  it('uses ~/.ekko-studio when only the new directory exists', () => {
+  it('isolates Quant when only another installation exists', () => {
     const userHome = makeTempHome()
     const newDir = join(userHome, '.ekko-studio')
     mkdirSync(newDir, { recursive: true })
     writeFileSync(join(newDir, 'marker.txt'), 'new-only')
 
-    expect(getWebUiHome({}, userHome)).toBe(resolve(newDir))
-    expect(resolveStudioHome({}, userHome)).toBe(resolve(newDir))
-    expect(pluginHome({}, userHome)).toBe(resolve(newDir))
+    expect(getWebUiHome({}, userHome)).toBe(resolve(userHome, '.hermes-web-ui'))
+    expect(resolveStudioHome({}, userHome)).toBe(resolve(userHome, '.hermes-web-ui'))
+    expect(pluginHome({}, userHome)).toBe(resolve(userHome, '.hermes-web-ui'))
     expect(existsSync(join(userHome, '.hermes-web-ui'))).toBe(false)
     expect(readFileSync(join(newDir, 'marker.txt'), 'utf8')).toBe('new-only')
   })
@@ -131,15 +131,15 @@ describe('Studio data directory resolution (Server, CLI, MCP, Docker entrypoint)
     expect(existsSync(join(newDir, 'only-legacy.txt'))).toBe(false)
   })
 
-  it('falls back to ~/.ekko-studio when ~/.hermes-web-ui is a regular file rather than a directory', () => {
+  it('keeps the configured path when the default location is a regular file', () => {
     const userHome = makeTempHome()
     writeFileSync(join(userHome, '.hermes-web-ui'), 'not-a-directory')
 
-    expect(getWebUiHome({}, userHome)).toBe(resolve(userHome, '.ekko-studio'))
-    expect(resolveStudioHome({}, userHome)).toBe(resolve(userHome, '.ekko-studio'))
+    expect(getWebUiHome({}, userHome)).toBe(resolve(userHome, '.hermes-web-ui'))
+    expect(resolveStudioHome({}, userHome)).toBe(resolve(userHome, '.hermes-web-ui'))
   })
 
-  it('treats a symlink pointing to an existing directory as a legacy directory and falls back on a broken symlink', () => {
+  it('keeps the same storage path for working and broken symlinks', () => {
     if (process.platform === 'win32') return
     const userHome = makeTempHome()
     const actualDir = join(userHome, 'actual-legacy-storage')
@@ -151,8 +151,8 @@ describe('Studio data directory resolution (Server, CLI, MCP, Docker entrypoint)
 
     const brokenHome = makeTempHome()
     symlinkSync(join(brokenHome, 'missing-target'), join(brokenHome, '.hermes-web-ui'))
-    expect(getWebUiHome({}, brokenHome)).toBe(resolve(brokenHome, '.ekko-studio'))
-    expect(resolveStudioHome({}, brokenHome)).toBe(resolve(brokenHome, '.ekko-studio'))
+    expect(getWebUiHome({}, brokenHome)).toBe(resolve(brokenHome, '.hermes-web-ui'))
+    expect(resolveStudioHome({}, brokenHome)).toBe(resolve(brokenHome, '.hermes-web-ui'))
   })
 
   it('resolves plugin CLI registry consistently via bin/hermes-web-ui.mjs subprocess', () => {
@@ -170,8 +170,8 @@ describe('Studio data directory resolution (Server, CLI, MCP, Docker entrypoint)
       }),
     ) as { registry: string }
 
-    // Fresh home -> .ekko-studio
-    expect(runList().registry).toBe(join(userHome, '.ekko-studio', 'plugins', 'development'))
+    // Fresh home -> .hermes-web-ui
+    expect(runList().registry).toBe(join(userHome, '.hermes-web-ui', 'plugins', 'development'))
 
     // Both exist -> legacy .hermes-web-ui wins
     mkdirSync(join(userHome, '.ekko-studio'), { recursive: true })
@@ -209,10 +209,10 @@ describe('Studio data directory resolution (Server, CLI, MCP, Docker entrypoint)
       return { studioHome, npmPrefix, pathValue }
     }
 
-    // Fresh home -> .ekko-studio and derived NPM_CONFIG_PREFIX
+    // Fresh home -> .hermes-web-ui and derived NPM_CONFIG_PREFIX
     const fresh = runProbe()
-    expect(fresh.studioHome).toBe(join(userHome, '.ekko-studio'))
-    expect(fresh.npmPrefix).toBe(join(userHome, '.ekko-studio', 'coding-agent', 'npm'))
+    expect(fresh.studioHome).toBe(join(userHome, '.hermes-web-ui'))
+    expect(fresh.npmPrefix).toBe(join(userHome, '.hermes-web-ui', 'coding-agent', 'npm'))
     expect(fresh.pathValue.startsWith(`${fresh.npmPrefix}/bin:`)).toBe(true)
 
     // Legacy dir exists (including dual directory) -> .hermes-web-ui
@@ -297,11 +297,11 @@ describe('Studio data directory resolution (Server, CLI, MCP, Docker entrypoint)
         })
       }
 
-      // Only ~/.ekko-studio exists -> reads ~/.ekko-studio/.token
+      // Explicit opt-in to a different Studio home
       mkdirSync(join(userHome, '.ekko-studio'), { recursive: true })
       writeFileSync(join(userHome, '.ekko-studio', '.token'), 'token-new\n')
-      await callMcpOpenApi()
-      await callImageSkill()
+      await callMcpOpenApi({ HERMES_WEB_UI_HOME: join(userHome, '.ekko-studio') })
+      await callImageSkill({ HERMES_WEB_UI_HOME: join(userHome, '.ekko-studio') })
       expect(receivedTokens.slice(-2)).toEqual(['Bearer token-new', 'Bearer token-new'])
 
       // Both ~/.hermes-web-ui and ~/.ekko-studio exist -> legacy ~/.hermes-web-ui/.token wins

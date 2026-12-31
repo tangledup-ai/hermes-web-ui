@@ -24,6 +24,7 @@ vi.mock('@/api/hermes/profiles', () => ({
 vi.mock('@/api/agent-status', () => ({ fetchAgentStatusSnapshot: vi.fn().mockResolvedValue({ agents: [] }) }))
 vi.mock('@/stores/hermes/chat', () => ({ useChatStore: () => ({ setSessionProfileFilter }) }))
 vi.mock('@/stores/hermes/app', () => ({ useAppStore: () => ({ reloadModels: vi.fn().mockResolvedValue(undefined) }) }))
+vi.mock('../../packages/client/src/components/hermes/profiles/ProfileDisplayNameModal.vue', () => ({ default: { render: () => null } }))
 vi.mock('vue-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('naive-ui', () => ({

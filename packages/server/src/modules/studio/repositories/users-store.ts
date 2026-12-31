@@ -5,6 +5,7 @@ import { USER_PROFILES_TABLE, USER_THEMES_TABLE, USER_THEME_PRESETS_TABLE, USER_
 
 export type UserRole = 'super_admin' | 'admin'
 export type UserStatus = 'active' | 'disabled'
+export type ModelGuideStatus = 'pending' | 'skipped' | 'completed'
 export type UserId = number | string
 
 export interface UserRecord {
@@ -17,6 +18,11 @@ export interface UserRecord {
   updated_at: number
   last_login_at: number | null
   avatar: string
+  model_guide_status: ModelGuideStatus
+  phone_number: string | null
+  wechat_bound: number
+  wechat_password_ready?: number
+  active_profile?: string | null
 }
 
 export interface UserProfileRecord {
@@ -31,15 +37,18 @@ export interface UserSummary {
   username: string
   role: UserRole
   status: UserStatus
+  phone_number: string | null
+  wechat_bound: number
   profiles: string[]
   default_profile: string | null
   created_at: number
   updated_at: number
   last_login_at: number | null
+  model_guide_status: ModelGuideStatus
 }
 
-export const DEFAULT_USERNAME = 'admin'
-export const DEFAULT_PASSWORD = '123456'
+export const DEFAULT_USERNAME = 'quanthermes'
+export const DEFAULT_PASSWORD = '12345678'
 export const DEFAULT_PROFILE_NAME = 'default'
 
 const SCRYPT_KEY_LEN = 64
@@ -94,7 +103,7 @@ export function listUsers(): UserSummary[] {
   const db = getDb()
   if (!db) return []
   const users = db.prepare(
-    `SELECT id, username, role, status, created_at, updated_at, last_login_at FROM ${USERS_TABLE} ORDER BY id ASC`
+    `SELECT id, username, role, status, phone_number, wechat_bound, model_guide_status, created_at, updated_at, last_login_at FROM ${USERS_TABLE} ORDER BY id ASC`
   ).all() as Array<Omit<UserSummary, 'profiles' | 'default_profile'>>
   return users.map(user => {
     const profiles = listUserProfiles(user.id)
@@ -155,6 +164,21 @@ export function countActiveSuperAdmins(excludeUserId?: UserId): number {
   return Number((row as { count?: number } | undefined)?.count || 0)
 }
 
+/**
+ * Legacy WeChat device users were provisioned as super_admin (single-owner
+ * model). The multi-user model keeps super admin exclusive to the built-in
+ * `quanthermes` account, so demote any `tp_`-prefixed WeChat user that still
+ * carries the legacy role. Returns the number of demoted users.
+ */
+export function demoteLegacyWeChatSuperAdmins(): number {
+  const db = getDb()
+  if (!db) return 0
+  const result = db.prepare(
+    `UPDATE ${USERS_TABLE} SET role = 'admin', updated_at = ? WHERE role = 'super_admin' AND username LIKE 'tp\\_%' ESCAPE '\\'`
+  ).run(Date.now())
+  return Number(result.changes)
+}
+
 export function touchUserLogin(userId: UserId, at = Date.now()): void {
   const db = getDb()
   if (!db) return
@@ -168,7 +192,7 @@ export function updateUserPassword(userId: UserId, password: string): boolean {
   if (!db) return false
   const id = normalizeUserId(userId)
   if (!id) return false
-  const result = db.prepare(`UPDATE ${USERS_TABLE} SET password_hash = ?, updated_at = ? WHERE id = ?`)
+  const result = db.prepare(`UPDATE ${USERS_TABLE} SET password_hash = ?, wechat_password_ready = 1, updated_at = ? WHERE id = ?`)
     .run(hashPassword(password), Date.now(), id)
   return result.changes > 0
 }
@@ -181,6 +205,100 @@ export function updateUsername(userId: UserId, username: string): boolean {
   const result = db.prepare(`UPDATE ${USERS_TABLE} SET username = ?, updated_at = ? WHERE id = ?`)
     .run(username, Date.now(), id)
   return result.changes > 0
+}
+
+/**
+ * Normalize a phone number for storage and comparison.
+ * Strips whitespace, dashes, and leading +/country code prefixes
+ * to produce a consistent 11-digit Chinese mobile format.
+ * Returns null if the input is empty or too short to be valid.
+ */
+export function normalizePhoneNumber(phone: string | null | undefined): string | null {
+  if (!phone) return null
+  if (typeof phone !== 'string') return null
+  const cleaned = phone.replace(/[\s\-()]/g, '').replace(/^\+86(?=1\d{10}$)|^86(?=1\d{10}$)/, '')
+  return /^\+?\d{5,15}$/.test(cleaned) ? cleaned : null
+}
+
+export function findUserByPhoneNumber(phone: string): UserRecord | null {
+  const db = getDb()
+  if (!db) return null
+  const normalized = normalizePhoneNumber(phone)
+  if (!normalized) return null
+  const row = db.prepare(`SELECT * FROM ${USERS_TABLE} WHERE phone_number = ?`).get(normalized) as UserRecord | undefined
+  return row || null
+}
+
+export function updateUserPhoneNumber(userId: UserId, phone: string | null): boolean {
+  const db = getDb()
+  if (!db) return false
+  const id = normalizeUserId(userId)
+  if (!id) return false
+  const normalized = normalizePhoneNumber(phone)
+  const result = db.prepare(`UPDATE ${USERS_TABLE} SET phone_number = ?, updated_at = ? WHERE id = ?`)
+    .run(normalized, Date.now(), id)
+  return result.changes > 0
+}
+
+export function setUserWeChatBound(userId: UserId, bound: boolean): boolean {
+  const db = getDb()
+  if (!db) return false
+  const id = normalizeUserId(userId)
+  if (!id) return false
+  const result = db.prepare(`UPDATE ${USERS_TABLE} SET wechat_bound = ?, updated_at = ? WHERE id = ?`)
+    .run(bound ? 1 : 0, Date.now(), id)
+  return result.changes > 0
+}
+
+/**
+ * Per-user active agent profile. Persisted so a user's agent choice survives
+ * reloads and other devices; `null` resets to the system default profile.
+ */
+export function getUserActiveProfile(userId: UserId): string | null {
+  const db = getDb()
+  if (!db) return null
+  const id = normalizeUserId(userId)
+  if (!id) return null
+  const row = db.prepare(`SELECT active_profile FROM ${USERS_TABLE} WHERE id = ?`).get(id) as { active_profile?: string | null } | undefined
+  return row?.active_profile || null
+}
+
+export function setUserActiveProfile(userId: UserId, profile: string | null): boolean {
+  const db = getDb()
+  if (!db) return false
+  const id = normalizeUserId(userId)
+  if (!id) return false
+  const result = db.prepare(`UPDATE ${USERS_TABLE} SET active_profile = ?, updated_at = ? WHERE id = ?`)
+    .run(profile, Date.now(), id)
+  return result.changes > 0
+}
+
+
+export function markWeChatPasswordReady(userId: UserId): void {
+  const id = normalizeUserId(userId)
+  if (!id) return
+  getDb()?.prepare(`UPDATE ${USERS_TABLE} SET wechat_password_ready = 1 WHERE id = ?`).run(id)
+}
+
+/** Bring a verified personal workspace into upstream profile authorization. */
+export function claimWeChatWorkspace(userId: number, profile: string): boolean {
+  const db = getDb()
+  if (!db || !/^u_[1-9][0-9]*$/.test(profile) || !findUserById(userId)) return false
+  const other = db.prepare(`SELECT 1 FROM ${USER_PROFILES_TABLE} WHERE profile_name = ? AND user_id != ?`).get(profile, userId)
+  if (other) return false
+  const assigned = listUserProfiles(userId)
+  db.prepare(
+    `INSERT OR IGNORE INTO ${USER_PROFILES_TABLE} (user_id, profile_name, is_default, created_at) VALUES (?, ?, ?, ?)`,
+  ).run(userId, profile, assigned.length ? 0 : 1, Date.now())
+  const active = getUserActiveProfile(userId)
+  if (!active || !userCanAccessProfile(userId, active)) setUserActiveProfile(userId, profile)
+  return true
+}
+
+export function weChatWorkspaceHasOtherOwner(userId: number | null, profile: string): boolean {
+  const db = getDb()
+  if (!db) return true
+  return !!db.prepare(`SELECT 1 FROM ${USER_PROFILES_TABLE} WHERE profile_name = ? AND user_id != ?`).get(profile, userId ?? 0)
 }
 
 export function getUserAvatar(userId: UserId): string {
@@ -202,11 +320,23 @@ export function setUserAvatar(userId: UserId, avatarJson: string): boolean {
   return result.changes > 0
 }
 
+export function updateUserModelGuideStatus(userId: UserId, status: ModelGuideStatus): boolean {
+  const db = getDb()
+  if (!db) return false
+  const id = normalizeUserId(userId)
+  if (!id) return false
+  const result = db.prepare(`UPDATE ${USERS_TABLE} SET model_guide_status = ?, updated_at = ? WHERE id = ?`)
+    .run(status, Date.now(), id)
+  return result.changes > 0
+}
+
 export function createUser(input: {
   username: string
   password: string
   role?: UserRole
   status?: UserStatus
+  phone?: string | null
+  wechatBound?: boolean
   profiles?: string[]
   defaultProfile?: string | null
 }): UserRecord | null {
@@ -215,10 +345,12 @@ export function createUser(input: {
   const now = Date.now()
   const role = input.role || 'admin'
   const status = input.status || 'active'
+  const phone = normalizePhoneNumber(input.phone)
+  const wechatBound = input.wechatBound ? 1 : 0
   db.prepare(
-    `INSERT INTO ${USERS_TABLE} (username, password_hash, role, status, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?)`
-  ).run(input.username, hashPassword(input.password), role, status, now, now)
+    `INSERT INTO ${USERS_TABLE} (username, password_hash, role, status, created_at, updated_at, phone_number, wechat_bound)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ).run(input.username, hashPassword(input.password), role, status, now, now, phone, wechatBound)
 
   const user = findUserByUsername(input.username)
   if (user) replaceUserProfiles(user.id, input.profiles || [], input.defaultProfile)
@@ -231,6 +363,7 @@ export function updateUser(input: {
   role?: UserRole
   status?: UserStatus
   password?: string
+  phone?: string | null
   profiles?: string[]
   defaultProfile?: string | null
 }): UserRecord | null {
@@ -246,13 +379,14 @@ export function updateUser(input: {
   const nextRole = input.role ?? current.role
   const nextStatus = input.status ?? current.status
   const nextPasswordHash = input.password ? hashPassword(input.password) : current.password_hash
+  const nextPhone = input.phone !== undefined ? normalizePhoneNumber(input.phone) : current.phone_number
   const now = Date.now()
 
   db.prepare(
     `UPDATE ${USERS_TABLE}
-     SET username = ?, password_hash = ?, role = ?, status = ?, updated_at = ?
+     SET username = ?, password_hash = ?, role = ?, status = ?, phone_number = ?, updated_at = ?
      WHERE id = ?`
-  ).run(nextUsername, nextPasswordHash, nextRole, nextStatus, now, id)
+  ).run(nextUsername, nextPasswordHash, nextRole, nextStatus, nextPhone, now, id)
 
   if (input.profiles) replaceUserProfiles(id, input.profiles, input.defaultProfile)
   else if (nextRole !== current.role || nextStatus !== current.status) userAccessChanged(id)
@@ -270,6 +404,8 @@ export function deleteUser(userId: UserId): boolean {
     db.prepare(`DELETE FROM ${USER_THEME_PRESETS_TABLE} WHERE user_id = ?`).run(id)
     db.prepare(`DELETE FROM ${USER_THEMES_TABLE} WHERE user_id = ?`).run(id)
     db.prepare(`DELETE FROM ${USER_NAVIGATION_TABLE} WHERE user_id = ?`).run(id)
+    // Clean up WeChat bindings referencing this user
+    db.prepare('DELETE FROM wechat_bindings WHERE user_id = ?').run(id)
     const result = db.prepare(`DELETE FROM ${USERS_TABLE} WHERE id = ?`).run(id)
     db.exec('COMMIT')
     if (result.changes > 0) userAccessChanged(id)
@@ -278,6 +414,19 @@ export function deleteUser(userId: UserId): boolean {
     db.exec('ROLLBACK')
     throw err
   }
+}
+
+/**
+ * Remove every user_profiles binding row for a deleted profile name so the
+ * rows don't linger as orphans after profile deletion.
+ */
+export function deleteProfileBindingsByName(profileName: string): number {
+  const db = getDb()
+  if (!db) return 0
+  const name = String(profileName || '').trim()
+  if (!name) return 0
+  const result = db.prepare(`DELETE FROM ${USER_PROFILES_TABLE} WHERE profile_name = ?`).run(name)
+  return Number(result.changes)
 }
 
 export function replaceUserProfiles(userId: UserId, profiles: string[], defaultProfile?: string | null): void {

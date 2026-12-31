@@ -6,10 +6,19 @@
 <code>webContents.debugger</code>，不通过 <code>agent-browser</code>，也不开放
 远程调试端口。
 
+## 修订记录
+
+| 日期 | 决策 | 影响 |
+|---|---|---|
+| 2026-10-16 | **Web / 设备部署允许一个服务端托管的浏览器面板**，由 `HERMES_BROWSER_SURFACE`（`off` \| `local`）控制；目标设备形态默认 `local`，但必须先通过内存 / 可用磁盘 / 浏览器可执行文件的硬门槛；`HERMES_DESKTOP=true` 时强制 `off`。桌面端仍然是唯一提供**原生内置**浏览器的形态（Electron `WebContentsView`）。 | 本文档原「永久不提供」「都不提供」这类绝对表述作废（见 §三、§五）。Web 版设计来源迁到 [`docs/web-agent-browser/README.md`](../web-agent-browser/README.md)，实现规格见同目录 `spec-01`…`spec-10`。桌面端专属约束（CDP 不暴露给 Agent、不开放远程调试端口、Broker Token 不进模型上下文）继续有效。 |
+
 ## 一、结论
 
 Hermes Studio 桌面端新增一个基于 Electron <code>WebContentsView</code> 的内置浏览器。
-普通浏览器打开的 Web UI、VPS 部署的 Web UI 都不提供浏览器功能。
+桌面端是唯一提供**原生内置**浏览器的形态；普通浏览器打开的 Web UI、VPS 部署的
+Web UI 不提供原生内置浏览器，改为提供一个**服务端托管、契约与桌面端一致**的浏览器
+面板（由 `HERMES_BROWSER_SURFACE` 控制，目标设备形态默认开启并受硬门槛约束，
+详见 §五与 [`docs/web-agent-browser/README.md`](../web-agent-browser/README.md)）。
 
 浏览器有两条控制链路，最终都汇入 Electron 主进程中的
 <code>BrowserManager</code>：
@@ -62,9 +71,12 @@ Electron API 和 CDP：
 - 不做完整 Chrome 替代品。
 - 不直接复用用户本机 Chrome 的 Profile 目录。
 - 第一版不支持 Chrome 扩展、密码导入、书签同步和浏览历史同步。
-- 普通 Web UI 和 VPS Web UI 永久不提供内置浏览器功能。
+- 普通 Web UI 和 VPS Web UI 不提供 Electron 形态的原生内置浏览器；它们只提供
+  §五 描述的**服务端托管**浏览器面板，由 `HERMES_BROWSER_SURFACE` 控制，
+  设计来源见 [`docs/web-agent-browser/README.md`](../web-agent-browser/README.md)。
 - 不把 CDP 地址、Electron 对象或原始 IPC 暴露给 Agent。
-- 不按页面文案或业务含义增加 Agent 操作风控、拦截或二次确认。
+- 不允许 Agent 在没有确认机制的情况下执行购买、发布、删除数据、
+  上传文件、输入敏感凭据等高风险操作。
 - 不向局域网或互联网提供浏览器画面流。
 
 ## 四、现状
@@ -115,21 +127,39 @@ browser
 
 ## 五、平台边界
 
-内置浏览器只存在于可信 Electron 环境：
+**原生内置浏览器**只存在于可信 Electron 环境：
 
 - Electron 主进程拥有标签页、<code>WebContentsView</code>、Profile、权限、
   截图、DOM 注入、CDP 和生命周期。
 - <code>packages/client</code> 可以放浏览器界面，因为桌面端复用同一个 Vue
   客户端。
-- 浏览器界面必须检测完整且可信的 Desktop Browser Bridge，并采用懒加载。
-- 普通 Web UI 不显示入口，不允许访问路由，也不初始化相关 Store。
-- 普通 Web UI Server 不注册浏览器 Koa 路由、OpenAPI、Socket.IO namespace、
-  CDP Relay 或截图流。
-- 环境变量、URL 参数、Local Storage 和 User-Agent 都不能开启该功能。
+- 桌面浏览器界面必须检测完整且可信的 Desktop Browser Bridge，并采用懒加载。
 - 没有可信 Preload Bridge 时，直接访问桌面浏览器路由必须跳回安全页面。
+- 桌面端继续：不把 CDP 地址 / Electron 对象 / 原始 IPC 暴露给 Agent、不开放
+  远程调试端口、不把 Broker Token 放进模型上下文。
 
-浏览器界面代码可以存在于共享 Client 包中，但浏览器能力本身不存在于普通 Web
-环境。
+**Web / 设备部署**提供的是一个**服务端托管**的浏览器面板，不是 Electron 原生
+面板：
+
+- 由 `HERMES_BROWSER_SURFACE` 控制，取值 `off` | `local`，默认 `local`；启动时
+  一次性判定并**冻结**，非法取值一律按 `off` 处理并输出告警（不静默降级）。
+- 默认 `local` 必须配套**硬门槛**（MemTotal ≥ 3 GiB、MemAvailable ≥ 1.2 GiB、
+  浏览器可执行文件可解析、Web UI home 所在卷可用磁盘 ≥ 1 GiB），任一项不满足即
+  **不启用**，缺失项按"不启用"处理，不得半开。
+- `off`（含硬门槛不满足）时**完全不注册**浏览器 Koa 路由、OpenAPI、
+  Socket.IO namespace、CDP Relay、截图流与 broker descriptor；不是"注册后返回
+  403"。
+- `HERMES_DESKTOP=true` 时强制 `off`：桌面端已有原生面板，两套共存会争抢同一个
+  broker descriptor 路径。
+- 画面由共享 Client 包里的自绘 canvas 承载，不引入 iframe，因此 CSP 不需要任何
+  例外。
+- 环境变量、URL 参数、Local Storage 和 User-Agent 都不能开启**桌面端原生**
+  浏览器；`HERMES_BROWSER_SURFACE` 是服务端托管面板的唯一开关，且只在启动时生效
+  一次。
+
+浏览器界面代码可以存在于共享 Client 包中，桌面端与 Web 端共用同一套 UI 组件，
+但两者的**能力宿主**不同：桌面端由 Electron 主进程持有，Web 端由服务端自持的
+CDP 连接持有。
 
 ## 六、MCP 工具设计
 
@@ -154,7 +184,7 @@ describe  按名称返回一个操作的完整 Input Schema
 call      按名称和 arguments 调用该操作
 ~~~
 
-类目内部保留 8 个聚合操作：
+类目内部保留 6 个聚合操作：
 
 ~~~text
 browser_tabs
@@ -166,14 +196,8 @@ browser_navigate
 browser_snapshot
   返回紧凑的可访问性树和稳定元素引用
 
-browser_read_text
-  从当前快照的元素分页读取文本
-
 browser_interact
   action: click | type | press | scroll
-
-browser_batch
-  actions: 1–50 条 click | type | press | scroll，按顺序执行
 
 browser_screenshot
   返回视口或整页截图
@@ -182,62 +206,18 @@ browser_console
   action: read | clear
 ~~~
 
-选择 1 个类目入口和 13 个内部聚合操作的原因：
+选择 1 个类目入口和 6 个内部聚合操作的原因：
 
 - 常驻上下文只有类目说明和入口 Schema；
 - 模型只在需要时读取一个具体操作的完整 Schema；
-- 13 个语义操作仍比几十个按钮级操作更稳定；
+- 6 个语义操作仍比十几个按钮级操作更稳定；
 - Action 枚举较小，参数校验更明确；
-- 大页面定位、分页和控件操作由本地浏览器完成，不依赖 JEV。
+- 后续容易单独限制高风险操作。
 
 所有页面操作都携带明确的 <code>tab_id</code>，结果也必须返回
 <code>tab_id</code>。创建标签页只能通过 <code>browser_tabs</code>，其他操作不会
-隐式跟随用户当前标签页。Snapshot 返回 <code>snapshot_id</code>，所有带 ref 的动作必须
+隐式跟随用户当前标签页。Snapshot 返回 <code>snapshot_id</code>，click/type 必须
 回传该 ID；页面变化后旧引用立即失效。
-
-批量调用使用 `ekko_studio_browser_batch`，一次提交同一标签页的多条指令：
-
-~~~json
-{
-  "tab_id": "tab-id",
-  "snapshot_id": "current-snapshot-id",
-  "actions": [
-    { "action": "type", "ref": "@e2", "text": "example" },
-    { "action": "click", "ref": "@e4" },
-    { "action": "click", "ref": "@e7" },
-    { "action": "scroll", "direction": "down", "pixels": 400 }
-  ]
-}
-~~~
-
-- 所有 ref（含 drag 的 target_ref）都来自提交时的同一份最新快照。只有按键/滚动/坐标动作时可以省略 snapshot_id。
-- 执行前验证全部参数和初始引用；每步重新获取快照并按原始 DOM 节点身份定位，不复用可能已变号的 ref，也不猜测替代元素。
-- 整批占用同一标签页的操作队列；其他标签页仍可并发。单步工具保持兼容。
-- 首次失败、目标消失、页面导航/刷新、用户接管或 30 秒执行预算耗尽时，停止后续动作。浏览器不按操作文案进行风险分类或添加确认弹窗；每一步仍检查取消状态与执行预算。
-- 返回 `completed`、`total` 和 `results`；每项带从 0 开始的 `index`、动作类型及 `completed` / `failed` / `skipped` 状态。成功的步骤不会回滚，失败步骤也可能已产生部分效果，请根据结果决定是否重试。
-- 能读取时返回执行后的 `snapshot`；无法读取时返回 `snapshotError`。部分执行会在 MCP 结果标记 `isError: true`，仍保留逐步结果。页面跳转后的操作需要根据新快照再次提交。
-
-指针输入默认走可信事件（CDP `Input.dispatchMouseEvent`），页面看到的 `isTrusted` 为真，弹窗拦截、用户激活类 API 与真人点击一致：
-
-- click 先等待元素可点，再在元素中心发鼠标按下/抬起；中心被遮罩盖住或无法测量时退回原来的 DOM `click()`。double_click / right_click 不退回，被遮挡直接报错。
-- hover 只移动鼠标，触发 `:hover` 和悬停菜单；select 只操作原生 `<select>`，按 option value 或可见文字匹配，自定义下拉请点击选项。
-- drag（ref → target_ref）与 drag_at（坐标）按下后分 8 步移动。HTML5 拖放用 `Input.setInterceptDrags` 截获，不启动系统拖拽，再在目标处回放 dragEnter/dragOver/drop；滑块、排序库这类指针拖动直接看到鼠标移动。
-- click_at / drag_at 使用视口截图的 CSS 像素坐标，超出视口直接拒绝，用于画布、地图等没有 ref 的内容。
-- Agent 的右键不会弹出浏览器自带的标注菜单，页面自己的右键菜单照常触发。
-
-iframe：快照把同进程 iframe（按 frameId 读取）和跨进程 iframe（`Target.setAutoAttach` 自动挂接的子会话）的无障碍节点插在各自 `<iframe>` 节点之后，最多 16 个 frame。ref 记住所属会话与 frame，DOM 节点 id 只在会话内唯一；点击坐标逐级加上 iframe 内容框偏移换算到主视口，键盘输入经主窗口路由到焦点所在 frame。
-
-页面弹窗：alert/confirm 打开后页面被阻塞，当前动作在弹窗出现时立即返回，`observation.dialog` 给出类型和文字，不再读快照。弹窗未处理前，快照与动作都会直接报错并提示用 `ekko_studio_browser_dialog`（status/accept/dismiss，prompt 可填文字）。CDP 处理后 Electron 会同时关掉原生弹框；Electron 本身不支持 prompt()，它会立即返回 null。批量操作遇到弹窗后，剩余步骤标记为 skipped。
-
-系统文件框：Agent 持有标签页控制权期间开启 `Page.setInterceptFileChooserDialog`，页面打开文件选择时不会在用户屏幕上弹出系统对话框，`observation.fileChooser` 提示改用 upload；upload 不传 ref 即把文件交给这个被截获的输入框。控制权释放或用户接管后立即关闭拦截。
-
-网络记录：`ekko_studio_browser_network` 只读记录最近 300 条请求的方法、脱敏 URL、类型、状态码、MIME、耗时、大小和失败原因，不记录请求头和正文；从 Agent 首次操作该标签页开始记录，含 iframe 请求。
-
-文件上传、下载与等待全程不落盘，也不打开系统文件对话框：
-
-- `ekko_studio_browser_upload`：1–4 个文件、合计 10 MB。MCP 读取本机路径（或直接接收 base64），Desktop 在页面里用 `DataTransfer` 构造 `File`；ref 可以是 `<input type=file>`、label、或旁边藏着文件输入框的上传按钮。找不到输入框时默认对元素派发 drop，`method=paste` 用于接受粘贴图片的编辑器。
-- `ekko_studio_browser_download`：最多 20 MB，按 url 或链接/图片/媒体 ref 下载。http(s) 走该标签页的 session（同 Cookie、同代理），每一跳重定向都过地址安全策略；`blob:` 在页面内读取。文件只在 Desktop 内存里保留 5 分钟，按 1 MB 分块读回（远程中继单条消息上限 2 MB），读完即删。给 `save_path` 时写到 MCP 所在主机；不给时图片直接作为图片结果返回、小文本作为文本返回，其余只返回元数据。
-- `ekko_studio_browser_wait`：最长 30 秒等待页面文字出现（text）或消失（text_gone），只读不操作。
 
 ### 6.3 MCP 配置统一注入，能力由桌面 Broker 决定
 
@@ -362,7 +342,7 @@ bin/hermes-studio-mcp.mjs
   现有 MCP stdio 入口；识别新的 browser toolset。
 
 bin/mcp/browser-tools.mjs
-  1 个类目入口、8 个内部操作 Schema、参数规范化、Broker 描述文件读取、
+  1 个类目入口、6 个内部操作 Schema、参数规范化、Broker 描述文件读取、
   Broker RPC Client 和 MCP 图片结果转换。
   这里不包含 Electron 或 CDP 权限。
 ~~~
@@ -456,9 +436,7 @@ interface DesktopBrowserTab {
 }
 ~~~
 
-每个 Profile 最多保留 12 个标签页。达到上限后继续创建标签页时，自动关闭
-最早创建的标签页；切换或访问标签页不会改变淘汰顺序。手动创建、MCP 创建
-和页面弹窗共用此规则，保存和恢复也只保留最新的 12 个标签页。关闭标签页时：
+第一版最多 8 个标签页。关闭标签页时：
 
 - 销毁对应 <code>WebContentsView</code>；
 - 删除内部 Target Record；
@@ -1012,7 +990,7 @@ browserSession.setDownloadPath(profile.downloadPath)
   Clipboard、屏幕捕获和文件权限。
 - 显式处理 Popup、新窗口、协议处理和下载。
 - Browser Broker 不支持 CORS，拒绝网页 Origin，所有请求必须认证。
-- MCP 类目入口只能发现和调用固定 8 个浏览器语义操作。
+- MCP 类目入口只能发现和调用固定 6 个浏览器语义操作。
 - MCP 和模型不能看到 Broker Token、CDP URL、Cookie、Storage、IndexedDB、
   Authorization Header 或密码。
 - 注入脚本固定在 Desktop 代码中，IPC 只允许 element/region 枚举。
@@ -1044,7 +1022,7 @@ browserSession.setDownloadPath(profile.downloadPath)
 - Preload 只暴露文档中的 Browser API；
 - IPC Sender 校验；
 - 普通 Web UI 无浏览器路由、Store 和 Lazy Import 激活；
-- 标签页创建、切换、关闭、状态保留、12 个上限和超限时按创建顺序淘汰（含并发创建）；
+- 标签页创建、切换、关闭、状态保留和 8 个上限；
 - Profile 创建、重命名、切换、删除和目录冲突校验；
 - 浏览器路由只在完整 Desktop Browser Bridge 存在时动态注册；
 - 普通 Web UI 没有浏览器路由和侧边栏入口；
@@ -1058,7 +1036,7 @@ browserSession.setDownloadPath(profile.downloadPath)
 - Broker 文件 PID、Token、地址、过期时间和权限校验；
 - Broker 拒绝非法 Origin 和未认证请求；
 - MCP 仅在有效 Desktop Broker 存在时暴露 1 个 browser 类目入口；
-- browser 类目只能列出、描述和调用固定 8 个内部操作；
+- browser 类目只能列出、描述和调用固定 6 个内部操作；
 - 模型参数不能覆盖 Launcher 注入的 Caller ID；
 - MCP 结果不包含 Token 和 CDP 地址；
 - 同一标签页并发租约冲突；
@@ -1141,7 +1119,7 @@ browserSession.setDownloadPath(profile.downloadPath)
 
 - 实现 Browser Broker；
 - 实现 Broker 描述文件和认证；
-- 实现 1 个 Browser MCP 类目入口和 8 个内部操作；
+- 实现 1 个 Browser MCP 类目入口和 6 个内部操作；
 - 向 Web UI、Ekko、Hermes、Codex、Claude Code 统一注入 browser MCP 配置；
 - 没有有效 Desktop Browser Broker 时返回空工具列表；
 - 实现 Caller ID、Tab Binding、Lease、Abort 和 Action Status；
@@ -1191,5 +1169,6 @@ browserSession.setDownloadPath(profile.downloadPath)
 ## 二十一、后续增强
 
 - 标签页是否永久独立于 Chat，还是后续按 Chat 分组？
+- 哪些高风险站点或操作必须二次确认？
 - 各模型 Provider 对 MCP Image Content 的兼容方式是什么？
 - 是否在当前明确“接管”按钮之外，增加用户在页面内点击时自动接管。

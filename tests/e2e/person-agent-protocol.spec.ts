@@ -21,7 +21,7 @@ async function openSettings(page: Page, metadata: { api_mode?: ProviderApiMode; 
   if (initial.length) await page.getByRole('button', { name: '编辑', exact: true }).click()
   else {
     await page.getByRole('button', { name: /^添加\s*(?:Agent|智能体)$/ }).click()
-    await page.getByRole('button', { name: 'Ekko', exact: true }).click()
+    await page.getByRole('button', { name: 'Quant', exact: true }).click()
     await page.getByRole('textbox', { name: 'Agent 名称', exact: true }).fill('Executor')
     await page.locator('.field-wide textarea').fill('Complete the task')
   }

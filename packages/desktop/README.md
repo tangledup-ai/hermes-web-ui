@@ -1,12 +1,12 @@
-# Ekko Studio
+# Quanthermes Studio
 
-Electron desktop distribution for Ekko Studio.
+Independent Electron desktop distribution for Quanthermes Studio.
 
 ## Install
 
 Download the latest macOS, Windows, or Linux installer for your CPU
 architecture from the project
-[GitHub Releases](https://github.com/EKKOLearnAI/ekko-studio/releases/latest).
+[GitHub Releases](https://github.com/tangledup-ai/hermes-web-ui/releases/latest).
 
 The desktop app bundles the Web UI runtime and launches it locally from the
 native shell app.
@@ -65,6 +65,21 @@ Desktop development and packaging require Go 1.27.4 or newer. Run
 `npm run dev` builds it automatically and electron-builder builds it per
 target before signing. Run `go test ./...` from `tsnet` to test two real nodes
 against a local test control server without a Tailscale account.
+
+## Runtime release prerequisite
+
+This fork keeps its desktop update and runtime sources under the independent
+OSS distribution and `tangledup-ai/hermes-web-ui` releases. Before publishing a
+new desktop installer, publish or mirror the runtime named in
+`build/runtime-release.json` into that release home for every supported target.
+The current pin is Hermes Agent `0.22.5`, tag `hermes-0.22.5-runtime`.
+Each target requires its `hermes-runtime-<platform>.json` manifest and
+`hermes-runtime-hermes-agent-0.22.5-<platform>.tar.gz` archive (plus checksum).
+Verify the manifest's asset URL and checksum against that archive before the
+installer is released; a source merge or Web UI build does not publish them.
+
+Web UI device updates remain separate from this desktop runtime release and
+keep Hermes Agent upgrades disabled unless explicitly requested by configuration.
 
 ## Remote server mode
 
@@ -198,7 +213,7 @@ Behavior differences in remote mode:
 
 ### Release asset names
 
-Installers use `Ekko.Studio-${version}-${arch}.${ext}`. Publish the new
+Installers use `Quant.Studio-${version}-${arch}.${ext}`. Publish the new
 artifacts before deploying the website download page with the matching names.
 
 Keep the application ID, signing identity, update feeds, and Linux package
@@ -216,7 +231,7 @@ After the packaged desktop app starts, it installs managed command shims:
 
 | Command | Description |
 | --- | --- |
-| `ekko-studio` | Open the Ekko Studio desktop app |
+| `ekko-studio` | Open the Quant Studio desktop app |
 | `ekko-studio cli ...` | Run the bundled Hermes Agent CLI |
 | `ekko-studio web ...` | Run the bundled `hermes-web-ui` command |
 | `ekko-studio -h` | Show wrapper help |

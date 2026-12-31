@@ -1,4 +1,4 @@
-export const BUILTIN_NAVIGATION_IDS = ['person', 'chat', 'group', 'workflow', 'history', 'connections', 'agents', 'models', 'usage', 'studioPlugins', 'apiRelay'] as const
+export const BUILTIN_NAVIGATION_IDS = ['person', 'chat', 'group', 'workflow', 'meeting', 'usb', 'plugin-scanner.scanner', 'plugin-knowledge.vaults', 'plugin-paper-grading.grading-batch', 'history', 'connections', 'agents', 'models', 'usage', 'studioPlugins'] as const
 export type BuiltinNavigationId = typeof BUILTIN_NAVIGATION_IDS[number]
 export interface NavigationSettings { items: string[] }
 

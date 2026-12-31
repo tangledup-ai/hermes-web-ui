@@ -162,6 +162,6 @@ test('plugins share ordinary page chrome while filling their content window and 
   await expect.poll(() => page.url().endsWith(destination)).toBe(true)
   await expect(page.locator('.plugin-workspace')).toHaveCount(0)
   await expect(page.locator('.app-layout')).not.toHaveClass(/app-layout--plugin/)
-  await expect.poll(() => page.locator('.app-layout').evaluate(element => element.getBoundingClientRect().right)).toBe(1275)
+  await expect.poll(() => page.locator('.app-layout').evaluate(element => element.getBoundingClientRect().right)).toBe(1270)
   expect(errors).toEqual([])
 })

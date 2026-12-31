@@ -6,8 +6,8 @@ const taskGoal = '后台任务完整要求：核对所有表，保存校验摘�
 async function openSchedules(page: Page, empty = false) {
   const requests: Record<string, any>[] = [], errors: string[] = []
   const bots = [
-    { id: 'person-main-a', title: '开发 BOT', bot_type: 'shuishui' },
-    { id: 'person-main-b', title: '备份 BOT', bot_type: 'xingxing' },
+    { id: 'person-main-a', title: '开发 BOT', bot_type: 'q01' },
+    { id: 'person-main-b', title: '备份 BOT', bot_type: 'q10' },
   ].map(bot => ({ ...bot, profile: 'default', source: 'builtin_agent', agent: 'ekko-agent', agent_preset: 'person', agent_mode: 'scoped', history_revision: 0, started_at: 1, last_active: 1 }))
   const base = { expression: '0 0 * * *', timezone: 'Asia/Shanghai', next_at: 2000000000000, revision: 0 }
   let schedules = empty ? [] : [

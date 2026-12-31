@@ -1,17 +1,8 @@
-import { statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { resolve } from 'node:path'
 
-export const DEFAULT_STUDIO_HOME_DIR_NAME = '.ekko-studio'
-export const LEGACY_STUDIO_HOME_DIR_NAME = '.hermes-web-ui'
-
-function isExistingDirectory(path) {
-  try {
-    return statSync(path).isDirectory()
-  } catch {
-    return false
-  }
-}
+export const DEFAULT_STUDIO_HOME_DIR_NAME = '.hermes-web-ui'
+export const LEGACY_STUDIO_HOME_DIR_NAME = DEFAULT_STUDIO_HOME_DIR_NAME
 
 export function resolveExplicitStudioHome(env = process.env) {
   const explicit = env.HERMES_WEB_UI_HOME?.trim()
@@ -19,21 +10,7 @@ export function resolveExplicitStudioHome(env = process.env) {
   return explicit ? resolve(explicit) : null
 }
 
-/**
- * Resolve the Ekko Studio data directory without moving or modifying any user data.
- *
- * Precedence:
- * 1. Explicit environment override: HERMES_WEB_UI_HOME > HERMES_WEBUI_STATE_DIR.
- * 2. Legacy directory ~/.hermes-web-ui if it already exists as a directory
- *    (also preferred when both legacy and ~/.ekko-studio exist).
- * 3. Default directory ~/.ekko-studio.
- */
+// Quant must never read another installation's credentials by default.
 export function resolveStudioHome(env = process.env, userHome = homedir()) {
-  const explicit = resolveExplicitStudioHome(env)
-  if (explicit) return explicit
-
-  const legacyDir = resolve(userHome, LEGACY_STUDIO_HOME_DIR_NAME)
-  if (isExistingDirectory(legacyDir)) return legacyDir
-
-  return resolve(userHome, DEFAULT_STUDIO_HOME_DIR_NAME)
+  return resolveExplicitStudioHome(env) || resolve(userHome, DEFAULT_STUDIO_HOME_DIR_NAME)
 }

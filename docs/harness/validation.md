@@ -276,3 +276,23 @@ this flow:
 
 Verify the packed CLI creates a standalone project with docs, SDK, harness and
 working tests from a node_modules layout.
+
+## Preserved local capability migration
+
+For a broad upstream architecture sync also run `npm run test:coverage`,
+`npm run test:e2e`, `npm run build:verify` and `npm run check:release-consistency`.
+Bound workers when running coverage beside local build/browser jobs to avoid
+unrelated timeout cascades: `npm run test:coverage -- --maxWorkers=2`.
+
+Meeting/USB/knowledge/scanner/grading changes have focused tests under
+`tests/server` and `tests/client/local-capabilities.test.ts`, with browser
+journeys in `tests/e2e/local-capabilities.spec.ts`. Preserve static audio worklet
+URLs and run `npm run build && npm run build:verify`. Python meeting/USB tests
+live under `tests/python`; install requirements in an isolated external venv.
+The ASR backend is now `modules/studio/services/meeting-asr/python-backend`.
+
+For distribution changes run `npm run test:device-package-release` and
+`npm run build:device-package` after the production build. Keep output outside
+the checkout with the builder's `--out-dir` option. Inspect generated installer
+path/SHA, source URL/SHA and archive executable modes. This verification does
+not publish a candidate or advance the release channel.

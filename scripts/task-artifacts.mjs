@@ -20,6 +20,12 @@ const protectedTrees = [
 // This existing tracked design/history document is not a task delivery report.
 const maintainedDocumentation = new Set([
   'docs/chat-chain-changes/2026-09-27-hermes-bridge-compatibility-audit.md',
+  // Retained product history and device/ASR safety contracts from this fork.
+  'docs/chat-chain-changes/2026-09-02-speech-practice-audio-scroll-omni-report.md',
+  'docs/harness/meeting-asr-safety-audit.md',
+  'docs/planning/meeting-mode-rk3528-audit.md',
+  'docs/research/pre-launch-bug-audit.md',
+  'docs/update-distribution/13-update-events-audit.md',
 ])
 const artifactDirectories = new Set([
   'artifacts', '.artifacts', 'reports', 'task-reports', 'screenshots', 'recordings',

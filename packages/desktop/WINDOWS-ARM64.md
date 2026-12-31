@@ -6,7 +6,7 @@ Node.js so npm selects matching sharp, node-pty, and other native dependencies.
 
 For a manual installer build, select `target_os=win32` and `target_arch=arm64`
 in **Manual Desktop Build**. Leave `release_tag` empty to keep the result in
-Actions artifacts. Expected files are `Ekko.Studio-<version>-arm64.exe`, its
+Actions artifacts. Expected files are `Quant.Studio-<version>-arm64.exe`, its
 blockmap, and `latest-arm64.yml`.
 
 Windows x64 retains `latest.yml`. The ARM64 application requests

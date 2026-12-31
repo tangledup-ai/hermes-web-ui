@@ -1,7 +1,8 @@
+import { startDiscussion as startDiscussionApi, fetchDiscussion as fetchDiscussionApi, stopDiscussion as stopDiscussionApi, listGroupDocuments as listGroupDocumentsApi, uploadGroupDocument as uploadGroupDocumentApi, fetchGroupDocumentProgress as fetchGroupDocumentProgressApi, startGroupDocumentReading as startGroupDocumentReadingApi, type DiscussionState, type DiscussionStartInput, type GroupDocumentInfo, type GroupDocumentProgress } from '@/api/studio/group-chat'
 import { parseGroupTaskPlanMessage, isOlderGroupTaskPlan } from '@/utils/task-plan'
 import { parseGroupRunUsageMessage } from '@/utils/run-usage'
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useSettingsStore } from './settings'
 import { primeCompletionSound } from '@/utils/completion-sound'
 import {
@@ -59,6 +60,11 @@ import { groupMessageAgent } from '@/utils/group-agent-avatar'
 
 type GroupChatSocket = ReturnType<typeof connectGroupChat>
 export const GROUP_CHAT_MEMBER_REMOVED = 'ROOM_MEMBER_REMOVED'
+async function uploadDiscussionAttachments(roomId: string, attachments: Attachment[]): Promise<string[]> {
+  const uploaded: string[] = []
+  for (const attachment of attachments) { if (attachment.file) uploaded.push((await uploadGroupDocumentApi(roomId, attachment.file)).name) }
+  return uploaded
+}
 
 async function uploadGroupFiles(
     attachments: Attachment[],
@@ -185,6 +191,10 @@ export interface GroupPendingClarify {
 }
 
 export const useGroupChatStore = defineStore('groupChat', () => {
+    const discussionStates = ref<Map<string, DiscussionState>>(new Map())
+    const documentStates = ref<Map<string, GroupDocumentInfo>>(new Map())
+    const documentProgress = ref<Map<string, GroupDocumentProgress>>(new Map())
+    let documentListRequest = 0
     // ─── State ─────────────────────────────────────────────
     const connected = ref(false)
     const currentRoomId = ref<string | null>(null)
@@ -1298,6 +1308,51 @@ export const useGroupChatStore = defineStore('groupChat', () => {
         socket.on('room_summary_updated', applyRoomSummaryState)
         socket.on('room_summary_review_updated', applyRoomSummaryReview)
 
+        socket.on('discussion_update', (state: DiscussionState) => {
+            if (!state?.roomId) return
+            discussionStates.value.set(state.roomId, state)
+            discussionStates.value = new Map(discussionStates.value)
+        })
+
+        socket.on('document_ready', (payload: { roomId?: string; fileId: string; name: string; docType: string; chunkCount: number; fieldsCount?: number }) => {
+            const roomId = payload.roomId || currentRoomId.value
+            if (!roomId || roomId !== currentRoomId.value || !payload.fileId) return
+            documentStates.value.set(payload.fileId, {
+                fileId: payload.fileId,
+                name: payload.name,
+                docType: payload.docType,
+                encoding: 'utf-8',
+                sizeBytes: 0,
+                chunkCount: payload.chunkCount,
+                status: 'chunked',
+                reportMessageId: null,
+                createdAt: Date.now(),
+            })
+            documentStates.value = new Map(documentStates.value)
+            void refreshDocuments(roomId)
+        })
+
+        socket.on('reading_progress', (payload: GroupDocumentProgress) => {
+            if (!payload?.fileId) return
+            documentProgress.value.set(payload.fileId, payload)
+            documentProgress.value = new Map(documentProgress.value)
+            const current = documentStates.value.get(payload.fileId)
+            if (current) {
+                documentStates.value.set(payload.fileId, { ...current, status: payload.status })
+                documentStates.value = new Map(documentStates.value)
+            }
+        })
+
+        socket.on('document_report', (payload: { fileId: string; messageId: string }) => {
+            if (!payload?.fileId) return
+            const current = documentStates.value.get(payload.fileId)
+            if (current) {
+                documentStates.value.set(payload.fileId, { ...current, status: 'done', reportMessageId: payload.messageId })
+                documentStates.value = new Map(documentStates.value)
+            }
+            if (currentRoomId.value) void refreshDocuments(currentRoomId.value)
+        })
+
         socket.on('handoff_updated', (chain: RoomAgentHandoffChain) => {
             if (!chain?.chainId || chain.roomId !== currentRoomId.value) return
             handoffChains.value.set(chain.chainId, chain)
@@ -1437,6 +1492,9 @@ export const useGroupChatStore = defineStore('groupChat', () => {
         activeAgentRuns.value = new Map()
         executionQueue.value = []
         roomSummaryStates.value.clear()
+        discussionStates.value.clear()
+        documentStates.value.clear()
+        documentProgress.value.clear()
         handoffChains.value.clear()
         pendingApprovals.value.clear()
         pendingClarifies.value.clear()
@@ -1800,6 +1858,120 @@ export const useGroupChatStore = defineStore('groupChat', () => {
     }
 
     // ─── Agent Actions ─────────────────────────────────────
+    // ─── Discussion Actions ─────────────────────────────────
+    async function loadDiscussion(roomId: string): Promise<void> {
+        if (!roomId || inviteGuest.value) return
+        try {
+            const { discussion } = await fetchDiscussionApi(roomId)
+            if (discussion) {
+                discussionStates.value.set(roomId, discussion)
+                discussionStates.value = new Map(discussionStates.value)
+            }
+        } catch {
+            // Discussion may not exist yet; ignore.
+        }
+    }
+
+    async function beginDiscussion(roomId: string, input: DiscussionStartInput, attachments?: Attachment[]): Promise<DiscussionState> {
+        // If the caller attached real files, upload them through the streaming
+        // /documents endpoint (no 50MB /upload cap) so the file actually lands
+        // on the device; the returned names are referenced in the goal. Throws
+        // on failure so we never start a discussion with a phantom file.
+        let finalAttachments = input.attachments
+        if (attachments?.length) {
+            finalAttachments = await uploadDiscussionAttachments(roomId, attachments)
+        }
+        const { discussion } = await startDiscussionApi(roomId, { ...input, attachments: finalAttachments })
+        discussionStates.value.set(roomId, discussion)
+        discussionStates.value = new Map(discussionStates.value)
+        return discussion
+    }
+
+    async function endDiscussion(roomId: string): Promise<DiscussionState> {
+        const { discussion } = await stopDiscussionApi(roomId)
+        discussionStates.value.set(roomId, discussion)
+        discussionStates.value = new Map(discussionStates.value)
+        return discussion
+    }
+
+    function clearDiscussion(roomId: string): void {
+        if (discussionStates.value.delete(roomId)) {
+            discussionStates.value = new Map(discussionStates.value)
+        }
+    }
+
+    // ─── Document Pipeline ─────────────────────────────────
+    async function refreshDocuments(roomId: string): Promise<void> {
+        if (!roomId || roomId !== currentRoomId.value || inviteGuest.value) return
+        const request = ++documentListRequest
+        try {
+            const res = await listGroupDocumentsApi(roomId)
+            if (request !== documentListRequest || roomId !== currentRoomId.value) return
+            const byId = new Map<string, GroupDocumentInfo>()
+            for (const doc of res.documents) byId.set(doc.fileId, doc)
+            // Preserve live progress over static list info.
+            for (const [fileId, progress] of documentProgress.value) {
+                const current = byId.get(fileId)
+                if (current) byId.set(fileId, { ...current, status: progress.status, reportMessageId: progress.reportMessageId || current.reportMessageId })
+            }
+            documentStates.value = byId
+        } catch { /* ignore */ }
+    }
+
+    async function uploadDocument(roomId: string, file: File): Promise<GroupDocumentInfo> {
+        try {
+            const res = await uploadGroupDocumentApi(roomId, file)
+            const info: GroupDocumentInfo = {
+                fileId: res.fileId,
+                name: res.name,
+                docType: res.docType,
+                encoding: res.encoding,
+                sizeBytes: res.sizeBytes,
+                chunkCount: res.chunkCount,
+                status: 'chunked',
+                reportMessageId: null,
+                createdAt: Date.now(),
+            }
+            if (roomId !== currentRoomId.value) return info
+            documentStates.value.set(res.fileId, info)
+            documentStates.value = new Map(documentStates.value)
+            return info
+        } catch (err: any) {
+            error.value = err.message
+            throw err
+        }
+    }
+
+    async function startDocumentReading(roomId: string, fileId: string, agentIds: string[]): Promise<void> {
+        try {
+            await startGroupDocumentReadingApi(roomId, fileId, agentIds)
+            const current = documentStates.value.get(fileId)
+            if (current) {
+                documentStates.value.set(fileId, { ...current, status: 'reading' })
+                documentStates.value = new Map(documentStates.value)
+            }
+            // Immediately fetch the initial progress snapshot.
+            void fetchDocumentProgress(roomId, fileId)
+        } catch (err: any) {
+            error.value = err.message
+            throw err
+        }
+    }
+
+    async function fetchDocumentProgress(roomId: string, fileId: string): Promise<void> {
+        try {
+            const progress = await fetchGroupDocumentProgressApi(roomId, fileId)
+            if (roomId !== currentRoomId.value) return
+            documentProgress.value.set(fileId, progress)
+            documentProgress.value = new Map(documentProgress.value)
+            const current = documentStates.value.get(fileId)
+            if (current) {
+                documentStates.value.set(fileId, { ...current, status: progress.status, reportMessageId: progress.reportMessageId || current.reportMessageId })
+                documentStates.value = new Map(documentStates.value)
+            }
+        } catch { /* ignore */ }
+    }
+
     async function loadAgents(roomId: string) {
         try {
             const res = await listAgents(roomId)
@@ -2068,7 +2240,26 @@ export const useGroupChatStore = defineStore('groupChat', () => {
         })
     }
 
+    watch(currentRoomId, roomId => {
+      documentListRequest++
+      documentStates.value = new Map()
+      documentProgress.value = new Map()
+      if (roomId) { void loadDiscussion(roomId); void refreshDocuments(roomId) }
+    })
+
     return {
+        discussionStates,
+        documentStates,
+        documentProgress,
+        loadDiscussion,
+        beginDiscussion,
+        endDiscussion,
+        clearDiscussion,
+        refreshDocuments,
+        uploadDocument,
+        startDocumentReading,
+        fetchDocumentProgress,
+
         // State
         connected,
         currentRoomId,

@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <radialGradient id="blue">
+    <stop stop-color="#90eeff"/><stop offset="1" stop-color="#2356db" stop-opacity="0"/>
+  </radialGradient>
+  <ellipse cx="128" cy="128" rx="126" ry="72" fill="url(#blue)" transform="rotate(-32 128 128)"/>
+  <path d="M74 84Q74 96 84 96Q74 96 74 108Q74 96 64 96Q74 96 74 84" fill="#fff"/>
+</svg>
