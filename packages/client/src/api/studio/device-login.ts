@@ -92,7 +92,15 @@ export async function startDeviceLogin(base: string, hardwareId: string, signal:
     throw new Error('Invalid WeChat login request')
   }
   const callback = new URL(data.redirect_uri)
-  if (callback.origin !== platformUrl(base).origin || callback.username || callback.password || callback.hash) {
+  const platform = platformUrl(base)
+  // Quant's WeChat registration uses a dedicated callback host. Keep this
+  // exception tied to the production platform and the exact pending login.
+  const quantCallback = platform.href === 'https://api.quantclaw.vip/'
+    && callback.origin === 'https://market.quant-speed.com'
+    && callback.pathname === '/api/auth/tp-oauth-redirect/'
+    && callback.searchParams.size === 1
+    && callback.searchParams.get('login_id') === data.login_id
+  if ((!quantCallback && callback.origin !== platform.origin) || callback.username || callback.password || callback.hash) {
     throw new Error('WeChat callback does not match the configured Token Platform')
   }
   return data
