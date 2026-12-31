@@ -90,7 +90,7 @@ test('uses the existing overlay theme and remains usable on narrow and RTL layou
   await page.evaluate(() => (window as any).migrationFixture.theme(true, true, 0.8))
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(dialog).toBeVisible()
-  await expect(dialog).toHaveCSS('background-color', 'rgba(42, 42, 42, 0.8)')
+  await expect(dialog).toHaveCSS('background-color', 'rgba(25, 39, 67, 0.8)')
   const bounds = await dialog.boundingBox()
   expect(bounds!.width).toBeLessThanOrEqual(390 - 32)
   await page.screenshot({ path: testInfo.outputPath('migration-dark-wallpaper-mobile.png'), fullPage: true, animations: 'disabled' })
@@ -101,7 +101,7 @@ test('uses the existing overlay theme and remains usable on narrow and RTL layou
   await page.evaluate(() => (window as any).migrationFixture.resetTheme())
   await expect(dialog).toHaveCSS('background-color', 'rgb(255, 255, 255)')
   await writeFile(testInfo.outputPath('theme-checks.json'), JSON.stringify({
-    darkOverlay: 'rgba(42, 42, 42, 0.8)', zeroOverlay: 'rgba(255, 255, 255, 0)', resetOverlay: 'rgb(255, 255, 255)',
+    darkOverlay: 'rgba(25, 39, 67, 0.8)', zeroOverlay: 'rgba(255, 255, 255, 0)', resetOverlay: 'rgb(255, 255, 255)',
     mobileDialogWidth: bounds!.width,
   }, null, 2))
   await page.screenshot({ path: testInfo.outputPath('migration-theme-reset.png'), fullPage: true, animations: 'disabled' })

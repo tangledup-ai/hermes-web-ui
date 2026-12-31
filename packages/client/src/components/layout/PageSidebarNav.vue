@@ -104,10 +104,7 @@ function openWorkflow() {
           </svg>
           <span>{{ primaryText }}</span>
         </button>
-        <button v-if="gradingAvailable" class="page-sidebar-tab" type="button" @click="openGrading">
-        {{ t('grading.mode') }}
-      </button>
-      <button class="page-sidebar-tab page-sidebar-search" type="button" @click="openSessionSearch">
+        <button class="page-sidebar-tab page-sidebar-search" type="button" @click="openSessionSearch">
           <svg
             width="15"
             height="15"
@@ -125,6 +122,9 @@ function openWorkflow() {
           <slot name="actions" />
         </div>
       </div>
+      <button v-if="gradingAvailable" class="page-sidebar-tab" type="button" @click="openGrading">
+        <span>{{ t('grading.mode') }}</span>
+      </button>
       <button
         v-if="!hasNavigationRail"
         class="page-sidebar-tab"
@@ -295,6 +295,7 @@ function openWorkflow() {
 @use "@/styles/variables" as *;
 
 .page-sidebar-nav {
+  --sidebar-action-size: 34px;
   display: flex;
   flex-direction: column;
   gap: calc(8px * var(--spacing-scale, 1));
@@ -313,7 +314,7 @@ function openWorkflow() {
   gap: calc(4px * var(--spacing-scale, 1));
   min-width: 0;
 
-  .page-sidebar-primary { flex: 0 0 100%; }
+  .page-sidebar-primary { flex: 0 0 100%; height: 40px; }
   .page-sidebar-search { flex: 1; }
 }
 
@@ -328,7 +329,7 @@ function openWorkflow() {
 .page-sidebar-nav--compact {
   .page-sidebar-search-row { flex-wrap: nowrap; }
   .page-sidebar-search { order: 0; flex: 1; background: rgba(var(--accent-primary-rgb), 0.05); }
-  .page-sidebar-primary { order: 1; flex: 0 0 32px; width: 32px; padding: 0; justify-content: center; }
+  .page-sidebar-primary { order: 1; flex: none; width: var(--sidebar-action-size); height: var(--sidebar-action-size); padding: 0; justify-content: center; }
   .page-sidebar-primary span { display: none; }
 }
 
@@ -336,7 +337,7 @@ function openWorkflow() {
 .page-sidebar-tab {
   width: 100%;
   min-width: 0;
-  height: 34px;
+  height: var(--sidebar-action-size);
   border: none;
   border-radius: $radius-sm;
   background: transparent;
@@ -457,7 +458,6 @@ function openWorkflow() {
   color: var(--text-on-accent);
   font-weight: 600;
   justify-content: center;
-  height: 40px;
   &:hover { background: var(--accent-hover); }
 }
 .conversation-switch { border-block: 1px solid $border-light; background: transparent; padding-block: 6px; }

@@ -2126,27 +2126,17 @@ function openAttachmentPreview(attachment: Attachment) {
     --reasoning-effort-gradient-width: min(214px, calc(100vw - 102px));
   }
 
-  .input-model-button {
-    min-width: 35px;
-    max-width: 35px;
-    padding: 0 calc(4px * var(--spacing-scale, 1)) 0 calc(6px * var(--spacing-scale, 1));
-  }
+  .input-model-label { display: none; }
 
-  .input-model-label {
-    display: none;
-  }
-
+  .input-model-button,
   .input-settings-button {
-    min-width: 36px;
-    padding: 0 calc(4px * var(--spacing-scale, 1)) 0 calc(6px * var(--spacing-scale, 1));
+    flex: none;
+    width: 34px;
+    height: 34px;
+    padding: 0;
 
-    :deep(.n-button__content) {
-      gap: calc(2px * var(--spacing-scale, 1));
-    }
-
-    :deep(.n-button__icon) {
-      margin: 0;
-    }
+    :deep(.n-button__content) { gap: 0; }
+    :deep(.n-button__icon) { margin: 0; }
   }
 
   .input-settings-label {

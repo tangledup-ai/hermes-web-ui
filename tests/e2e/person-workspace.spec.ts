@@ -163,3 +163,27 @@ test('keeps the web navigation and bot gallery accessible across viewport sizes'
   await screenshot(page, 'studio-mobile')
   expect(errors).toEqual([])
 })
+
+test('keeps compact sidebar actions square and the bot preview clear at all breakpoints', async ({ page }) => {
+  await openFixture(page, 0, true)
+  for (const width of [1280, 1024, 769, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 })
+    if (width === 390) await page.locator('.hamburger-btn').click()
+    const row = page.locator('.page-sidebar-nav--compact .page-sidebar-search-row')
+    await expect(row).toBeVisible()
+    const sizes = await row.evaluate(el => {
+      const buttons = Array.from(el.querySelectorAll('button')).filter(b => b.offsetWidth)
+      const search = el.querySelector('button.page-sidebar-search') as HTMLButtonElement
+      return {
+        height: search.offsetHeight,
+        fits: el.scrollWidth <= el.clientWidth && search.offsetWidth >= 60,
+        icons: buttons.filter(b => b !== search).map(b => [b.offsetWidth, b.offsetHeight]),
+      }
+    })
+    expect(sizes.fits).toBe(true)
+    expect(sizes.icons.length).toBeGreaterThanOrEqual(2)
+    for (const size of sizes.icons) expect(size).toEqual([sizes.height, sizes.height])
+    await expect(page.locator('.bot-scene')).toHaveCSS('background-image', 'none')
+    if (width === 320) await screenshot(page, 'sidebar-320')
+  }
+})

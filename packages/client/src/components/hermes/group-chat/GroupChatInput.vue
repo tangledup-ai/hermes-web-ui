@@ -1366,16 +1366,13 @@ function openAttachmentPreview(attachment: Attachment) {
     }
 
     .input-settings-button {
-        min-width: 36px;
-        padding: 0 calc(4px * var(--spacing-scale, 1)) 0 calc(6px * var(--spacing-scale, 1));
+        flex: none;
+        width: 34px;
+        height: 34px;
+        padding: 0;
 
-        :deep(.n-button__content) {
-            gap: calc(2px * var(--spacing-scale, 1));
-        }
-
-        :deep(.n-button__icon) {
-            margin: 0;
-        }
+        :deep(.n-button__content) { gap: 0; }
+        :deep(.n-button__icon) { margin: 0; }
     }
 
     .input-settings-label {

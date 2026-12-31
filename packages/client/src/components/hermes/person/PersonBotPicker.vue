@@ -59,28 +59,23 @@ async function navigate(event: KeyboardEvent, index: number) {
   place-items: center;
   height: 100%;
   min-height: 212px;
-  border-radius: var(--radius-component, 22px);
-  overflow: hidden;
-  background: url('@/assets/quant-sun.svg') 86% 18% / auto 22% no-repeat,
-      url('@/assets/quant-horizon.svg') center / cover;
   img {
     position: absolute;
     height: 76%;
     max-width: 90%;
     object-fit: contain;
     top: 7%;
-    filter: drop-shadow(0 8px 7px rgba(var(--text-primary-rgb), .21));
   }
   figcaption {
     position: absolute;
     inset: auto 0 0;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 24px 18px 12px;
-    color: var(--text-on-overlay);
+    justify-content: center;
+    gap: 8px;
+    color: $text-primary;
     font-weight: 600;
-    small { letter-spacing: .12em; }
+    small { color: $text-muted; letter-spacing: .12em; }
   }
 }
 .bot-grid {
@@ -108,8 +103,8 @@ async function navigate(event: KeyboardEvent, index: number) {
 }
 @container (max-width: 690px) {
   .person-bot-picker { grid-template-columns: 1fr; gap: 12px; }
-  .bot-scene { height: clamp(115px, 20dvh, 180px); min-height: 0; background-size: auto 24%, 100% 100%; }
-  .bot-scene img { height: 82%; top: 3%; }
+  .bot-scene { height: clamp(115px, 20dvh, 180px); min-height: 0; }
+  .bot-scene img { height: calc(100% - 24px); top: 0; }
   .bot-grid { max-width: 450px; width: 100%; margin: auto; }
   .person-bot-option { padding: 3px 0 5px; font-size: 11px; gap: 1px; }
 }

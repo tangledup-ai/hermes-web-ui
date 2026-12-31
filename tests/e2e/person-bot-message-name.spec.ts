@@ -53,7 +53,7 @@ test('updates existing and new Bot message author names after rename and reload,
   await openConversation()
   await expect(authors).toHaveText(['厨房助手', '厨房助手'])
   const originalAvatars = await avatarSources()
-  expect(originalAvatars).toEqual(['/person/dachu/idle.png', '/person/dachu/idle.png'])
+  expect(originalAvatars).toEqual(['/person/q01/idle.png', '/person/q01/idle.png'])
 
   await page.locator('.person-sidebar .session-item').click({ button: 'right' })
   await page.getByText('重命名', { exact: true }).click()

@@ -159,8 +159,7 @@ async function handlePasswordLogin() {
 }
 
 .login-card {
-  width: 900px;
-  position: relative;
+  width: 460px;
   max-width: calc(100vw - 32px);
   padding: 56px;
   border: var(--border-width, 1px) solid $border-color;
@@ -279,27 +278,6 @@ async function handlePasswordLogin() {
   &:disabled {
     opacity: 0.5;
     cursor: not-allowed;
-  }
-}
-
-@media (min-width: 820px) {
-  .login-card {
-    padding-inline-start: min(50vw, 470px);
-    text-align: start;
-    overflow: hidden;
-    box-shadow: 0 20px 72px rgba(var(--accent-primary-rgb), .12);
-  }
-  .login-logo {
-    position: absolute;
-    inset-block: 0;
-    inset-inline-start: 0;
-    width: 46%;
-    margin: 0;
-    display: grid;
-    place-items: center;
-    background: url('@/assets/quant-sun.svg') 86% 18% / auto 22% no-repeat,
-      url('@/assets/quant-horizon.svg') center / cover;
-    img { width: 65%; height: auto; border-radius: 0; }
   }
 }
 </style>

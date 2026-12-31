@@ -115,7 +115,7 @@ function handleNavigate(key: string) {
   padding: calc(12px * var(--spacing-scale, 1)) calc(8px * var(--spacing-scale, 1));
   background: transparent;
 
-  :deep(.page-sidebar-bottom) { width: 100%; padding: 0 0 calc(16px * var(--spacing-scale, 1)); }
+  :deep(.page-sidebar-bottom) { width: 44px; padding: 0 0 calc(16px * var(--spacing-scale, 1)); }
   :deep(.page-sidebar-account-btn) { height: 44px; padding: calc(4px * var(--spacing-scale, 1)); }
 }
 .studio-navigation-rail__nav {
@@ -198,8 +198,11 @@ function handleNavigate(key: string) {
     font-size: 13px;
     &.active { color: $accent-primary; box-shadow: inset 0 -2px currentColor; }
   }
-  :deep(.page-sidebar-bottom) { width: 44px; padding: 0; flex: none; }
-  @media (max-width: 1140px) { .nav-label { display: none; } }
+  :deep(.page-sidebar-bottom) { padding: 0; flex: none; }
+  @media (max-width: 1140px) {
+    .nav-label { display: none; }
+    .studio-navigation-rail__item { width: 40px; padding: 0; }
+  }
   @media (max-width: 940px) { .studio-brand strong { display: none; } }
 }
 </style>

@@ -78,10 +78,11 @@ defineProps<{ expanded: boolean; navigation?: boolean }>()
   background: none;
   cursor: pointer;
   color: $text-secondary;
-  padding: calc(4px * var(--spacing-scale, 1));
+  padding: 0;
   border-radius: $radius-sm;
-  height: 22px;
-  min-height: 22px;
+  flex: none;
+  width: var(--sidebar-action-size, 34px);
+  height: var(--sidebar-action-size, 34px);
   align-items: center;
   justify-content: center;
 

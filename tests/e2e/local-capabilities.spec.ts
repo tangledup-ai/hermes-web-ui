@@ -144,7 +144,7 @@ test('web recording sends 16 kHz PCM and saves the audio and transcript tail', a
     })
   })
   await page.locator('button.page-sidebar-primary[aria-label="New Meeting"]').click()
-  await expect(page.getByRole('dialog')).toContainText('Ekko Agent')
+  await expect(page.getByRole('dialog')).toContainText('Quant Agent')
   await expect(page.getByRole('dialog').locator('input[type=password]')).toHaveCount(0)
   await page.getByRole('button', { name: 'Create', exact: true }).click()
   const startup = page.waitForRequest(request => new URL(request.url()).pathname === '/api/studio/meeting-asr/start')
