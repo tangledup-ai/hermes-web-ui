@@ -75,6 +75,7 @@ function tryInitKnowledgeService(): void {
 
     initKnowledgeRoutes(service)
     // Note: initKnowledgeRoutes already calls setKnowledgeService internally.
+    void _knowledgeService?.stopAutoWatchers()
     _knowledgeService = service
 
     // Task-12 (v0.8.9): ensure the four default auto vaults exist.
@@ -84,6 +85,7 @@ function tryInitKnowledgeService(): void {
       const mode = resolveDefaultVaultsMode(process.env)
       if (mode === 'auto') {
         const res = service.ensureDefaultVaults({ roots: resolveDefaultRoots(), mode })
+        void service.watchAutoVaults().catch(err => warn('Auto vault watcher failed', err))
         if (res.created.length || res.failed.length) {
           log(
             `[knowledge] default vaults: created=${res.created.length} ` +

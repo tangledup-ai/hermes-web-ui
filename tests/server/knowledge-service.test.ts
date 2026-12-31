@@ -18,7 +18,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { KnowledgeService, QueryTooLongError } from '../../packages/server/src/modules/studio/services/knowledge/knowledge.service'
 import type { KnowledgeConfig } from '../../packages/server/src/modules/studio/services/knowledge/config'
 import type { Embedder } from '../../packages/server/src/modules/studio/services/knowledge/embedder'
@@ -118,9 +118,26 @@ describe.skipIf(!canRun)('KnowledgeService', () => {
     service.init()
   })
 
-  afterEach(() => {
+  afterEach(async () => {
+    await service.stopAutoWatchers()
     try { db.close() } catch { /* best-effort */ }
     if (tempDir) rmSync(tempDir, { recursive: true, force: true })
+  })
+
+  it('records new auto-vault files as metadata until explicitly indexed', async () => {
+    const vault = service.addVault(tempDir, 'uploads', 'auto')
+    await service.watchAutoVaults()
+    const path = join(tempDir, 'watch.md')
+    writeFileSync(path, 'A document explicitly indexed after the filesystem event.')
+    await vi.waitFor(() => {
+      expect(service.findDocumentInVault(path, vault.id)?.status).toBe('metadata_only')
+    }, { timeout: 4500 })
+    const doc = service.findDocumentInVault(path, vault.id)!
+    await service.promoteDocument(doc.id)
+    expect(service.findDocumentInVault(path, vault.id)?.status).toBe('indexed')
+    rmSync(path)
+    await vi.waitFor(() => expect(service.findDocumentInVault(path, vault.id)).toBeUndefined())
+    expect(service.health().vecIndex.vectorCount).toBe(0)
   })
 
   // --- Ingest -------------------------------------------------------------

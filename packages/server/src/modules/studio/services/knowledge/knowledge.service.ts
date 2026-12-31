@@ -15,8 +15,9 @@
  *   - One writer, serialized. Never concurrent writes.
  */
 
+import { KnowledgeWatcherManager, type IngestAddEvent } from './watcher'
 import { createHash } from 'crypto'
-import { statSync } from 'fs'
+import { existsSync, statSync } from 'fs'
 import { extname, join } from 'path'
 import { EventEmitter } from 'events'
 import type { DatabaseSync } from 'node:sqlite'
@@ -239,6 +240,54 @@ export class KnowledgeService extends EventEmitter {
     return status
   }
 
+  private autoWatchers?: KnowledgeWatcherManager
+
+  // Automatic vaults only register metadata. Indexing still requires promotion.
+  async watchAutoVaults(): Promise<void> {
+    if (this.autoWatchers) return
+    const manager = new KnowledgeWatcherManager({
+      supportedExtensions: this.config.supportedExtensions,
+      maxFileSizeBytes: this.config.maxFileSizeBytes,
+    })
+    this.autoWatchers = manager
+    const record = ({ path, vaultId }: IngestAddEvent) => {
+      if (this.autoWatchers !== manager || !manager.getVaultRootPath(vaultId)) return
+      void this.ingest(path, vaultId).catch(error => this.emit('knowledge:ingest:error', {
+        vaultId, error: String(error),
+      }))
+    }
+    manager.emitter.on('knowledge:ingest:add', record)
+    manager.emitter.on('knowledge:ingest:change', record)
+    manager.emitter.on('knowledge:ingest:remove', ({ path, vaultId }: IngestAddEvent) => {
+      if (this.autoWatchers !== manager || !manager.getVaultRootPath(vaultId) || existsSync(path)) return
+      try {
+        const doc = this.findDocumentInVault(path, vaultId)
+        if (!doc) return
+        this.db.exec('SAVEPOINT auto_vault_remove')
+        try {
+          this.deleteDocumentIndexes(doc.id, true)
+          this.db.prepare('DELETE FROM knowledge_documents WHERE id = ?').run(doc.id)
+        } catch (error) {
+          this.db.exec('ROLLBACK TO auto_vault_remove')
+          throw error
+        } finally {
+          this.db.exec('RELEASE auto_vault_remove')
+        }
+      } catch (error) {
+        this.emit('knowledge:ingest:error', { vaultId, error: String(error) })
+      }
+    })
+    await Promise.all(this.listVaults()
+      .filter(v => v.kind === 'auto' && v.watch)
+      .map(v => manager.addVault({ id: v.id, rootPath: v.root_path }).ready))
+  }
+
+  async stopAutoWatchers(): Promise<void> {
+    const manager = this.autoWatchers
+    this.autoWatchers = undefined
+    await manager?.stopAll()
+  }
+
   // --- Vault management ---------------------------------------------------
 
   /**
@@ -279,6 +328,7 @@ export class KnowledgeService extends EventEmitter {
     const rows = this.db.prepare(
       'SELECT * FROM knowledge_vaults WHERE root_path = ?'
     ).all(rootPath) as unknown as KnowledgeVault[]
+    if (kind === 'auto') this.autoWatchers?.addVault({ id: rows[0].id, rootPath })
     return rows[0]
   }
 
@@ -307,6 +357,7 @@ export class KnowledgeService extends EventEmitter {
       // referencing the vault (FK constraint prevents row deletion).
       this.db.prepare('UPDATE knowledge_vaults SET watch = 0 WHERE id = ?').run(vaultId)
     }
+    void this.autoWatchers?.removeVault(vaultId)
   }
 
   listVaults(): KnowledgeVault[] {

@@ -113,7 +113,8 @@ export class KnowledgeWatcher {
     const supportedExts = new Set(this.options.supportedExtensions ?? [])
 
     const chokidarOptions: ChokidarOptions = {
-      persistent: true,
+      persistent: false,
+      followSymlinks: false,
       ignoreInitial: true,
       ignored: (filePath: string) => {
         // Only ignore hidden entries inside the vault. Its home may itself be hidden.
