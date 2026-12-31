@@ -29,7 +29,7 @@
 import { watch, type FSWatcher } from 'chokidar'
 import { EventEmitter } from 'events'
 import { statSync, existsSync } from 'fs'
-import { join, extname } from 'path'
+import { join, extname, relative } from 'path'
 
 type ChokidarOptions = NonNullable<Parameters<typeof watch>[1]>
 
@@ -116,8 +116,8 @@ export class KnowledgeWatcher {
       persistent: true,
       ignoreInitial: true,
       ignored: (filePath: string) => {
-        // Skip dotfiles.
-        if (/(^|[\/\\])\./.test(filePath)) return true
+        // Only ignore hidden entries inside the vault. Its home may itself be hidden.
+        if (/(^|[\/\\])\./.test(relative(this.rootPath, filePath))) return true
         // Defer statSync: only stat when filtering would otherwise apply
         // (unsupported extension or a size limit is configured). Avoids
         // a synchronous syscall for every path chokidar evaluates.
