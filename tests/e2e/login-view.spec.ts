@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 
-async function openLogin(page: Page, options: { loginHandler?: (body: { username?: string; password?: string }) => { status?: number; json: unknown } } = {}) {
+async function openLogin(page: Page, options: { hasUsers?: boolean; loginHandler?: (body: { username?: string; password?: string }) => { status?: number; json: unknown } } = {}) {
   await page.addInitScript(() => {
     localStorage.removeItem('hermes_api_key')
     localStorage.setItem('hermes_locale', 'en')
@@ -11,7 +11,7 @@ async function openLogin(page: Page, options: { loginHandler?: (body: { username
   await page.route(url => url.pathname.startsWith('/api/') || url.pathname === '/health', async route => {
     const pathname = new URL(route.request().url()).pathname
     if (pathname === '/api/auth/status') {
-      return route.fulfill({ json: { hasPasswordLogin: true, hasUsers: true } })
+      return route.fulfill({ json: { hasPasswordLogin: true, hasUsers: options.hasUsers ?? true } })
     }
     if (pathname === '/api/auth/login') {
       const body = route.request().postDataJSON() as { username?: string; password?: string }
@@ -101,4 +101,14 @@ test('shows copyable reset commands on lockout and logs in successfully', async 
 
   await page.getByRole('button', { name: 'Login' }).click()
   await expect(page).toHaveURL(/#\/hermes\/settings/)
+})
+
+test('shows bootstrap credentials only while the user database is empty', async ({ page }) => {
+  await openLogin(page, { hasUsers: false })
+  await expect(page.locator('.login-default-hint')).toBeVisible()
+})
+
+test('hides bootstrap credentials for existing accounts', async ({ page }) => {
+  await openLogin(page, { hasUsers: true })
+  await expect(page.locator('.login-default-hint')).toHaveCount(0)
 })

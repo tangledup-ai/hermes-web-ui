@@ -54,6 +54,7 @@ const loading = ref(false);
 const errorMsg = ref("");
 const showLockResetHint = ref(false);
 const tokenPlatformBaseUrl = ref("");
+const showInitialCredentials = ref(false);
 const showWeChatLogin = ref(false);
 const desktopShell = isDesktopShell() && desktopBridge()?.remoteMode !== true;
 const showWeChat = computed(() => Boolean(tokenPlatformBaseUrl.value));
@@ -68,7 +69,9 @@ if (desktopShell) {
 
 onMounted(async () => {
   try {
-    tokenPlatformBaseUrl.value = (await fetchAuthStatus()).tokenPlatformBaseUrl || "";
+    const status = await fetchAuthStatus();
+    showInitialCredentials.value = status.hasUsers === false;
+    tokenPlatformBaseUrl.value = status.tokenPlatformBaseUrl || "";
   } catch {
     // Login remains available; the submit request will surface connection errors.
   }
@@ -132,7 +135,7 @@ async function handlePasswordLogin() {
       </div>
       <h1 class="login-title">{{ t("login.title") }}</h1>
       <p class="login-desc">{{ t("login.description") }}</p>
-      <p class="login-default-hint">{{ t("login.defaultCredentialsHint") }}</p>
+      <p v-if="showInitialCredentials" class="login-default-hint">{{ t("login.defaultCredentialsHint") }}</p>
 
       <form class="login-form" @submit.prevent="handleLogin">
         <input

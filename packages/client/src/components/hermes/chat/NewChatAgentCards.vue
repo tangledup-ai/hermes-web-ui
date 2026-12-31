@@ -74,8 +74,34 @@ async function syncSelection() {
   center(position)
 }
 
+function trackLight(event: PointerEvent) {
+  if (event.pointerType === 'touch' || event.buttons || props.disabled || effectsPaused.value || motionQuery?.matches) return
+  // Use the stationary slot so the tilt never feeds back into pointer coordinates.
+  const slot = event.currentTarget as HTMLElement
+  const rect = slot.getBoundingClientRect()
+  if (!rect.width || !rect.height) return
+  slot.style.setProperty('--aim-x', String(2 * (event.clientX - rect.left) / rect.width - 1))
+  slot.style.setProperty('--aim-y', String(2 * (event.clientY - rect.top) / rect.height - 1))
+  slot.classList.add('tracking')
+}
+
+function resetLight(event: PointerEvent) {
+  const slot = event.currentTarget as HTMLElement
+  slot.classList.remove('tracking')
+  slot.style.removeProperty('--aim-x')
+  slot.style.removeProperty('--aim-y')
+}
+
 function select(position: number) {
   if (props.disabled || suppressClick) return
+  if (!effectsPaused.value && !motionQuery?.matches) {
+    const flash = slots()[position]?.querySelector('.agent-flash')
+    flash?.getAnimations().forEach(animation => animation.cancel())
+    flash?.animate([
+      { transform: 'translateX(-120%) skewX(-23deg)' },
+      { transform: 'translateX(120%) skewX(-23deg)' },
+    ], { duration: 620, easing: 'cubic-bezier(.2,.65,.28,1)' })
+  }
   emit('update:value', cards.value[position].value)
   center(position, true)
 }
@@ -241,7 +267,8 @@ onUnmounted(() => {
     <div ref="viewport" class="agent-card-viewport" :class="{ fits }" @scroll.passive="onScroll" @scrollend="finishScroll" @wheel="onWheel" @keydown="onKeydown"
       @pointerdown="onPointerDown" @pointermove="onPointerMove" @pointerup="onPointerUp" @pointercancel="onPointerUp" @lostpointercapture="onPointerUp">
       <div class="agent-card-track">
-        <div v-for="(option, position) in cards" :key="`${option.value}-${position}`" class="agent-card-slot">
+        <div v-for="(option, position) in cards" :key="`${option.value}-${position}`" class="agent-card-slot"
+          @pointermove="trackLight" @pointerleave="resetLight" @pointercancel="resetLight" @pointerdown="resetLight">
           <button type="button" class="agent-card" data-theme-surface="card" :data-agent="option.value" :class="{ active: position === activePosition }"
             :disabled="disabled" :aria-label="option.label" :aria-pressed="position === activePosition"
             :aria-hidden="loop && Math.abs(position - activePosition) > 2 ? true : undefined"
@@ -249,6 +276,7 @@ onUnmounted(() => {
             <svg class="agent-weave" aria-hidden="true" viewBox="0 0 160 196" fill="none" preserveAspectRatio="none">
               <path v-for="n in 18" :key="n" :d="`M-20 ${62+n*5} C36 ${200-n*3} 107 ${26+n*9} 182 ${115-n*4}`" />
             </svg>
+            <span class="agent-flash" aria-hidden="true" />
             <svg class="agent-mark" aria-hidden="true" viewBox="0 0 20 20" fill="none">
               <circle cx="10" cy="10" r="9" fill="currentColor" />
               <path d="m6 10 2.7 2.7L14 7.4" stroke="var(--ink)" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"/>
@@ -257,6 +285,7 @@ onUnmounted(() => {
               <img :src="option.avatar || chatSessionAgentAvatar({ codingAgentId: option.value }).src" alt="" draggable="false" />
             </span>
             <span class="agent-card-name">{{ option.label }}</span>
+            <span class="agent-glint" aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -323,7 +352,7 @@ onUnmounted(() => {
   &[data-agent="hermes"] { --ink: var(--agent-hermes, #88512c); }
   &[data-agent="codex"] { --ink: var(--agent-codex, #6540ce); }
   &[data-agent="claude-code"] { --ink: var(--agent-claude, #af4b32); }
-  &:hover:not(:disabled) { transform: translateY(-1%); }
+
   &.active {
     color: var(--text-on-agent-ink, white);
     transform: translateY(-2%);
@@ -340,6 +369,38 @@ onUnmounted(() => {
   &:disabled { cursor: default; opacity: .78; }
   &:focus-visible { outline: 2px solid var(--accent-primary, #244bdc); outline-offset: 3px; }
 }
+.agent-flash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transform: translateX(-120%);
+  background: linear-gradient(90deg, transparent 24%, color-mix(in srgb, var(--text-on-agent-ink, white) 42%, transparent) 46%, transparent 60%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .agent-glint {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    border-radius: inherit;
+    opacity: 0;
+    transition: opacity .25s;
+    background: radial-gradient(circle at calc(50% + var(--aim-x) * 50%) calc(50% + var(--aim-y) * 50%),
+      color-mix(in srgb, var(--text-on-agent-ink, white) 48%, transparent), transparent 49%);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-on-agent-ink, white) 48%, transparent);
+  }
+  .agent-emblem, .agent-card-name { transition: transform .28s cubic-bezier(.2,.8,.3,1); }
+  .tracking .agent-card:enabled {
+    transform: perspective(640px) translateY(-4%) rotateX(calc(var(--aim-y) * -10deg)) rotateY(calc(var(--aim-x) * 13deg));
+    box-shadow: calc(var(--aim-x) * -8px) 14px 24px -10px color-mix(in srgb, var(--ink) 55%, transparent);
+    .agent-glint { opacity: 1; }
+    .agent-emblem { transform: translate(calc(var(--aim-x) * 9%), calc(var(--aim-y) * 8%)) scale(1.09); }
+    .agent-card-name { transform: translateX(calc(var(--aim-x) * 4px)); }
+  }
+  .agent-card:enabled:active { transform: scale(.95); transition-duration: .08s; }
+  .active .agent-mark { animation: confirm .45s cubic-bezier(.2,1.65,.44,1); }
+  .agent-card-viewport--rebasing .agent-mark { animation: none; }
+}
+@keyframes confirm { from { transform: scale(.2) rotate(-50deg); } }
 .agent-weave {
   position: absolute;
   inset: 0;
