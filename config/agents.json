@@ -4,7 +4,7 @@
   "agents": [
     {
       "id": "ekko-agent",
-      "name": "Ekko",
+      "name": "Quant",
       "kind": "built-in",
       "aliases": [],
       "sessionId": "ekko-agent",

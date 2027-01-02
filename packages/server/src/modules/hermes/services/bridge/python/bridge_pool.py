@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from bridge_mcp import get_mcp_runtime
 from bridge_runtime import (
     APPROVAL_TIMEOUT_MS,
     APPROVAL_TIMEOUT_SECONDS,
@@ -41,6 +42,7 @@ from bridge_runtime import (
     _resolve_model,
     _resolve_runtime,
     _suppress_bridge_platform_hint,
+    _sync_shell_hooks,
     _title_user_message,
     _tool_names_from_definitions,
 )
@@ -153,6 +155,30 @@ class SessionDbHolder:
         return self.get(_profile_home(profile) / "state.db")
 
 
+_ACTIVE_MESSAGE_COUNT_SQL = "SELECT COUNT(*) FROM messages WHERE session_id = ? AND active = 1"
+
+
+def _count_active_messages(db: Any, session_id: str) -> int | None:
+    """Count a session's active messages without loading them, or None when ``db`` has no way to.
+
+    ``get_messages()`` decodes every row, which takes seconds on a long session, and the end-of-turn
+    sync only needs a count. A SessionDB that forwards to the storage interface (Hermes 1.x) lists the
+    active row ids; an older SessionDB with its own SQLite connection counts them in SQL, with the
+    same ``active = 1`` filter its ``get_messages()`` applies.
+    """
+    messages = getattr(getattr(db, "_store", None), "messages", None)
+    active_message_ids = getattr(messages, "active_message_ids", None)
+    if callable(active_message_ids):
+        return len(active_message_ids(session_id))
+    conn = getattr(db, "_conn", None)
+    lock = getattr(db, "_lock", None)
+    if conn is not None and lock is not None:
+        with lock:
+            row = conn.execute(_ACTIVE_MESSAGE_COUNT_SQL, (session_id,)).fetchone()
+        return int(row[0])
+    return None
+
+
 @dataclass
 class RunRecord:
     run_id: str
@@ -164,7 +190,9 @@ class RunRecord:
     error: str | None = None
     deltas: list[str] = field(default_factory=list)
     events: list[dict[str, Any]] = field(default_factory=list)
+    boundary_supported: bool = False
     worker_thread: threading.Thread | None = field(default=None, repr=False)
+    permission_mode: str | None = None
 
 
 @dataclass
@@ -175,6 +203,9 @@ class AgentSession:
     config: dict[str, Any] = field(default_factory=dict)
     running: bool = False
     current_run_id: str | None = None
+    title_generation: str | None = None
+    title_update: dict[str, Any] | None = None
+    pending_gateway_runtime: dict[str, Any] | None = field(default=None, repr=False)
     lock: threading.RLock = field(default_factory=threading.RLock)
     created_at: float = field(default_factory=time.time)
     last_used_at: float = field(default_factory=time.time)
@@ -239,13 +270,12 @@ class AgentPool:
         # Native discovery may finish registering a transport after register_mcp_servers returns.
         # Recheck live registrations after discovery before filtering the new Agent snapshot.
         try:
-            from tools.mcp_tool import _servers, _lock
-            with _lock:
-                for task in _servers.values():
-                    self._retired_mcp_tools.difference_update(getattr(task, "_registered_tool_names", None) or [])
-                    self._retired_mcp_tools.difference_update(_tool_names_from_definitions(getattr(task, "_tools", [])))
-        except ImportError:
-            pass
+            tasks = get_mcp_runtime().tasks()
+        except (ImportError, AttributeError):
+            tasks = {}
+        for task in tasks.values():
+            self._retired_mcp_tools.difference_update(getattr(task, "_registered_tool_names", None) or [])
+            self._retired_mcp_tools.difference_update(_tool_names_from_definitions(getattr(task, "_tools", [])))
         agent.tools = [tool for tool in agent.tools if not self._retired_mcp_tools.intersection(_tool_names_from_definitions([tool]))]
 
     def _install_usage_hook(self) -> None:
@@ -281,12 +311,25 @@ class AgentPool:
             "usage": usage,
             "model": kwargs.get("response_model") or kwargs.get("model"),
             "provider": kwargs.get("provider"),
+            "provider_identity": self._custom_provider_identity(session_id, kwargs.get("provider")),
             "base_url": kwargs.get("base_url"),
             "api_mode": kwargs.get("api_mode"),
             "api_duration": kwargs.get("api_duration"),
             "started_at": kwargs.get("started_at"),
             "ended_at": kwargs.get("ended_at"),
         })
+
+    def _custom_provider_identity(self, session_id: str, provider: Any) -> str | None:
+        """Name the custom provider behind a request Hermes reports as plain "custom"."""
+        session = self._sessions.get(session_id)
+        if provider != "custom" or session is None:
+            return None
+        identity = str(getattr(session.agent, "requested_provider", "") or "").strip()
+        # The bridge builds agents from a resolved runtime, so only the session
+        # knows the selected name. It does not describe an active fallback.
+        if not identity.startswith("custom:") and getattr(session.agent, "_fallback_activated", None) is False:
+            identity = str(session.config.get("provider") or "").strip()
+        return identity if identity.startswith("custom:") else None
 
     @staticmethod
     def _boundary_interrupt_setter() -> Callable[[bool, int | None], None]:
@@ -443,6 +486,7 @@ class AgentPool:
         model: str | None = None,
         provider: str | None = None,
         background_delegation_enabled: bool | None = None,
+        gateway_runtime: dict[str, Any] | None = None,
     ) -> AgentSession:
         requested_model = str(model or "").strip()
         requested_provider = str(provider or "").strip()
@@ -453,6 +497,12 @@ class AgentPool:
         with self._lock:
             self.refresh_mcp_if_idle()
             existing = self._sessions.get(session_id)
+            if gateway_runtime and existing is not None and not existing.running:
+                if (gateway_runtime.get("api_key") != getattr(existing.agent, "api_key", None)
+                        or (requested_model and existing.config.get("model") != requested_model)
+                        or (requested_provider and existing.config.get("provider") != requested_provider)):
+                    self._destroy_session(session_id)
+                    existing = None
             refresh_session = None
             if (existing is not None and not existing.running
                     and existing.config.get("mcp_generation", 0) != self._mcp_generation
@@ -545,7 +595,7 @@ class AgentPool:
                 discovered_mcp_tools = _discover_bridge_mcp_tools()
                 cfg = _load_cfg()
                 resolved_model = requested_model or _resolve_model(cfg)
-                runtime = _resolve_runtime(resolved_model, requested_provider or None)
+                runtime = gateway_runtime or _resolve_runtime(resolved_model, requested_provider or None)
                 agent_cfg = cfg.get("agent") or {}
                 prompt = str(agent_cfg.get("system_prompt", "") or "").strip() or None
 
@@ -650,12 +700,14 @@ class AgentPool:
         model: str,
         provider: str,
         profile: str | None,
+        gateway_runtime: dict[str, Any] | None = None,
     ) -> None:
         requested_model = str(model or "").strip()
         requested_provider = str(provider or "").strip()
         if not requested_model:
             return
         old_model = str(session.config.get("model") or getattr(session.agent, "model", "") or "")
+        session.pending_gateway_runtime = gateway_runtime
         session.config["pending_model_switch"] = {
             "model": requested_model,
             "provider": requested_provider,
@@ -675,6 +727,7 @@ class AgentPool:
         profile: str | None,
         *,
         add_note: bool,
+        gateway_runtime: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         requested_model = str(model or "").strip()
         requested_provider = str(provider or "").strip()
@@ -686,7 +739,7 @@ class AgentPool:
 
         with _profile_env(target_profile):
             _refresh_worker_profile_env()
-            runtime = _resolve_runtime(requested_model, requested_provider or None)
+            runtime = gateway_runtime or _resolve_runtime(requested_model, requested_provider or None)
 
         resolved_provider = str(runtime.get("provider") or requested_provider or "")
         effective_provider = requested_provider or resolved_provider
@@ -719,6 +772,7 @@ class AgentPool:
                 "api_mode": runtime.get("api_mode"),
             })
             session.config.pop("pending_model_switch", None)
+            session.pending_gateway_runtime = None
             session.last_used_at = time.time()
             return {
                 "switched": True,
@@ -754,6 +808,7 @@ class AgentPool:
             "api_mode": runtime.get("api_mode"),
         })
         session.config.pop("pending_model_switch", None)
+        session.pending_gateway_runtime = None
         if add_note:
             session.config["pending_model_switch_note"] = self._model_switch_note(
                 old_model,
@@ -825,6 +880,7 @@ class AgentPool:
                 str(pending.get("provider") or ""),
                 str(pending.get("profile") or session.config.get("profile") or "default"),
                 add_note=False,
+                gateway_runtime=session.pending_gateway_runtime,
             )
         except Exception as exc:
             print(
@@ -850,6 +906,7 @@ class AgentPool:
         model: str,
         provider: str | None = None,
         profile: str | None = None,
+        gateway_runtime: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         requested_model = str(model or "").strip()
         requested_provider = str(provider or "").strip()
@@ -873,6 +930,7 @@ class AgentPool:
                     requested_model,
                     requested_provider,
                     profile or str(session.config.get("profile") or "default"),
+                    gateway_runtime=gateway_runtime,
                 )
                 return {
                     "session_id": session_id,
@@ -889,6 +947,7 @@ class AgentPool:
                 requested_provider,
                 profile or str(session.config.get("profile") or "default"),
                 add_note=True,
+                gateway_runtime=gateway_runtime,
             )
 
     def _install_mcu_camera_tool_repair(self, agent: Any, session_id: str) -> None:
@@ -1093,6 +1152,7 @@ class AgentPool:
         provider: str | None = None,
         workspace: str | None = None,
         background_delegation_enabled: bool | None = None,
+        gateway_runtime: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         session = self.get_or_create(
             session_id,
@@ -1100,6 +1160,7 @@ class AgentPool:
             model=model,
             provider=provider,
             background_delegation_enabled=background_delegation_enabled,
+            gateway_runtime=gateway_runtime,
         )
         session_cwd_bound = _bind_session_workspace_cwd(session.session_id, workspace)
         try:
@@ -1788,6 +1849,9 @@ class AgentPool:
         if db is None or not hasattr(db, "get_messages"):
             return None
         try:
+            count = _count_active_messages(db, session_id)
+            if count is not None:
+                return count
             return len(db.get_messages(session_id) or [])
         except Exception:
             return None
@@ -1878,6 +1942,8 @@ class AgentPool:
         source: str | None = None,
         reasoning_effort: str | None = None,
         background_delegation_enabled: bool | None = None,
+        gateway_runtime: dict[str, Any] | None = None,
+        permission_mode: str | None = None,
     ) -> RunRecord:
         session = self.get_or_create(
             session_id,
@@ -1885,6 +1951,7 @@ class AgentPool:
             model=model,
             provider=provider,
             background_delegation_enabled=background_delegation_enabled,
+            gateway_runtime=gateway_runtime,
         )
         # Install after agent construction so any runtime plugin initialization
         # has completed. Rechecking on every run also recovers from a forced
@@ -1903,9 +1970,11 @@ class AgentPool:
             if session.config.pop("mcp_restore_history", False) and conversation_history is None:
                 conversation_history = copy.deepcopy(session.history)
             run_id = uuid.uuid4().hex
-            record = RunRecord(run_id=run_id, session_id=session_id)
+            record = RunRecord(run_id=run_id, session_id=session_id, permission_mode=permission_mode, boundary_supported=session.boundary_supported)
             with self._lock:
                 self._runs[run_id] = record
+                session.title_generation = run_id
+                session.title_update = None
                 session.running = True
             session.current_run_id = run_id
             session.boundary_phase = "model"
@@ -1942,6 +2011,123 @@ class AgentPool:
                 raise
         return record
 
+    # Signature and deferred-thread compatibility adapted from PR #3467.
+    def _maybe_auto_title(
+        self, session: AgentSession, record: RunRecord, title_db: Any,
+        message: Any, final_response: str, history: list[dict[str, Any]],
+    ) -> None:
+        with self._lock:
+            if session.title_generation is None:
+                session.title_generation = record.run_id
+
+        def current_generation() -> bool:
+            return self._sessions.get(session.session_id) is session and session.title_generation == record.run_id
+
+        with self._lock:
+            if not current_generation():
+                return
+        pool = self
+
+        class GenerationDb:
+            # Prevent deferred native title writers from changing a later turn
+            # or a destroyed/recreated session, not just its Studio callback.
+            __wrapped__ = title_db
+
+            def __getattr__(self, name: str) -> Any:
+                target = getattr(title_db, name)
+                if name not in ("set_auto_title", "set_auto_title_if_empty", "set_session_title"):
+                    return target
+
+                def write(*args: Any, **kwargs: Any) -> Any:
+                    with pool._lock:
+                        return target(*args, **kwargs) if current_generation() else False
+                return write
+
+        def title_failure(*_args: Any, **_kwargs: Any) -> None:
+            # Provider exceptions and callback payloads may contain credentials.
+            # Emit only a fixed diagnostic, never their text or runtime config.
+            with self._lock:
+                record.events.append({
+                    "event": "session.title.failed",
+                    "session_id": session.session_id,
+                    "reason": "title_generation_failed",
+                })
+            print("[hermes_bridge] auto-title failed", file=sys.stderr, flush=True)
+
+        def title_callback(title: str, source: str | None = None) -> None:
+            cleaned = str(title or "").strip()
+            if not cleaned:
+                return
+            event = {
+                "event": "session.title.updated",
+                "session_id": session.session_id,
+                "title": cleaned,
+            }
+            # Only known metadata is exposed; arbitrary provider payloads are not.
+            if source in ("derived", "llm", "user"):
+                event["source"] = source
+            with self._lock:
+                if not current_generation():
+                    return
+                event["run_id"] = record.run_id
+                session.title_update = dict(event)
+                record.events.append(event)
+
+        try:
+            from agent import title_generator
+
+            generate = title_generator.maybe_auto_title
+            signature = inspect.signature(generate)
+            parameters = signature.parameters
+            accepts_extra = any(
+                parameter.kind == inspect.Parameter.VAR_KEYWORD
+                for parameter in parameters.values()
+            )
+            values = {
+                "conversation_history": history,
+                "failure_callback": title_failure,
+                "main_runtime": {
+                    "model": getattr(session.agent, "model", None),
+                    "provider": getattr(session.agent, "provider", None),
+                    "base_url": getattr(session.agent, "base_url", None),
+                    "api_key": getattr(session.agent, "api_key", None),
+                    "api_mode": getattr(session.agent, "api_mode", None),
+                },
+                "title_callback": title_callback,
+            }
+            # Older Hermes consumes the completed assistant response; newer
+            # Hermes removed it. Never guess from a version or retry TypeError.
+            if "assistant_response" in parameters:
+                values["assistant_response"] = final_response
+            args = [GenerationDb(), session.session_id, _title_user_message(message)]
+            kwargs = {}
+            for parameter in list(parameters.values())[3:]:
+                if parameter.kind == inspect.Parameter.POSITIONAL_ONLY:
+                    if parameter.name in values:
+                        args.append(values.pop(parameter.name))
+                    elif parameter.default is not inspect.Parameter.empty:
+                        args.append(parameter.default)
+                    else:
+                        raise ValueError("Unsupported title generator signature")
+            for name, value in values.items():
+                if name in parameters or accepts_extra:
+                    kwargs[name] = value
+            # Validate before invoking: an internal TypeError must not cause a
+            # second model request. Uninspectable/incompatible APIs fail safely.
+            signature.bind(*args, **kwargs)
+            upgrade = generate(*args, **kwargs)
+            # This call is after the turn's model request. New runtimes may
+            # return an unstarted upgrade; old ones may return None or a thread
+            # already running (or finished). Never start the latter twice.
+            if isinstance(upgrade, threading.Thread) and upgrade.ident is None:
+                starter = getattr(title_generator, "start_title_upgrade", None)
+                if callable(starter):
+                    starter(upgrade)
+                else:
+                    upgrade.start()
+        except Exception:
+            title_failure()
+
     def _run_chat(self, session: AgentSession, record: RunRecord, message: Any, storage_message: Any | None = None, instructions: str | None = None, conversation_history: list[dict[str, Any]] | None = None, profile: str | None = None, force_compress: bool = False, workspace: str | None = None, source: str | None = None, reasoning_effort: str | None = None) -> None:
         try:
             self._run_chat_inner(session, record, message, storage_message, instructions, conversation_history, profile, force_compress, workspace, source, reasoning_effort)
@@ -1977,6 +2163,7 @@ class AgentPool:
     def _run_chat_inner(self, session: AgentSession, record: RunRecord, message: Any, storage_message: Any | None = None, instructions: str | None = None, conversation_history: list[dict[str, Any]] | None = None, profile: str | None = None, force_compress: bool = False, workspace: str | None = None, source: str | None = None, reasoning_effort: str | None = None) -> None:
         with _profile_env(profile):
             _refresh_approval_allowlist()
+            _sync_shell_hooks()
             _install_execute_code_approval_memory_patch()
             def stream_callback(delta: str) -> None:
                 with self._lock:
@@ -2112,38 +2299,10 @@ class AgentPool:
                 ).strip()
                 title_db = self._db.get_for_profile(profile)
                 if title_db is not None and final_response and not result.get("failed") and not result.get("partial"):
-                    try:
-                        from agent.title_generator import maybe_auto_title
-
-                        def title_callback(title: str) -> None:
-                            cleaned = str(title or "").strip()
-                            if not cleaned:
-                                return
-                            with self._lock:
-                                record.events.append(_jsonable({
-                                    "event": "session.title.updated",
-                                    "session_id": session.session_id,
-                                    "title": cleaned,
-                                }))
-
-                        maybe_auto_title(
-                            title_db,
-                            session.session_id,
-                            _title_user_message(message),
-                            final_response,
-                            result.get("messages", []) if isinstance(result.get("messages"), list) else [],
-                            failure_callback=getattr(session.agent, "_emit_auxiliary_failure", None),
-                            main_runtime={
-                                "model": getattr(session.agent, "model", None),
-                                "provider": getattr(session.agent, "provider", None),
-                                "base_url": getattr(session.agent, "base_url", None),
-                                "api_key": getattr(session.agent, "api_key", None),
-                                "api_mode": getattr(session.agent, "api_mode", None),
-                            },
-                            title_callback=title_callback,
-                        )
-                    except Exception:
-                        pass
+                    self._maybe_auto_title(
+                        session, record, title_db, message, final_response,
+                        result.get("messages", []) if isinstance(result.get("messages"), list) else [],
+                    )
                 with session.lock:
                     if isinstance(result.get("messages"), list):
                         session.history = result["messages"]
@@ -2446,6 +2605,19 @@ class AgentPool:
             self._clear_completed_boundary_interrupt(session.agent)
             return {"status": "cancelled", "session_id": session_id, "run_id": run_id}
 
+    def interrupt_foreground(self, session_id: str, expected_run_id: str) -> dict[str, Any]:
+        """Insert immediately without stopping background delegations or a later turn."""
+        with self._lock:
+            session = self._sessions.get(session_id)
+        if session is None:
+            return {"status": "not_running"}
+        with session.lock:
+            if not session.running or not expected_run_id or session.current_run_id != expected_run_id:
+                return {"status": "run_mismatch"}
+            session.agent.interrupt(None)
+        self._cancel_pending_approvals_for_generation(session_id, expected_run_id)
+        return {"status": "interrupted", "run_id": expected_run_id}
+
     def request_boundary_interrupt(
         self,
         session_id: str,
@@ -2602,6 +2774,14 @@ class AgentPool:
     def get_session_title(self, session_id: str, profile: str | None = None) -> dict[str, Any]:
         if not session_id:
             raise ValueError("session_id is required")
+        with self._lock:
+            session = self._sessions.get(session_id)
+            if session is not None and session.title_update is not None:
+                update = session.title_update
+                return {"session_id": session_id, "title": update["title"], "run_id": update["run_id"],
+                        **({"source": update["source"]} if "source" in update else {})}
+            if session is not None and session.title_generation is not None:
+                return {"session_id": session_id, "title": "", "run_id": session.title_generation}
         db = self._db.get_for_profile(profile)
         title = None
         if db is not None and hasattr(db, "get_session_title"):
@@ -3029,6 +3209,7 @@ class AgentPool:
             "session_id": record.session_id,
             "status": status,
             "delta": "".join(deltas[cursor:]),
+            "permission_mode": record.permission_mode,
             "cursor": next_cursor,
             "output": "".join(deltas),
             "done": status != "running",

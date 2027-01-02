@@ -124,7 +124,7 @@ export function createLiveActivityConsumer(send: typeof fetch = (...args) => fet
     const now = Math.floor(Date.now() / 1000)
     const body: Record<string, unknown> = { schema_version: 1, event_id: randomUUID(), event: action,
       destination_id: device.destination_id, activity_ref: state.activity_ref, revision: state.revision,
-      occurred_at: now, expires_at: now + (action === 'end' ? 600 : 120), content_state: event.type === 'chat.push.disabled' ? { title: 'Ekko Studio', status: 'cancelled', currentStep: '', completedSteps: 0, totalSteps: 0 } : { ...content(event, state, action === 'end'), ...displayFields(event, registration, state) } }
+      occurred_at: now, expires_at: now + (action === 'end' ? 600 : 120), content_state: event.type === 'chat.push.disabled' ? { title: 'Quant Studio', status: 'cancelled', currentStep: '', completedSteps: 0, totalSteps: 0 } : { ...content(event, state, action === 'end'), ...displayFields(event, registration, state) } }
     // Supported gateway v1 extension; an explicit false keeps old gateways compatible.
     // Business event time, not dispatch/heartbeat time: heartbeats cannot steal priority.
     if ((await readAppConfig()).liveActivityRelevanceEnabled !== false) {

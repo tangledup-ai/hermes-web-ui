@@ -12,7 +12,7 @@ import { getThemeOverrides } from '../../../packages/client/src/styles/theme'
 import zh from '../../../packages/client/src/i18n/locales/zh'
 import '../../../packages/client/src/styles/global.scss'
 
-localStorage.setItem('hermes_api_key', `test.${btoa(JSON.stringify({ sub: '1', role: 'super_admin' }))}.fixture`)
+if (!localStorage.getItem('hermes_api_key')) localStorage.setItem('hermes_api_key', `test.${btoa(JSON.stringify({ sub: '1', role: 'super_admin' }))}.fixture`)
 const theme = useTheme()
 await theme.setBrightness('light')
 ;(window as any).agentFixture = {
@@ -24,6 +24,7 @@ const manager = { setup() { return () => h('main', { style: 'padding:24px;max-wi
 const router = createRouter({ history: createWebHashHistory(), routes: [
   { path: '/', component: manager },
   { path: '/agents', component: AgentManagerView },
+  { path: '/studio/agents/:agentId/:section', name: 'codingAgent.config', component: () => import('../../../packages/client/src/views/hermes/CodingAgentConfigView.vue') },
   { path: '/studio/plugins', name: 'studio.plugins', component: manager },
   { path: '/studio/plugin-settings/:pluginId/:viewId', name: 'studio.pluginSettings', component: PluginPageView },
 ] })

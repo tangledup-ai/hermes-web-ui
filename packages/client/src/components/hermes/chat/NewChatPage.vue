@@ -22,7 +22,7 @@ defineProps<{ title: string; subtitle: string; gallery?: boolean }>()
   p { margin: 0; color: $text-secondary; font-size: calc(var(--font-size-base, 14px) * 13 / 14); }
 }
 .new-chat-page > :deep(.agent-cards) {
-  flex: 1; min-height: 138px; max-height: 270px; max-width: 1040px; margin: 8px auto 0;
+  flex: 1; min-height: 158px; max-height: 270px; max-width: 1040px; margin: 8px auto 0;
 }
 .new-chat-compose { flex: none; width: min(760px, calc(100% - 48px)); margin: 12px auto 0; }
 .new-chat-compose :deep(.chat-input-area) { padding: 0; border-top: 0; background: transparent; }
@@ -43,11 +43,11 @@ defineProps<{ title: string; subtitle: string; gallery?: boolean }>()
 .gallery {
   container-type: inline-size;
   margin-inline: auto;
-  width: min(840px, calc(100% - clamp(32px, 7vw, 96px)));
+  width: min(820px, calc(100% - clamp(32px, 7vw, 96px)));
   gap: clamp(14px, 3vh, 26px);
   flex-shrink: 1;
   > * { flex: none; }
-  .new-chat-intro { text-align: start; padding: 0; }
+  .new-chat-intro { text-align: center; margin: 0; padding: 0; }
   .new-chat-compose { width: 100%; margin-top: 0; }
 }
 </style>

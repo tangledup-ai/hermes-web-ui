@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { resolve } from 'node:path'
+import { mockSavedNavigation } from './fixtures/navigation-settings'
 
 test('keeps global entries independent and opens a three-page Agent settings sidebar with line icons', async ({ page }, testInfo) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message))
@@ -7,12 +8,12 @@ test('keeps global entries independent and opens a three-page Agent settings sid
   let main = true, settings = true
   const wrap = (manifest: object) => ({ manifest, status: 'active', enabled: true, config: {}, tools: [], commands: [], actions: [] })
   const plugins = () => [
-    wrap({ id: 'omp', name: 'Oh My Pi', version: '0.1.7', apiVersion: 1, capabilities: ['agents', 'ui'], client: 'client.mjs', navigation: {}, views: [
+    wrap({ id: 'omp', name: 'Oh My Pi', version: '0.1.7', apiVersion: 1, permissions: ['agents', 'ui'], client: 'client.mjs', navigation: {}, views: [
       { id: 'skills', title: 'Skill 管理', slot: 'agent-settings', icon: 'skills' },
       { id: 'mcp', title: 'MCP 管理', slot: 'agent-settings', icon: 'mcp' },
       { id: 'settings', title: '配置编辑', slot: 'agent-settings', icon: 'settings' },
     ] }),
-    wrap({ id: 'entry-demo', name: 'Entry demo', version: '1.0.0', apiVersion: 1, capabilities: ['ui'], client: 'client.mjs', views: [{ id: 'home', title: 'Home', slot: 'page' }], navigation: {
+    wrap({ id: 'entry-demo', name: 'Entry demo', version: '1.0.0', apiVersion: 1, permissions: ['ui'], client: 'client.mjs', views: [{ id: 'home', title: 'Home', slot: 'page' }], navigation: {
       main: main ? [{ viewId: 'home', title: '主入口', icon: image }] : [],
       settings: settings ? [{ viewId: 'home', title: '设置入口', icon: 'code' }] : [],
     } }),
@@ -29,8 +30,9 @@ test('keeps global entries independent and opens a three-page Agent settings sid
   })
   const entry = '/@fs/' + resolve('tests/e2e/fixtures/studio-plugins.ts').replace(/^\//, '')
   await page.route('**/__independent_entries__', route => route.fulfill({ contentType: 'text/html', body: `<div id="app"></div><script type="module" src="${entry}"></script>` }))
+  await mockSavedNavigation(page, ['plugin:entry-demo/home'])
   await page.goto('/__independent_entries__#/hermes/agentManager')
-  await expect(page.locator('.studio-navigation-rail__plugins a')).toHaveCount(1)
+  await expect(page.locator('.studio-navigation-rail__plugin')).toHaveCount(1)
   await expect(page.getByRole('link', { name: '主入口', exact: true }).locator('img')).toHaveAttribute('src', image)
   await page.getByTestId('agent-card-plugin:omp/omp').getByRole('button', { name: '设置', exact: true }).click()
   const sidebar = page.locator('.plugin-config-sidebar'), frame = page.frameLocator('.plugin-workspace iframe')
@@ -57,7 +59,7 @@ test('keeps global entries independent and opens a three-page Agent settings sid
   await expect(page.locator('.sidebar a[href*="/omp/"]')).toHaveCount(0)
   main = false
   await page.evaluate(() => (window as any).pluginFixture.changed())
-  await expect(page.locator('.studio-navigation-rail__plugins a')).toHaveCount(0)
+  await expect(page.locator('.studio-navigation-rail__plugin')).toHaveCount(0)
   await expect(page.locator('.sidebar').getByRole('link', { name: '设置入口', exact: true })).toBeVisible()
   settings = false
   await page.evaluate(() => (window as any).pluginFixture.changed())
@@ -71,7 +73,7 @@ test('exposes plugin navigation, settings and workspaces on desktop and mobile',
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message))
   let active = true
   const icon = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aUioAAAAASUVORK5CYII='
-  const plugin = () => ({ manifest: { id: 'rooms', name: 'Team rooms', version: '1.0.0', apiVersion: 1, client: 'client.mjs', capabilities: ['ui'],
+  const plugin = () => ({ manifest: { id: 'rooms', name: 'Team rooms', version: '1.0.0', apiVersion: 1, client: 'client.mjs', permissions: ['ui'],
     author: { name: 'Example author' }, repository: 'https://example.com/repo', documentation: 'https://example.com/docs', license: 'MIT', keywords: ['collaboration'], icon,
     navigation: { main: [{ viewId: 'dashboard', icon }, { viewId: 'rooms', title: 'Team rooms', icon: 'chat' }], settings: [{ viewId: 'preferences', icon: 'settings' }] }, workspace: { sidebar: 'room-list' }, views: [
       { id: 'dashboard', title: 'Dashboard', slot: 'page', order: 0 },
@@ -83,7 +85,14 @@ test('exposes plugin navigation, settings and workspaces on desktop and mobile',
     const path = new URL(route.request().url()).pathname
     if (path === '/api/auth/me') return route.fulfill({ json: { user: { id: 1, username: 'Tester', role: 'super_admin' } } })
     if (path.endsWith('/client')) return route.fulfill({ json: { source: `export function mount(root, ctx) {
-      if (ctx.slot === 'workspace-sidebar') { const button = document.createElement('button'); button.textContent = 'Project Alpha'; button.onclick = () => ctx.ui.navigate('/studio/plugins/rooms/rooms?room=alpha'); root.append(button); return }
+      if (ctx.slot === 'workspace-sidebar') {
+        const button = document.createElement('button')
+        button.textContent = 'Project Alpha'
+        button.dataset.path = ctx.location.path
+        button.onclick = () => ctx.ui.navigate('/studio/plugins/rooms/rooms?room=alpha')
+        root.append(button)
+        return
+      }
       root.textContent = ctx.slot + ':' + ctx.view + ':' + (ctx.location.query.room || 'none');
       const input = document.createElement('input'); input.setAttribute('aria-label', 'Draft'); root.append(input);
     }` } })
@@ -93,6 +102,7 @@ test('exposes plugin navigation, settings and workspaces on desktop and mobile',
   })
   const entry = '/@fs/' + resolve('tests/e2e/fixtures/studio-plugins.ts').replaceAll('\\', '/').replace(/^\//, '')
   await page.route('**/__plugin_navigation__', route => route.fulfill({ contentType: 'text/html', body: `<div id="app"></div><script type="module" src="${entry}"></script>` }))
+  await mockSavedNavigation(page, ['plugin:rooms/dashboard', 'plugin:rooms/rooms'])
   await page.goto('/__plugin_navigation__')
   await page.getByRole('button', { name: '详情', exact: true }).click()
   await expect(page.getByRole('link', { name: '代码仓库' })).toHaveAttribute('href', 'https://example.com/repo')
@@ -101,7 +111,7 @@ test('exposes plugin navigation, settings and workspaces on desktop and mobile',
   await page.keyboard.press('Escape')
   const rail = page.locator('.studio-navigation-rail')
   await expect(rail.getByRole('link', { name: '插件中心', exact: true })).toBeVisible()
-  await expect(rail.locator('.studio-navigation-rail__plugins a')).toHaveCount(2)
+  await expect(rail.locator('.studio-navigation-rail__plugin')).toHaveCount(2)
   await expect(rail.getByRole('link', { name: 'Room settings' })).toHaveCount(0)
   await rail.getByRole('link', { name: 'Dashboard', exact: true }).click()
   await expect(page.locator('.plugin-config-sidebar')).toHaveCount(0)
@@ -111,9 +121,12 @@ test('exposes plugin navigation, settings and workspaces on desktop and mobile',
   await expect(sidebar.locator('nav > a')).toHaveText(['Rooms', 'History'])
   await sidebar.getByRole('link', { name: 'History', exact: true }).click()
   await expect(page.frameLocator('.plugin-workspace iframe').locator('#root')).toContainText('workspace:history:none')
-  await page.frameLocator('.plugin-config-sidebar iframe').getByRole('button', { name: 'Project Alpha' }).click()
+  const project = page.frameLocator('.plugin-config-sidebar iframe').getByRole('button', { name: 'Project Alpha' })
+  await expect(project).toHaveAttribute('data-path', '/studio/plugins/rooms/history')
+  await project.click()
   await expect(page).toHaveURL(/rooms\/rooms\?room=alpha$/)
   await expect(page.frameLocator('.plugin-workspace iframe').locator('#root')).toContainText('workspace:rooms:alpha')
+  await expect(project).toHaveAttribute('data-path', '/studio/plugins/rooms/rooms')
   await page.reload()
   await expect(page.frameLocator('.plugin-workspace iframe').locator('#root')).toContainText('workspace:rooms:alpha')
   await page.getByRole('button', { name: 'Toggle sidebar' }).click()
@@ -142,7 +155,7 @@ test('exposes plugin navigation, settings and workspaces on desktop and mobile',
   await expect(page.locator('.studio-mobile-navigation .plugin-config-sidebar')).toBeVisible()
   await expect(page.locator('.studio-mobile-navigation a[href*="/studio/plugin-settings/"]')).toHaveCount(0)
   await expect(page.locator('.studio-mobile-navigation .studio-navigation-rail').getByRole('link', { name: '插件中心', exact: true })).toBeVisible()
-  await expect(page.locator('.studio-mobile-navigation .studio-navigation-rail__plugins a')).toHaveCount(2)
+  await expect(page.locator('.studio-mobile-navigation .studio-navigation-rail__plugin')).toHaveCount(2)
   await page.locator('.studio-mobile-navigation').getByRole('link', { name: 'History', exact: true }).click()
   await expect(page.frameLocator('.plugin-workspace iframe').locator('#root')).toContainText('workspace:history:none')
   await expect(page.locator('.studio-mobile-navigation')).not.toBeVisible()
@@ -160,7 +173,7 @@ test('keeps plugin headers fixed while center and page content scroll on desktop
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message))
   const plugins = Array.from({ length: 18 }, (_, index) => ({ manifest: {
     id: `demo-${index}`, name: `Demo ${index}`, description: 'Plugin content for scrolling verification.', version: '1.0.0', apiVersion: 1,
-    client: 'client.mjs', capabilities: ['ui'], views: [{ id: 'home', title: `Page ${index}`, slot: 'page' }], navigation: { main: [{ viewId: 'home', icon: 'grid' }] },
+    client: 'client.mjs', permissions: ['ui'], views: [{ id: 'home', title: `Page ${index}`, slot: 'page' }], navigation: { main: [{ viewId: 'home', icon: 'grid' }] },
   }, source: `/tmp/demo-${index}`, enabled: true, status: 'active', config: {}, tools: [], commands: [], actions: [] }))
   await page.route(url => url.pathname.startsWith('/api/'), route => {
     const path = new URL(route.request().url()).pathname
@@ -172,6 +185,7 @@ test('keeps plugin headers fixed while center and page content scroll on desktop
   })
   const entry = '/@fs/' + resolve('tests/e2e/fixtures/studio-plugins.ts').replace(/^\//, '')
   await page.route('**/__plugin_layout__', route => route.fulfill({ contentType: 'text/html', body: `<div id="app"></div><script type="module" src="${entry}"></script>` }))
+  await mockSavedNavigation(page, plugins.map(plugin => `plugin:${plugin.manifest.id}/home`))
   await page.goto('/__plugin_layout__')
   await expect(page.locator('.plugin-card')).toHaveCount(18)
   const header = page.locator('.center-header'), scroll = page.locator('.center-scroll')
@@ -205,8 +219,13 @@ test('keeps plugin headers fixed while center and page content scroll on desktop
   await page.setViewportSize({ width: 390, height: 400 })
   const workspaceHeader = page.locator('.workspace-header'), workspace = page.locator('.workspace-content')
   const workspaceTop = (await workspaceHeader.boundingBox())!.y
-  await workspace.evaluate(element => { element.scrollTop = element.scrollHeight })
-  await expect.poll(() => workspace.evaluate(element => element.scrollTop)).toBeGreaterThan(0)
+  // The frame fits the available window; long plugin content scrolls inside its document.
+  const pluginDocument = page.frameLocator('.plugin-workspace iframe').locator('html')
+  await page.locator('.plugin-workspace iframe').hover()
+  await page.mouse.wheel(0, 400)
+  await expect.poll(() => pluginDocument.evaluate(() => document.scrollingElement!.scrollTop)).toBeGreaterThan(100)
+  expect(await workspace.evaluate(element => element.scrollHeight <= element.clientHeight)).toBe(true)
+  expect(await workspace.evaluate(element => element.scrollTop)).toBe(0)
   expect((await workspaceHeader.boundingBox())!.y).toBe(workspaceTop)
   await expect(workspaceHeader.getByRole('button', { name: '管理插件', exact: true })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

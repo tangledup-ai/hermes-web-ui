@@ -1,8 +1,10 @@
+import { offerAcpSteering, type OfferSteering } from '../../contracts/agents/acp-steering'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, realpath, stat } from 'node:fs/promises'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import type { Server, Socket } from 'socket.io'
 import type { AgentContent, AgentEvent, AgentMessage, AgentScopedModel, PluginIdentity } from '../../contracts/plugins'
+import { resolveEffectiveAgentPermissionMode } from '../../contracts/agents/permission-mode'
 import { config } from '../../public/config'
 import { createSession, getSession, getSessionContextMessages, updateSession, updateSessionStats } from '../../repositories/session-store'
 import { completeRunUsage } from '../../repositories/run-usage-store'
@@ -16,6 +18,7 @@ import { isSessionUploadAttachment, recordSessionUploadAttachments } from '../fi
 import { getOrCreateSession } from './compression'
 import { persistRunMessages } from './message-persistence'
 import { contentBlocksToString } from './content-blocks'
+import { calcAndUpdateUsage, estimateUsageTokensFromMessages } from './usage'
 import { getSystemPrompt } from '../../public/runs/prompt'
 import type { CodingAgentRunSocketData } from './handle-coding-agent-run'
 import type { ContentBlock, SessionState } from './types'
@@ -37,7 +40,14 @@ export async function handlePluginAgentRun(
   const mode = data.mode || (stored?.agent_mode === 'global' ? 'global' : agent.definition.modes.scoped ? 'scoped' : 'global')
   if (!agent.definition.modes[mode]) throw new Error('Agent does not support the requested mode')
   const surface = identity.surface === 'group_chat' ? 'group-chat' : identity.surface === 'workflow' ? 'workflow' : identity.surface === 'api' ? 'api' : 'chat'
-  if (!agent.definition.capabilities.surfaces.includes(surface)) throw new Error('Agent does not support this surface')
+  if (!agent.definition.features.surfaces.includes(surface)) throw new Error('Agent does not support this surface')
+  const permissionMode = resolveEffectiveAgentPermissionMode({
+    requested: data.permission_mode,
+    stored: stored?.permission_mode,
+    source: identity.surface,
+    supportedModes: agent.descriptor().permissionModes,
+    isBot: Boolean(stored?.bot_type),
+  })
   const state = getOrCreateSession(states, sessionId)
   const controller = new AbortController()
   const runId = identity.runId
@@ -57,9 +67,46 @@ export async function handlePluginAgentRun(
   }
   socket.join(`session:${sessionId}`)
   let disposeModel: (() => void) | undefined
-  let text = '', reasoning = ''
+  let text = '', reasoning = '', recordedText = ''
   let finalized = false
+  let interruptedForInsertion = false
+  let boundaryReached = false
+  let boundaryRequested = false
   const pendingTools = new Map<string, string>()
+  let confirmAfterTools: (() => void) | undefined
+  const registerSteering: OfferSteering = send => {
+    if (!current() || finalized || state.safeQueueInsertion || state.queueSteering || typeof send !== 'function') return () => {}
+    const steering: NonNullable<SessionState['queueSteering']> = {
+      runId, turnId: randomUUID(), agent: id, mode, model: data.model || stored?.model || undefined, permissionMode,
+      send(value, settle) {
+        if (!current() || finalized || state.queueSteering !== steering) return settle('rejected')
+        let answered = false
+        send(value, outcome => {
+          if (answered) return
+          answered = true
+          // Some plugin engines acknowledge admission immediately. Keep the
+          // assistant's tool calls and results together in history.
+          if (outcome === 'injected' && pendingTools.size) confirmAfterTools = () => settle('injected')
+          else settle(outcome === 'rejected' || outcome === 'injected' ? outcome : 'unknown')
+        })
+      },
+      beforeInsert() {
+        if (text || reasoning) persistRunMessages(state, { sessionId, runMarker: runId, appendToState: true,
+          messages: [{ role: 'assistant', content: text, reasoning: reasoning || null }] })
+        recordedText += text
+        text = reasoning = ''
+      },
+    }
+    state.queueSteering = steering
+    const refresh = () => data.onEvent?.('queue.boundary.ready', { run_id: runId })
+    refresh()
+    return () => {
+      if (state.queueSteering !== steering) return
+      state.queueSteering = undefined
+      state.queueInsertion?.endSteering?.()
+      refresh()
+    }
+  }
   const persistToolResult = (callId: string, output: unknown, failed: boolean) => {
     const name = pendingTools.get(callId)
     if (name === undefined) throw new Error('Unknown Agent tool call')
@@ -83,7 +130,7 @@ export async function handlePluginAgentRun(
     const paths = { runtimeDir: join(config.appHome, 'plugins', 'global', 'agent-runs', createHash('sha256').update(JSON.stringify([id, userId, profile, sessionId, mode])).digest('hex')), workspaceDir }
     await mkdir(workspaceDir, { recursive: true })
     signal.throwIfAborted()
-    if (!stored) createSession({ id: sessionId, profile, source, agent: id, agent_mode: mode, user_id: String(userId),
+    if (!stored) createSession({ id: sessionId, profile, source, agent: id, agent_mode: mode, permission_mode: permissionMode, user_id: String(userId),
       model: data.model || '', provider: mode === 'global' ? '' : data.provider || '', workspace: workspaceDir,
       title: typeof data.input === 'string' ? data.input.slice(0, 100) : 'Agent', category_id: data.category_id, api_mode: mode === 'global' ? '' : data.apiMode || data.api_mode || '' })
     identity = { ...identity, workspace: workspaceDir }
@@ -136,16 +183,17 @@ export async function handlePluginAgentRun(
       emit('message.created', { message_id: userMessage.id, role, content: userMessage.content, timestamp: userMessage.timestamp })
     }
     let model: AgentScopedModel | { model?: string; reasoningEffort?: string }
+    const effectiveEffort = data.reasoning_effort !== undefined ? data.reasoning_effort : (stored?.reasoning_effort || undefined)
     if (mode === 'global') {
       const catalog = await agent.models(identity, false, signal)
-      const chosen = data.model || stored?.model || ''
+      const chosen = data.model !== undefined ? data.model : (stored?.model || '')
       if (chosen && !catalog.models.some(value => value.id === chosen && !value.hidden)) throw new Error('Selected Agent model is no longer available')
       if (catalog.status !== 'ready' && catalog.status !== 'empty') throw new Error(catalog.message || `Agent model catalog: ${catalog.status}`)
-      model = { ...(chosen ? { model: chosen } : {}), reasoningEffort: data.reasoning_effort }
+      model = { ...(chosen ? { model: chosen } : {}), ...(effectiveEffort ? { reasoningEffort: effectiveEffort } : {}) }
     } else {
       const provider = data.provider || stored?.provider || '', selected = data.model || stored?.model || '', apiMode = data.apiMode || data.api_mode || stored?.api_mode || ''
       if (!provider || !selected || !apiMode) throw new Error('Scoped Agent requires provider, model and apiMode')
-      const lease = await scopedAgentModel({ identity, agentId: id, provider, model: selected, apiMode, protocols: agent.definition.modes.scoped!.protocols, reasoningEffort: data.reasoning_effort, signal })
+      const lease = await scopedAgentModel({ identity, agentId: id, provider, model: selected, apiMode, protocols: agent.definition.modes.scoped!.protocols, reasoningEffort: effectiveEffort, signal })
       model = lease.model; disposeModel = lease.dispose
     }
     signal.throwIfAborted()
@@ -159,10 +207,40 @@ export async function handlePluginAgentRun(
       signal.throwIfAborted()
     }
     updateSession(sessionId, { model: model.model || '', provider: mode === 'global' ? '' : (model as AgentScopedModel).provider, agent_mode: mode,
-      reasoning_effort: data.reasoning_effort || '', api_mode: mode === 'global' ? '' : data.apiMode || data.api_mode || stored?.api_mode || '' })
+      reasoning_effort: effectiveEffort || '', api_mode: mode === 'global' ? '' : data.apiMode || data.api_mode || stored?.api_mode || '' })
+    state.pluginAgent.interruptForQueueInsertion = expectedRunId => {
+      if (expectedRunId !== runId || !current() || state.isAborting || finalized) return false
+      interruptedForInsertion = true
+      controller.abort()
+      return true
+    }
     emit('run.started', { model: model.model, agent: id })
-    const interactions = agentRunInteractions({ sessionId, runId, signal, deadlineAt, emit })
-    const result = await agent.execute({ identity, mode, paths, model, signal, deadlineAt, mcpServers: mcpServers as any, interactions,
+    signal.throwIfAborted()
+    const interactions = agentRunInteractions({ sessionId, runId, signal, deadlineAt, emit,
+      scope: permissionMode === 'ask' ? { ownerUserId: userId, profile, sessionId, agentId: id, workspaceDir, mode } : undefined })
+    const result = await agent.execute({ identity, mode, permissionMode, paths, model, signal, deadlineAt, mcpServers: mcpServers as any, interactions,
+      queueInsertion: surface === 'chat' ? {
+        registerSteering,
+        registerAcpSteering: (hello, nativeId, request) => offerAcpSteering(hello, nativeId, request, registerSteering),
+        registerToolBoundary() {
+          if (!current() || finalized || state.queueSteering) return () => false
+          state.safeQueueInsertion = {
+            runId,
+            request: () => {
+              if (!current() || finalized || boundaryReached) return { status: 'not_running' }
+              boundaryRequested = true
+              return { status: 'accepted', phase: 'tool_batch' }
+            },
+            cancel: () => { boundaryRequested = false },
+          }
+          data.onEvent?.('queue.boundary.ready', { run_id: runId })
+          return () => {
+            if (!boundaryRequested || !current() || finalized || pendingTools.size) return false
+            boundaryReached = true
+            return true
+          }
+        },
+      } : undefined,
       request: { input, history, instructions: [{ kind: 'system', text: getSystemPrompt() }, ...(data.task_plan_context_id ? [{ kind: 'task' as const, text: withTaskPlanTurnContext('', data.task_plan_context_id, surface === 'chat') as string }] : []), ...(data.group_system_prompt ? [{ kind: 'role' as const, text: data.group_system_prompt }] : []), ...(data.instructions ? [{ kind: 'task' as const, text: data.instructions }] : [])], options: {} },
       attachments: {
         resolve: async assetId => { const file = await attachment(assetId); return { assetId, name: file.name, mediaType: file.mediaType, localPath: file.path, size: file.size } },
@@ -184,42 +262,80 @@ export async function handlePluginAgentRun(
         } else if (event.type === 'tool.completed' || event.type === 'tool.failed') {
           persistToolResult(event.callId, event.type === 'tool.completed' ? event.result : event.error, event.type === 'tool.failed')
           emit(event.type, { tool_call_id: event.callId, ...(event.type === 'tool.completed' ? { result: event.result } : { error: event.error }) })
+          if (!pendingTools.size && confirmAfterTools) {
+            const confirm = confirmAfterTools
+            confirmAfterTools = undefined
+            confirm()
+          }
         }
         else throw new Error('Unknown Agent event')
       },
     })
+    signal.throwIfAborted()
     if (!current()) return
+    state.queueInsertion?.endSteering?.()
+    state.queueSteering = undefined
+    state.safeQueueInsertion = undefined
     if (pendingTools.size) throw new Error('Agent run ended with unfinished tool calls')
     const outputParts = await Promise.all(result.content.map(async part => {
       if (part.type === 'text') return { type: 'text' as const, text: part.text }
       const file = await attachment(part.assetId)
       return { type: part.type, path: file.path, name: file.name, media_type: file.mediaType }
     }))
+    signal.throwIfAborted()
     if (!current()) return
-    const output = outputParts.every(part => part.type === 'text')
+    const completeOutput = outputParts.every(part => part.type === 'text')
       ? outputParts.map(part => part.type === 'text' ? part.text : '').join('') : JSON.stringify(outputParts)
+    const output = recordedText && completeOutput.startsWith(recordedText) ? completeOutput.slice(recordedText.length) : completeOutput
     const assistant = persistRunMessages(state, { sessionId, runMarker: runId, appendToState: true, messages: [{ role: 'assistant', content: output, reasoning: reasoning || null, finish_reason: result.finishReason }] }).messages[0]
     finalized = true
-    // Scoped requests are recorded by the Studio proxy. Native usage is supplied by the plugin.
-    if (mode === 'global' && result.usage?.inputTokens != null && result.usage.outputTokens != null) {
+    // Scoped requests are recorded by the Studio proxy. Never count them again here.
+    if (mode === 'global') {
+      const native = result.usage
+      const usage = native?.inputTokens != null && native.outputTokens != null ? native : {
+        ...estimateUsageTokensFromMessages([
+          { role: 'user', content: input },
+          { role: 'assistant', content: output, reasoning },
+        ]),
+        isEstimated: true,
+      }
       recordSessionUsage({ sessionId, parentRunId: runId, runId, source: 'coding_agent', agent: id as `plugin:${string}/${string}`,
-        usageScope: 'run', profile, model: model.model, usage: result.usage, isEstimated: result.usage.isEstimated,
-        ...(result.usage.costUsd != null ? { cost: { costUsd: result.usage.costUsd, costSource: 'reported' as const } } : {}) })
+        usageScope: 'run', profile, model: model.model, usage, isEstimated: usage.isEstimated,
+        ...(native?.costUsd != null ? { cost: { costUsd: native.costUsd, costSource: 'reported' as const } } : {}) })
     }
     const usage = completeRunUsage(sessionId, runId, assistant.id, (Date.now() - startedAt) / 1000)
-    emit('run.completed', { output, parsed_content: output, parsed_reasoning: reasoning, message_id: assistant.id, run_usage: usage, finish_reason: result.finishReason })
+    const totals = await calcAndUpdateUsage(sessionId, state, emit, { nativeSource: 'coding_agent' })
+    if (!current()) return
+    emit('run.completed', {
+      output, parsed_content: output, parsed_reasoning: reasoning, message_id: assistant.id,
+      run_usage: usage, finish_reason: result.finishReason,
+      ...(boundaryReached ? { interrupted: true, stop_reason: 'queue_insertion', boundary_guarantee: 'strict', queue_remaining: state.queue.length } : {}),
+      ...(totals.nativeUsageAvailable ? {
+        inputTokens: totals.inputTokens, outputTokens: totals.outputTokens,
+        cacheReadTokens: totals.cacheReadTokens, cacheWriteTokens: totals.cacheWriteTokens,
+      } : {}),
+    })
     updateSession(sessionId, { ended_at: Math.floor(Date.now() / 1000), end_reason: 'completed' })
   } catch (error) {
     if (state.activeRunMarker === runId && !state.isAborting) {
       flushPartial()
-      emit('run.failed', { error: error instanceof Error ? error.message : String(error) })
-      if (getSession(sessionId)) updateSession(sessionId, { ended_at: Math.floor(Date.now() / 1000), end_reason: 'error' })
+      emit('run.failed', interruptedForInsertion ? {
+        error: 'Interrupted to insert a queued message',
+        interrupted: true, stop_reason: 'queue_insertion', interruption_mode: 'immediate',
+        queue_remaining: state.queue.length,
+      } : { error: error instanceof Error ? error.message : String(error) })
+      if (getSession(sessionId)) updateSession(sessionId, {
+        ended_at: Math.floor(Date.now() / 1000), end_reason: interruptedForInsertion ? 'interrupted' : 'error',
+      })
     }
   } finally {
     disposeModel?.()
     if (data.task_plan_context_id) runMcpCredentials.revoke(sessionId, data.task_plan_context_id)
     if (state.activeRunMarker === runId && !state.isAborting) {
       controller.abort(); state.isWorking = false; state.runId = undefined; state.abortController = undefined; state.activeRunMarker = undefined; state.events = []
+      state.queueInsertion?.endSteering?.()
+      state.queueSteering = undefined
+      state.safeQueueInsertion = undefined
       state.pluginAgent = undefined
       updateSessionStats(sessionId)
       dequeue(socket, sessionId, profile)

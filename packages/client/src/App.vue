@@ -2,6 +2,8 @@
 import PluginWorkspaceSidebar from "@/components/layout/PluginWorkspaceSidebar.vue";
 import { usePluginCatalog, pluginPages } from "@/composables/usePluginCatalog";
 import PluginNotifications from '@/components/plugins/PluginNotifications.vue'
+import NavigationSettingsModal from '@/components/layout/NavigationSettingsModal.vue'
+import { useNavigationStore } from '@/stores/navigation'
 import EnvironmentDriftBanner from '@/components/layout/EnvironmentDriftBanner.vue'
 import IdentityDriftBanner from '@/components/layout/IdentityDriftBanner.vue'
 import USBEventBridge from '@/components/hermes/usb/USBEventBridge.vue'
@@ -113,9 +115,11 @@ const { t, locale } = useI18n();
 const naiveLocale = computed(() => naiveLocaleFor(locale.value));
 const naiveRtl = computed(() => naiveRtlFor(locale.value));
 const appStore = useAppStore();
+const navigation = useNavigationStore();
 const profilesStore = useProfilesStore();
 watch(() => profilesStore.activeProfileName, async () => { await stopRemoteBrowserRelay(); await ensureRemoteBrowserRelay() });
 const route = useRoute();
+const isPluginPage = computed(() => ['studio.pluginPage', 'studio.pluginSettings', 'studio.pluginAgentSettings'].includes(String(route.name)));
 const { snapshot: pluginSnapshot, profile: pluginProfile } = usePluginCatalog(computed(() => ['studio.pluginPage', 'studio.pluginAgentSettings'].includes(String(route.name))));
 const workspacePlugin = computed(() => {
   if (!['studio.pluginPage', 'studio.pluginAgentSettings'].includes(String(route.name))) return undefined;
@@ -292,6 +296,10 @@ watch(
       appStore.stopHealthPolling();
       return;
     }
+    const network = desktopBridge()?.studioNetwork;
+    if (network?.resume && isStoredSuperAdmin()) {
+      void network.resume().catch(() => undefined);
+    }
     appStore.loadModels();
     appStore.startHealthPolling();
   },
@@ -344,6 +352,7 @@ useKeyboard();
   >
     <NMessageProvider>
       <PluginNotifications />
+      <NavigationSettingsModal v-model:show="navigation.settingsOpen" />
       <EnvironmentDriftBanner v-if="!isLoginPage && !isInviteOnlyPage" />
       <IdentityDriftBanner v-if="!isLoginPage && !isInviteOnlyPage" />
       <USBEventBridge v-if="!isLoginPage && !isInviteOnlyPage" />
@@ -391,8 +400,9 @@ useKeyboard();
                 v-if="showDesktopTitleBar && showNavigationRail"
                 flush
               />
+              <!-- Keep the control before headers teleported while sidebar metadata is loading. -->
               <HeaderSidebarToggle
-                v-if="showNavigationRail && usesShellSidebar"
+                v-show="showNavigationRail && usesShellSidebar"
                 class="header-sidebar-toggle"
                 :expanded="!appStore.sidebarCollapsed"
                 @toggle="appStore.toggleSidebarCollapsed()"
@@ -413,6 +423,7 @@ useKeyboard();
                 class="app-layout"
                 :class="{
                   'app-layout--shell-sidebar': usesShellSidebar,
+                  'app-layout--plugin': isPluginPage,
                   'no-sidebar': isLoginPage || !showAppSidebar,
                   'has-hermes-config-sidebar': usesHermesConfigSidebar,
                   'has-ekko-config-sidebar': usesEkkoConfigSidebar,
@@ -877,11 +888,10 @@ useKeyboard();
     backdrop-filter: none;
   }
 
-  :deep(.chat-input-area .context-usage-row),
   :deep(.chat-input-area .input-wrapper) {
-    background-color: var(--theme-input-bg, rgba(var(--bg-main-surface-rgb), 0.72));
-    -webkit-backdrop-filter: var(--theme-input-filter, blur(8px) saturate(110%));
-    backdrop-filter: var(--theme-input-filter, blur(8px) saturate(110%));
+    background-color: var(--theme-input-bg, rgba(var(--bg-main-surface-rgb), 0.78));
+    -webkit-backdrop-filter: var(--theme-input-filter, blur(10px) saturate(112%));
+    backdrop-filter: var(--theme-input-filter, blur(10px) saturate(112%));
   }
 
   :deep(.browser-settings-page > .settings-card) {

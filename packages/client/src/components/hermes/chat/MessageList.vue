@@ -10,7 +10,10 @@ const sessionScrollPositions = new Map<string, MessageViewportScrollSnapshot>();
 </script>
 
 <script setup lang="ts">
-import { NSpin, NButton, NInput, NCheckbox, NModal, NDropdown } from 'naive-ui'
+import { useTemplateRef } from 'vue'
+import { usePageScriptRoot } from '@/plugins/page-host'
+import { vPageNode } from '@/plugins/page-nodes'
+import { NSpin, NButton, NInput, NCheckbox, NModal, NDropdown, useMessage } from 'naive-ui'
 import { usePageLoadingTask } from '@/composables/usePageLoading'
 import { ref, computed, nextTick, onBeforeUnmount, onMounted, watch } from "vue";
 import { useI18n } from "vue-i18n";
@@ -29,6 +32,7 @@ import { useToolTraceVisibility } from "@/composables/useToolTraceVisibility";
 import { openSubagentStream, subagentIdFromToolCall } from "@/utils/hermes/subagent-stream";
 import { messageScrollPositionKey, rememberMessageScrollPosition } from "./message-scroll-position";
 import { chatSessionAgentAvatar, personAvatarAnimation, personAvatarStyle } from "@/utils/chat-agent-avatar";
+import { isCatalogCodingAgent, isPluginAgentId } from "@/utils/agent-catalog";
 import { parseThinking } from "@/utils/thinking-parser";
 import { groupCompletedToolsByRun } from "./tool-run-grouping";
 import { useMessageSelection } from './useMessageSelection';
@@ -56,9 +60,14 @@ const props = withDefaults(defineProps<{
 })
 const emit = defineEmits<{openCollaboration:[flow:PersonFlow]}>()
 
+usePageScriptRoot('chat', useTemplateRef<HTMLElement>('pageRoot'))
 const chatStore = useChatStore();
 const profilesStore = useProfilesStore();
 const { t } = useI18n();
+const queueNotice = useMessage();
+watch(() => chatStore.safeInsertRejection, failure => {
+  if (failure?.sessionId === chatStore.activeSessionId) queueNotice.warning(t(failure.unconfirmed ? "chat.safeInsertUnconfirmed" : "chat.safeInsertUnavailable"));
+});
 const { toolTraceVisible } = useToolTraceVisibility();
 const listRef = ref<InstanceType<typeof VirtualMessageList> | null>(null);
 const pendingInitialScrollKey = ref<string | null>(null);
@@ -416,6 +425,8 @@ const queuedMessages = computed(() => {
 const queuedFloatItems = computed(() => queuedMessages.value.map(message => ({
   id: message.id,
   text: queuedPreview(message),
+  canInsertSafely: Boolean(message.safeInsertRunId),
+  removeDisabled: message.steeringPending,
 })));
 const activeQueueInsertion = computed(() => {
   const sid = chatStore.activeSessionId;
@@ -429,7 +440,8 @@ const canInsertQueuedMessages = computed(() => {
   if (agent === "ekko-agent") {
     return session.source === "builtin_agent" || session.source === "coding_agent" || session.source === "global_agent";
   }
-  if (agent === "codex" || agent === "pi" || agent === "grok" || agent === "antigravity" || agent === "cursor" || (agent === "opencode" || agent === "dsh") || agent === "claude" || agent === "claude-code") return true;
+  if (isPluginAgentId(agent)) return session.source !== "workflow" && session.source !== "group_chat";
+  if (isCatalogCodingAgent(agent)) return true;
   return !session.source || session.source === "cli" || session.source === "global_agent";
 });
 const visibleApproval = computed(() => chatStore.activePendingApproval);
@@ -438,6 +450,7 @@ const clarifyResponse = ref("");
 watch(
   () => visibleClarify.value?.clarifyId,
   () => { clarifyResponse.value = visibleClarify.value?.initialResponse || ""; },
+  { immediate: true },
 );
 const hasFloatingPrompt = computed(() => !!visibleApproval.value || !!visibleClarify.value);
 const virtualListPadding = computed(() => {
@@ -494,18 +507,26 @@ async function openForkParent(event?: MouseEvent) {
   window.location.hash = lineage.parentHref.replace(/^#/, "");
 }
 
-function handleApproval(choice: "once" | "session" | "always" | "deny") {
-  chatStore.respondApproval(choice);
+async function handleApproval(choice: "once" | "session" | "always" | "deny") {
+  try {
+    await chatStore.respondApproval(choice);
+  } catch {
+    // The store keeps the request visible and retryable on delivery failure.
+  }
 }
 
-function handleClarify(response?: string) {
+async function handleClarify(response?: string) {
   const finalResponse = response !== undefined
     ? response
     : visibleClarify.value?.responseMode === "editor"
       ? clarifyResponse.value
       : clarifyResponse.value.trim();
-  chatStore.respondToClarify(finalResponse);
-  clarifyResponse.value = "";
+  clarifyResponse.value = finalResponse;
+  try {
+    await chatStore.respondToClarify(finalResponse);
+  } catch {
+    // The store retains the answer and exposes the failure for retry.
+  }
 }
 
 function removeQueuedMessage(messageId: string) {
@@ -514,15 +535,15 @@ function removeQueuedMessage(messageId: string) {
   chatStore.removeQueuedMessage(sid, messageId);
 }
 
-function insertQueuedMessage(messageId: string) {
+function insertQueuedMessage(messageId: string, mode: 'safe' | 'immediate' = 'immediate') {
   const sid = chatStore.activeSessionId;
   if (!sid || activeQueueInsertion.value) return;
-  chatStore.insertQueuedMessage(sid, messageId);
+  chatStore.insertQueuedMessage(sid, messageId, mode);
 }
 
 function queueInsertionTitle(messageId: string): string {
   const insertion = activeQueueInsertion.value;
-  if (!insertion) return t("chat.insertQueuedMessage");
+  if (!insertion) return t("chat.interruptAndInsert");
   if (insertion.queueId !== messageId) return t("chat.queueInsertionPending");
   if (insertion.phase === "waiting_for_tool_batch") return t("chat.queueInsertionWaitingTools");
   return t("chat.queueInsertionStopping");
@@ -791,7 +812,7 @@ defineExpose({
 </script>
 
 <template>
-  <div class="message-list-shell" :aria-busy="isSearchLoading">
+  <div ref="pageRoot" data-studio-page-root class="message-list-shell" :aria-busy="isSearchLoading">
     <NDropdown trigger="manual" placement="bottom-start" :show="selectionMenu.show"
       :x="selectionMenu.x" :y="selectionMenu.y" :options="selectionMenuOptions"
       @select="selectFromMenu" @clickoutside="selectionMenu.show = false" @update:show="selectionMenu.show = $event" />
@@ -851,7 +872,7 @@ defineExpose({
             :aria-label="row.group.kind === 'run' ? t('chat.selectAgentRun') : t('chat.selectSingleMessage')"
             @update:checked="toggleSelection(row.group.id, $event)" />
           <div class="message-selection-body">
-            <div v-for="msg in row.messages" :key="msg.id" class="message-selection-content">
+            <div v-for="msg in row.messages" :key="msg.renderKey ?? msg.id" class="message-selection-content">
               <ToolRunCard
                 v-if="msg.systemType === 'tool-run' && msg.toolRunId && msg.toolMessages"
                 :run-id="msg.toolRunId"
@@ -992,6 +1013,7 @@ defineExpose({
             <!-- Tool calls -->
             <div
               v-for="tc in visibleToolCalls"
+              v-page-node="() => ({ kind: 'tool', key: tc.id, text: [tc.toolName, tc.toolStatus].filter(Boolean).join(' · ') })"
               :key="tc.id"
               class="tool-call-item"
               :class="{ 'subagent-entry': isSubagentToolCall(tc) }"
@@ -1149,6 +1171,7 @@ defineExpose({
           </div>
           <div class="approval-float-title">{{ t("chat.approvalTitle") }}</div>
           <div class="approval-float-desc">{{ visibleApproval.description }}</div>
+          <div v-if="visibleApproval.submissionFailed" role="alert">{{ t('chat.approvalSendFailed') }}</div>
           <code class="approval-float-command">{{ visibleApproval.command }}</code>
           <div class="approval-float-actions">
             <NButton
@@ -1156,6 +1179,7 @@ defineExpose({
               size="small"
               type="primary"
               @click="handleApproval('once')"
+              :disabled="visibleApproval.submitting"
             >
               {{ t("chat.approvalAgree") }}
             </NButton>
@@ -1164,6 +1188,7 @@ defineExpose({
               size="small"
               type="primary"
               @click="handleApproval('once')"
+              :disabled="visibleApproval.submitting"
             >
               {{ t("chat.approvalAllowOnce") }}
             </NButton>
@@ -1172,6 +1197,7 @@ defineExpose({
               size="small"
               secondary
               @click="handleApproval('session')"
+              :disabled="visibleApproval.submitting"
             >
               {{ t("chat.approvalAllowSession") }}
             </NButton>
@@ -1180,6 +1206,7 @@ defineExpose({
               size="small"
               secondary
               @click="handleApproval('always')"
+              :disabled="visibleApproval.submitting"
             >
               {{ t("chat.approvalAlways") }}
             </NButton>
@@ -1189,6 +1216,7 @@ defineExpose({
               type="error"
               secondary
               @click="handleApproval('deny')"
+              :disabled="visibleApproval.submitting"
             >
               {{ t("chat.approvalDeny") }}
             </NButton>
@@ -1220,17 +1248,19 @@ defineExpose({
           </div>
           <div class="approval-float-title">{{ t("chat.clarifyTitle") }}</div>
           <div class="approval-float-desc">{{ visibleClarify.question }}</div>
+          <div v-if="visibleClarify.submissionFailed" role="alert">{{ t('chat.clarifySendFailed') }}</div>
           <div v-if="visibleClarify.choices && visibleClarify.choices.length" class="approval-float-actions">
             <NButton
               v-for="choice in visibleClarify.choices"
               :key="choice"
               size="small"
               type="primary"
+              :disabled="visibleClarify.submitting"
               @click="handleClarify(choice)"
             >
               {{ choice }}
             </NButton>
-            <NButton size="small" type="error" secondary @click="handleClarify('')">
+            <NButton size="small" type="error" secondary :disabled="visibleClarify.submitting" @click="handleClarify('')">
               {{ t("chat.clarifyDismiss") }}
             </NButton>
           </div>
@@ -1240,8 +1270,9 @@ defineExpose({
               size="small"
               :type="visibleClarify.responseMode === 'editor' ? 'textarea' : 'text'"
               :placeholder="t('chat.clarifyPlaceholder')"
+              :disabled="visibleClarify.submitting"
             />
-            <NButton size="small" type="primary" @click="handleClarify()">
+            <NButton size="small" type="primary" :loading="visibleClarify.submitting" @click="handleClarify()">
               {{ t("chat.clarifySubmit") }}
             </NButton>
           </div>
@@ -1253,6 +1284,8 @@ defineExpose({
           :can-insert="canInsertQueuedMessages"
           :active-insert-id="activeQueueInsertion?.queueId"
           :insert-title="item => queueInsertionTitle(item.id)"
+          :safe-active="activeQueueInsertion?.guarantee === 'strict'"
+          @insert-safe="id => insertQueuedMessage(id, 'safe')"
           @insert="insertQueuedMessage"
           @remove="removeQueuedMessage"
         />
@@ -1393,24 +1426,19 @@ defineExpose({
   height: 19px;
 }
 
-.approval-float-panel,
-.queue-float-panel {
+.approval-float-panel {
   pointer-events: auto;
   width: 100%;
   padding: calc(10px * var(--spacing-scale, 1));
-  border: var(--border-width, 1px) solid rgba(var(--accent-info-rgb), 0.22);
+  border: var(--border-width, 1px) solid rgba(var(--accent-primary-rgb), 0.24);
   border-radius: var(--radius-component, 16px);
-  background: #ffffff;
-  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.14);
+  background: var(--theme-overlay-bg, #ffffff);
+  box-shadow: var(--theme-overlay-shadow, 0 14px 40px rgba(0, 0, 0, 0.14));
   backdrop-filter: blur(14px);
 
   .dark & {
-    background: #262626;
+    background: var(--theme-overlay-bg, #262626);
   }
-}
-
-.approval-float-panel {
-  border-color: rgba(var(--accent-primary-rgb), 0.24);
 }
 
 .approval-float-panel--global {
@@ -1419,11 +1447,6 @@ defineExpose({
   bottom: 16px;
   z-index: 2147483000;
   width: min(720px, calc(100vw - 32px));
-}
-
-.queue-float-panel {
-  align-self: flex-end;
-  width: min(380px, 100%);
 }
 
 .float-panel-header {
@@ -1515,142 +1538,6 @@ defineExpose({
   }
 }
 
-.queue-float-header {
-  display: flex;
-  align-items: center;
-  gap: calc(8px * var(--spacing-scale, 1));
-  padding: calc(2px * var(--spacing-scale, 1)) calc(4px * var(--spacing-scale, 1)) calc(8px * var(--spacing-scale, 1));
-  color: $text-secondary;
-  font-size: calc(var(--font-size-base, 14px) * 12 / 14);
-  font-weight: 600;
-
-  strong {
-    margin-inline-start: auto;
-    min-width: 20px;
-    height: 20px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 999px;
-    background: rgba(var(--accent-info-rgb), 0.16);
-    color: var(--accent-info);
-  }
-}
-
-.queue-orbit {
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  border: var(--border-width, 1px) solid rgba(var(--accent-info-rgb), 0.28);
-  position: relative;
-  animation: queue-spin 1.6s linear infinite;
-
-  span {
-    position: absolute;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    right: -2px;
-    top: 5px;
-    background: var(--accent-info);
-    box-shadow: 0 0 12px rgba(var(--accent-info-rgb), 0.65);
-  }
-}
-
-.queue-float-list {
-  display: flex;
-  flex-direction: column;
-  gap: calc(6px * var(--spacing-scale, 1));
-  max-height: 172px;
-  overflow-y: auto;
-}
-
-.queue-float-item {
-  display: flex;
-  align-items: center;
-  gap: calc(8px * var(--spacing-scale, 1));
-  min-height: 34px;
-  padding: calc(7px * var(--spacing-scale, 1)) calc(8px * var(--spacing-scale, 1));
-  border-radius: var(--radius-component, 11px);
-  background: rgba(255, 255, 255, 0.68);
-  color: $text-primary;
-
-  .dark & {
-    background: rgba(255, 255, 255, 0.08);
-  }
-}
-
-.queue-index {
-  flex: 0 0 auto;
-  width: 20px;
-  height: 20px;
-  border-radius: var(--radius-component, 7px);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: calc(var(--font-size-base, 14px) * 11 / 14);
-  color: var(--accent-info);
-  background: rgba(var(--accent-info-rgb), 0.12);
-}
-
-.queue-text {
-  min-width: 0;
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: calc(var(--font-size-base, 14px) * 12 / 14);
-}
-
-.queue-insert,
-.queue-remove {
-  flex: 0 0 auto;
-  width: 24px;
-  height: 24px;
-  border: none;
-  border-radius: var(--radius-component, 8px);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: $text-muted;
-  background: transparent;
-  cursor: pointer;
-  transition: all $transition-fast;
-}
-
-.queue-insert {
-  color: var(--accent-info);
-
-  &:hover:not(:disabled) {
-    color: var(--accent-primary);
-    background: rgba(var(--accent-primary-rgb), 0.12);
-    transform: translateY(-1px);
-  }
-
-  &:disabled {
-    cursor: default;
-    opacity: 0.34;
-  }
-
-  &.queue-insert--active {
-    opacity: 1;
-    color: var(--accent-primary);
-    background: rgba(var(--accent-primary-rgb), 0.12);
-
-    svg {
-      animation: queue-insert-pulse 0.9s ease-in-out infinite alternate;
-    }
-  }
-}
-
-.queue-remove {
-
-  &:hover {
-    color: $error;
-    background: rgba($error, 0.1);
-  }
-}
-
 @media (max-width: 640px) {
   .message-float-stack {
     left: 8px;
@@ -1660,8 +1547,7 @@ defineExpose({
     gap: calc(8px * var(--spacing-scale, 1));
   }
 
-  .approval-float-panel,
-  .queue-float-panel {
+  .approval-float-panel {
     padding: calc(7px * var(--spacing-scale, 1));
     border-radius: var(--radius-component, 14px);
   }
@@ -1671,54 +1557,6 @@ defineExpose({
     right: 8px;
     bottom: max(8px, env(safe-area-inset-bottom));
     width: auto;
-  }
-
-  .queue-float-header {
-    padding: 0 calc(2px * var(--spacing-scale, 1));
-    font-size: calc(var(--font-size-base, 14px) * 11 / 14);
-
-    span:nth-child(2) {
-      display: none;
-    }
-  }
-
-  .queue-orbit {
-    width: 16px;
-    height: 16px;
-
-    span {
-      width: 5px;
-      height: 5px;
-      top: 5px;
-    }
-  }
-
-  .queue-float-list {
-    margin-top: 6px;
-    max-height: min(220px, 34dvh);
-    overflow-y: auto;
-  }
-
-  .queue-float-item {
-    min-height: 30px;
-    padding: calc(5px * var(--spacing-scale, 1)) calc(6px * var(--spacing-scale, 1));
-  }
-
-  .queue-index {
-    width: 18px;
-    height: 18px;
-    border-radius: var(--radius-component, 6px);
-    font-size: calc(var(--font-size-base, 14px) * 10 / 14);
-  }
-
-  .queue-text {
-    font-size: calc(var(--font-size-base, 14px) * 11 / 14);
-  }
-
-  .queue-insert,
-  .queue-remove {
-    width: 22px;
-    height: 22px;
   }
 
   .approval-float-actions {
@@ -1740,21 +1578,6 @@ defineExpose({
 
   .tool-calls-panel .tool-call-item {
     width: 100%;
-  }
-}
-
-@keyframes queue-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes queue-insert-pulse {
-  from {
-    transform: translateY(1px);
-  }
-  to {
-    transform: translateY(-2px);
   }
 }
 

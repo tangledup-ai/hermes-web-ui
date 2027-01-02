@@ -5,6 +5,7 @@ import { mkdtemp, readFile, writeFile, rm, access, cp, mkdir } from 'node:fs/pro
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { scaffoldPlugin } from '../../bin/plugin-development.mjs'
+import { PLUGIN_LOCALES } from '../../packages/plugin-sdk/src/localization.mjs'
 import { checkProject } from '../../packages/plugin-sdk/harness/project.mjs'
 import { checkPluginDocs } from '../../scripts/plugin-docs-harness.mjs'
 import { assertContracts, assertSchema, assertValue, registerRpc } from '../../packages/plugin-sdk/harness/contracts.mjs'
@@ -25,14 +26,30 @@ async function fixture() {
 it('generates self-contained documentation, working runtime contract tests and checks without npm dependencies', async () => {
   const { project } = await fixture()
   await checkProject(project)
-  for (const file of ['AGENTS.md', 'docs/ARCHITECTURE.md', 'docs/STUDIO_CTX.md', 'docs/STUDIO_RETURNS.md', 'docs/DEVELOPMENT.md', 'docs/CONTRACTS.md', 'sdk/src/index.ts', '.github/workflows/check.yml']) await access(join(project, file))
+  for (const file of ['AGENTS.md', 'docs/ARCHITECTURE.md', 'docs/STUDIO_CTX.md', 'docs/STUDIO_RETURNS.md', 'docs/DEVELOPMENT.md', 'docs/CONTRACTS.md', 'docs/FIELD_REFERENCE.md', 'docs/HOST_API.md', 'sdk/src/index.ts', 'sdk/src/json.ts', 'sdk/LICENSE', 'sdk/NOTICE', 'docs/SDK-NOTICE', 'docs/SDK-LICENSE', '.github/workflows/check.yml']) await access(join(project, file))
   const check = await promisify(execFile)(process.execPath, ['scripts/plugin-harness.mjs', 'check'], { cwd: project })
   expect(check.stdout).toContain('checked')
   const tests = await promisify(execFile)(process.execPath, ['--test', 'tests/contracts.test.mjs'], { cwd: project })
   expect(tests.stdout).toMatch(/pass 2/)
   const pkg = JSON.parse(await readFile(join(project, 'package.json'), 'utf8'))
   expect(pkg.scripts['docs:update']).toBeUndefined()
+  const sdkPackage = JSON.parse(await readFile(join(project, 'sdk/package.json'), 'utf8'))
+  expect(sdkPackage.license).toBe('MIT')
+  expect(await readFile(join(project, 'sdk/LICENSE'), 'utf8')).toContain('MIT License')
+  expect(await readFile(join(project, 'docs/SDK-LICENSE'), 'utf8')).toBe(await readFile(join(project, 'sdk/LICENSE'), 'utf8'))
+  expect(await readFile(join(project, 'docs/SDK-NOTICE'), 'utf8')).toBe(await readFile(join(project, 'sdk/NOTICE'), 'utf8'))
   await expect(access(join(project, 'contracts/changes.json'))).rejects.toThrow()
+})
+
+it('fails fast when a shipped public SDK module or field guide is missing', async () => {
+  const { project } = await fixture()
+  const file = join(project, 'sdk/src/host.ts')
+  const source = await readFile(file, 'utf8')
+  await rm(file)
+  await expect(checkProject(project)).rejects.toThrow()
+  await writeFile(file, source)
+  await rm(join(project, 'docs/FIELD_REFERENCE.md'))
+  await expect(checkProject(project)).rejects.toThrow()
 })
 
 it('accepts directly edited Markdown and field descriptions without a generation step or history file', async () => {
@@ -98,7 +115,7 @@ it('checks committed PR changes and fails if the configured CI base is unavailab
 it('validates declared references and real handler input/output', async () => {
   const { contract } = await fixture()
   const handlers = new Map<string, Function>()
-  registerRpc({ rpc: { register(name: string, fn: Function) { handlers.set(name, fn) } } }, contract, 'save-settings', async () => ({ ok: 'not boolean' }))
+  registerRpc({ extensions: { rpc: { register(name: string, fn: Function) { handlers.set(name, fn) } } } }, contract, 'save-settings', async () => ({ ok: 'not boolean' }))
   await expect(handlers.get('save-settings')!({ greeting: 'hello', compact: false }, {})).rejects.toThrow(/not in enum/)
   await expect(handlers.get('save-settings')!({ greeting: 123, compact: false }, {})).rejects.toThrow(/expected string/)
   contract.storage.settings.model = 'unknown'
@@ -148,4 +165,17 @@ it('checks contracts again after a build so build-generated shape changes cannot
   await expect(development.start(identity, 'harness-demo', revision)).rejects.toThrow(/description/)
   expect(manager.snapshot().revision).toBe(revision)
   expect(manager.snapshot().plugins[0].status).toBe('active')
+})
+
+it('requires every Studio language when checking a project with the new SDK', async () => {
+  const { project } = await fixture()
+  const path = join(project, 'plugin.json'), plugin = JSON.parse(await readFile(path, 'utf8'))
+  expect(Object.keys(plugin.i18n)).toEqual([...PLUGIN_LOCALES])
+  expect(plugin.i18n.ja.views.settings).toBe('設定')
+  expect(plugin.i18n.ar.views.settings).toBe('الإعدادات')
+  expect(plugin.i18n.en.views.settings).toBe('Settings')
+  expect(plugin.i18n.zh.views.settings).toBe('设置')
+  delete plugin.i18n
+  await writeFile(path, JSON.stringify(plugin))
+  await expect(checkProject(project)).rejects.toThrow(/i18n/)
 })

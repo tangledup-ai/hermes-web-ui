@@ -8,6 +8,7 @@ export {
   issueUserJwt,
   issueWeChatUserJwt,
   requireAdmin,
+  requireAgentAccountLogin,
   requireSuperAdmin,
   requireUserProfile,
   type AuthenticatedUser,

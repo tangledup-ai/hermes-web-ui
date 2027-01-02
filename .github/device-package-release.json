@@ -1,5 +1,5 @@
 {
-  "version": "0.8.21",
+  "version": "0.8.50",
   "channel": "stable",
   "minCurrentVersion": "0.6.15",
   "sourceLabel": "Quanthermes Device Releases",
@@ -7,6 +7,7 @@
   "manifestBranch": "release-manifests",
   "hostDependenciesPath": "release/device-host-dependencies.json",
   "packageAllowlist": [
+    "LICENSE",
     "dist/client",
     "dist/server",
     "dist/ekko-skills",
@@ -47,6 +48,8 @@
   "ossPublicBaseUrl": "https://tangledup-ai-staging.oss-cn-shanghai.aliyuncs.com/quanthermes_pj/quanthermes_web_ui",
   "ossPath": "oss://tangledup-ai-staging/quanthermes_pj/quanthermes_web_ui",
   "sourcePathAllowlist": [
+    "LICENSE",
+    "config/agents.json",
     "package.json",
     "package-lock.json",
     "bin",

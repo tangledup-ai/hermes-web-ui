@@ -7,6 +7,7 @@ import { captureProviderImport } from '@/utils/provider-import'
 const router = createRouter({
   history: createWebHashHistory(),
   routes: [
+    { path: '/home', name: 'studio.start', component: { render: () => null } },
     { path: '/hermes/meeting', name: 'hermes.meeting', component: () => import('@/views/hermes/MeetingView.vue') },
     { path: '/hermes/usb', name: 'hermes.usb', component: () => import('@/views/hermes/USBView.vue') },
     { path: '/hermes/devices', name: 'hermes.devices', component: () => import('@/views/hermes/DevicesView.vue'), meta: { requiresSuperAdmin: true } },
@@ -206,7 +207,6 @@ const router = createRouter({
       path: '/studio/agents',
       name: 'hermes.agentManager',
       component: () => import('@/views/hermes/ChatView.vue'),
-      meta: { requiresSuperAdmin: true },
     },
     {
       path: '/studio/agents/:agentId/:section(skills|mcp|settings|plugins|presets)',
@@ -352,6 +352,14 @@ router.beforeEach(async (to, _from, next) => {
   // All other pages require token
   if (!hasApiKey()) {
     next({ name: 'login', query: { redirect: to.fullPath } })
+    return
+  }
+
+  if (to.name === 'studio.start') {
+    const { resolveNavigationStartup } = await import('@/utils/navigation-startup')
+    const target = await resolveNavigationStartup()
+    if (!hasApiKey()) { next({ name: 'login' }); return }
+    next(typeof target === 'string' ? { path: target, replace: true } : { ...target, replace: true })
     return
   }
 

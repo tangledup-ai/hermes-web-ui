@@ -21,7 +21,7 @@ async function setup(page: Page, options: { unavailable?: boolean; ordinary?: bo
       return route.fulfill({ json: { ok: true } })
     }
     if (url.pathname === '/api/studio/plugins') return route.fulfill({ json: { revision, plugins: [{
-      manifest: { id: 'notes', name: 'Notebook', version, apiVersion: 1, repository, server: 'server.mjs', capabilities: ['tools'] },
+      manifest: { id: 'notes', name: 'Notebook', version, apiVersion: 1, repository, server: 'server.mjs', permissions: ['tools'] },
       source: 'github:example/notes#' + 'c'.repeat(40), installedAt: 0, enabled: false, status: 'disabled', config: {}, tools: [], commands: [], actions: [],
     }] } })
     if (url.pathname.endsWith('/events')) return route.fulfill({ json: { cursor: 0, generation: 'test', events: [] } })
@@ -43,7 +43,7 @@ test('shows the newer version and upgrades the exact published commit after conf
   await expect(card.getByRole('button', { name: '更新到 v1.10.0', exact: true })).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('plugin-update-dark-narrow.png'), fullPage: true })
   await card.getByRole('button', { name: '更新到 v1.10.0', exact: true }).click()
-  await expect(page.getByText(/确认信任此插件并运行其代码/)).toBeVisible()
+  await expect(page.getByText(/仅在信任其代码时继续/)).toBeVisible()
   expect(installs).toHaveLength(0)
   await page.getByRole('button', { name: '取消', exact: true }).click()
   await card.getByRole('button', { name: '更新到 v1.10.0', exact: true }).click()

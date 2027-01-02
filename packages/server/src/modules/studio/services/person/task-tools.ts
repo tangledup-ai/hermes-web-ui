@@ -1,14 +1,15 @@
 import { personAcceptanceInputSchema, personAcceptanceReportSchema } from '../../contracts/person-acceptance'
+import { executionDigest, taskRunPage } from './evidence'
 import { personAcceptanceDetail } from '../../repositories/person-acceptance-store'
 import { botAcceptanceContext } from './bot-acceptance'
 import { createHash, randomUUID } from 'node:crypto'
 import type { PersonTask, PersonTaskOrigin } from '../../contracts/person'
 import { personError } from '../../contracts/person'
-import { getPersonExecution, getPersonTask, listAssignablePersonGoals, listPersonTasks, taskPersonExecutions } from '../../repositories/person-store'
+import { getPersonExecution, getPersonTask, listAssignablePersonGoals, listPersonTasks } from '../../repositories/person-store'
 import { applyPersonTask } from './tasks'
 import { continuePersonTask } from './task-chat'
 import { redirectPersonTask } from './task-redirection'
-import { requirePersonSession } from '../../repositories/person-session-store'
+import { requireProjectPeer, requirePersonSession } from '../../repositories/person-session-store'
 import type { PersonTool } from './model'
 import { personFlowSummary, personRequirements } from '../../contracts/person-flow'
 import { personDeliveryCurrent } from './delivery'
@@ -75,7 +76,8 @@ function baseActions(task: Snapshot, assignable = false, sessionId = '', staged 
   if (task.execution_state === 'stopping') return ['stop']
   if (task.redirect_state === 'cancelling') return ['stop']
   if (staged && task.status !== 'closed' && !task.pending_count && ['finished','failed','interrupted'].includes(task.execution_state || '')) return ['continue','close']
-  if (task.running) return task.execution_id && ['pending','queued','starting','running','waiting_person','waiting_user','waiting_approval'].includes(task.execution_state || '') ? ['continue', 'stop'] : ['continue']
+  // Failed/interrupted tasks can still have result turns waiting to be reported.
+  if (task.running) return task.execution_id && task.execution_state !== 'finished' ? ['continue', 'stop'] : ['continue']
   return task.status === 'open' ? ['update', 'start', 'continue', 'close', ...(!task.execution_id ? ['configure_acceptance' as const] : [])] : task.status === 'closed' ? ['reopen'] : ['continue', 'reopen', 'close']
 }
 function actions(task: Snapshot, assignable = false, sessionId = '', staged = false): Action[] {
@@ -90,6 +92,7 @@ export function personTaskTools(userId: number, currentSessionId: string): Perso
   const namespace = randomUUID()
   const references = new Map<string, Reference>()
   const requests = new Map<string, Promise<unknown>>()
+  const stoppedThisTurn = new Set<string>()
   const ttl = 10 * 60_000
   const expose = (task: Snapshot, assignable = false) => {
     const snapshot: Snapshot = { id: task.id, session_id: task.session_id, session_title: task.session_title, title: task.title, summary: task.summary.slice(0, 500), status: task.status,
@@ -106,7 +109,7 @@ export function personTaskTools(userId: number, currentSessionId: string): Perso
     const context = _requirements ? personFlowSummary({ requirements_json: _requirements }) : undefined
     const stage = assignable ? undefined : personTaskStage(userId,task.id)
     const flow = stage ? getPersonFlow(userId,stage.flowId) : undefined
-    let allowedActions = actions(snapshot,assignable,currentSessionId,!!stage)
+    let allowedActions = stoppedThisTurn.has(task.id) ? [] : actions(snapshot,assignable,currentSessionId,!!stage)
     if (stage) {
       try { assertPersonStageTask(userId,task.id) }
       catch { allowedActions = allowedActions.filter(action => action === 'stop') }
@@ -145,6 +148,9 @@ export function personTaskTools(userId: number, currentSessionId: string): Perso
       }
       if (personRequirements(returned).flow && input.task_id !== returned.id) throw personError('A flow callback must operate its existing task', 403)
     }
+    if (stoppedThisTurn.has(String(input.task_id))) {
+      return failure('TASK_STOPPED', 'Stop was already accepted in this turn.', 'Wait for a new user request.')
+    }
     if (requests.size >= 128) return failure('TURN_LIMIT', 'Too many task operations in this turn', 'Continue in a new user turn.')
     const pending = (async () => {
       const result = normalized.action === 'redirect'
@@ -152,6 +158,7 @@ export function personTaskTools(userId: number, currentSessionId: string): Perso
         : normalized.action === 'continue'
         ? await continuePersonTask(userId, String(normalized.task_id), { input: [{ type: 'text', text: normalized.message }], expected_revision: normalized.expected_revision, expected_execution_id: normalized.expected_execution_id, idempotency_key: `${namespace}:${key}` }, origin)
         : await applyPersonTask(userId, { ...normalized, idempotency_key: `${namespace}:${key}` }, undefined, origin)
+      if (normalized.action === 'stop') stoppedThisTurn.add(result.task.id)
       return { ok: true, task: expose(result.task), ...(result.execution ? { execution: { id: result.execution.id, state: result.execution.state },
         ...(['create','adopt','start','continue','redirect','verify'].includes(String(normalized.action)) ? { instruction:'Input accepted. End this turn and wait for its automatic result callback. If redirect_state=waiting, previous work is still stopping; do not claim termination is confirmed, cancel this request or dispatch it again. Explain only the requested result in natural language; keep scheduling categories internal.' } : {}) } : {}),
         ...(normalized.action==='record_acceptance' && personRequirements(result.task).acceptance?.progression==='automatic' ? {instruction:'Decision recorded. The host automatically continues the original developer for failed product checks and reuses the linked verification task after repair. End this turn with the recorded findings; do not dispatch repair or re-verification yourself.'}
@@ -179,12 +186,16 @@ export function personTaskTools(userId: number, currentSessionId: string): Perso
   const query = define('bot_tasks_query', 'List/search tasks, including completed ones; exact task_id for details. Query existing work before routing follow-ups. Use fresh task_ref/allowed_actions. For blocked collaboration tasks, query collaboration.flow_id with bot_flows_query and resume if permitted, then requery and continue this SAME task. A blocked state is not an ownership denial. assignable=true lists adoptable goals.', {
     session_id: { ...text(100), description: 'Conversation filter.' },
     task_id: { ...text(100), type: ['string', 'null'], minLength: 0 }, search: { ...text(200), minLength: 0 }, offset: { type: 'integer', minimum: 0 }, assignable: { type: 'boolean' },
+    execution_offset: { type: 'integer', minimum: 0, description: 'For task details follow next_execution_offset to read older runs, newest first.' },
     report_offset: { type: 'integer', minimum: 0, maximum: 2_000_000, description: 'Task details only: read the next page of the current verification report using next_offset. Do not decide from a truncated callback.' },
   }, [], async args => {
+    const projectId = requirePersonSession(userId, currentSessionId).project_id ?? null
+    if (args.assignable && projectId) return { tasks: [] }
     if (args.assignable) return { tasks: (listAssignablePersonGoals(userId, String(args.search || '')) as Snapshot[]).map(task => expose(task, true)) }
     const taskId = String(args.task_id || '').trim()
     if (taskId) {
       const task = getPersonTask(userId, taskId)
+      requireProjectPeer(userId, currentSessionId, task.session_id)
       const requirements = personRequirements(task)
       const detail=personAcceptanceDetail(userId,task.id), latest=detail?.attempts.at(-1)
       const report=String(latest?.raw_output || ''), start=Number(args.report_offset) || 0
@@ -195,18 +206,20 @@ export function personTaskTools(userId: number, currentSessionId: string): Perso
         attempts:detail.attempts.map(attempt=>({ordinal:attempt.ordinal,state:attempt.state,summary:attempt.report?.summary || '',error:attempt.error})),
       } : null
       const config=requirements.acceptance
-      return { task: { ...expose(task), goal: requirements.goal, return_expectation: requirements.return_expectation || '', acceptance:config ? {enabled:config.enabled,criteria:config.criteria,reviewer_session_id:config.reviewer_session_id || task.session_id,max_attempts:config.max_attempts,timeout_minutes:config.timeout_minutes} : undefined, acceptance_result: acceptanceResult }, executions: taskPersonExecutions(userId, task.id).slice(0, 5).map(run => ({ id: run.id, state: run.state, output_preview: run.output.slice(0, 500) })) }
+      return { latest_record: task.execution_id ? executionDigest(userId,task.execution_id) : undefined,
+        task: { ...expose(task), goal: requirements.goal, return_expectation: requirements.return_expectation || '', acceptance:config ? {enabled:config.enabled,criteria:config.criteria,reviewer_session_id:config.reviewer_session_id || task.session_id,max_attempts:config.max_attempts,timeout_minutes:config.timeout_minutes} : undefined, acceptance_result: acceptanceResult },
+        ...taskRunPage(userId,task.id,Number(args.execution_offset) || 0) }
     }
     const offset = Number(args.offset) || 0
-    const tasks = listPersonTasks(userId, String(args.search || ''), offset, { limit: 11, sessionId: args.session_id ? requirePersonSession(userId, String(args.session_id)).id : undefined })
+    const tasks = listPersonTasks(userId, String(args.search || ''), offset, { limit: 11, projectId, sessionId: args.session_id ? requireProjectPeer(userId, currentSessionId, String(args.session_id)).id : undefined })
     return { tasks: tasks.slice(0, 10).map(task => expose(task)), next_offset: tasks.length > 10 ? offset + 10 : null }
   })
-  const create = define('bot_task_create', 'New background task for THIS role only, never message forwarding. Query existing work first: continue for same-direction additions/fixes; redirect for user corrections replacing a mistaken goal or approach, even if completed. Create only for an independent goal, an explicit separate-task request, or verified inability to continue (explain why). agent_id from bot_agents_list. Starts unless start=false. Other roles: bot_flow_create. Explicit user requests to accept/review the deliverable (验收/复验, including visual quality) require acceptance.enabled=true, observable criteria and verifier_agent_id; writing self-check in goal alone does not enable it. The host independently verifies, repairs and blocks completion until passed. Omit for ordinary tasks or user opt-out. Check acceptance_enabled in receipt.', {
+  const create = define('bot_task_create', 'New background task for THIS role only, never message forwarding. Query existing work first: continue for same-direction additions/fixes; redirect for user corrections replacing a mistaken goal or approach, even if completed. Create only for an independent goal, an explicit separate-task request, or verified inability to continue (explain why). agent_id from bot_agents_list, or omit/use the conversation\'s bound execution Agent directly when configured. Starts unless start=false. Other roles: bot_flow_create. Explicit user requests to accept/review the deliverable (验收/复验, including visual quality) require acceptance.enabled=true, observable criteria and verifier_agent_id; writing self-check in goal alone does not enable it. The host independently verifies, repairs and blocks completion until passed. Omit for ordinary tasks or user opt-out. Check acceptance_enabled in receipt.', {
     acceptance: personAcceptanceInputSchema,
     session_id: { ...text(100), description: 'Omit; only the current conversation is allowed.' }, title: text(200), goal: { ...text(8000), description: 'Development deliverables only when acceptance is enabled. Keep functional/UI requirements here; put independent review procedures and evidence requirements exclusively in acceptance.criteria.' }, agent_id: text(100), start: { type: 'boolean' },
     remember_result: { type: 'boolean', description: 'Remember at current user request.' },
   }, ['title', 'goal'], (args, origin) => execute({ action: 'create', session_id: currentSessionId, ...args }, origin))
-  const control = define('bot_task_control', 'Use fresh task_ref/allowed_actions. continue appends same-direction input. redirect replaces the mistaken direction using the complete latest goal, preserving applicable user constraints; the host invalidates old queued inputs/results, waits for the worker and linked verifier to stop, then runs the latest correction on the SAME task/Agent in the SAME existing conversation, preserving native session and chat history. Never implement redirect as stop then continue. A background callback cannot authorize redirect. verify dispatches independent review, reusing the SAME linked acceptance task/Agent for rechecks. On report return, read evidence, then record_acceptance with the current verification_execution_id and decision in report. Automatic acceptance progression belongs to the host. Persisted earlier cycles follow next_action. Insufficient review evidence: verify again without rerunning development. Never create replacement tasks.', {
+  const control = define('bot_task_control', 'Use fresh task_ref/allowed_actions. continue appends same-direction input. The host inserts it safely when the active worker supports it and otherwise queues it. Do not stop or resend the task to deliver an addition. redirect replaces the mistaken direction using the complete latest goal, preserving applicable user constraints; the host invalidates old queued inputs/results, waits for the worker and linked verifier to stop, then runs the latest correction on the SAME task/Agent in the SAME existing conversation, preserving native session and chat history. Never implement redirect as stop then continue. A background callback cannot authorize redirect. verify dispatches independent review, reusing the SAME linked acceptance task/Agent for rechecks. On report return, read evidence, then record_acceptance with the current verification_execution_id and decision in report. Automatic acceptance progression belongs to the host. Persisted earlier cycles follow next_action. Insufficient review evidence: verify again without rerunning development. Never create replacement tasks.', {
     acceptance: personAcceptanceInputSchema,
     report: personAcceptanceReportSchema,
     verification_execution_id: { ...text(100), description: 'record_acceptance only: exact current verification_execution_id from task details.' },

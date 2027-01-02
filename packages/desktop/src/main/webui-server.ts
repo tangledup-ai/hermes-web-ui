@@ -53,6 +53,14 @@ let serverProc: ChildProcess | null = null
 let cachedToken: string | null = null
 let currentServerPort = DEFAULT_PORT
 let unexpectedExitHandler: ((details: { code: number | null; signal: NodeJS.Signals | null }) => void) | null = null
+type DeviceQuery = import('./device-sessions').DeviceQuery | import('./device-terminals').TerminalQuery
+let deviceQueryHandler: ((query: DeviceQuery, signal: AbortSignal) => Promise<unknown>) | undefined
+let resetDeviceTerminals: (() => void) | undefined
+export function setDeviceQueryHandler(handler: typeof deviceQueryHandler, reset: () => void) {
+  resetDeviceTerminals = reset
+  deviceQueryHandler = handler
+}
+
 let restartRequestHandler: (() => void) | null = null
 
 export function setWebUiUnexpectedExitHandler(
@@ -730,6 +738,10 @@ export async function startWebUiServer(port = DEFAULT_PORT): Promise<string> {
     // available after selection without influencing which Hermes wins.
     PATH: runtimePath,
   }, hermesSelection)
+  // Desktop launches a dedicated Studio server with its own broker endpoint.
+  // Clear inherited worker identity vars if Desktop was started from a worker shell.
+  delete env.HERMES_AGENT_BRIDGE_WORKER_PROFILE
+  delete env.HERMES_AGENT_BRIDGE_BROKER_PID
 
   const released = port > 0 && await releaseOccupiedWebUiPort(port, token)
   if (released) {
@@ -792,17 +804,42 @@ async function launchWebUiServer(webUiDirectory: string, entry: string, env: Nod
     }
   })
   launchedProc.stderr?.on('error', () => { /* EPIPE: ignore */ })
+  const deviceRequests = new Map<string, AbortController>()
   launchedProc.on('message', message => {
     const selected = desktopListeningPort(message)
     if (serverProc === launchedProc && port === 0 && selected) { resolveListening(selected); return }
-    if (serverProc !== launchedProc || !isDesktopRestartRequest(message)) return
+    if (serverProc !== launchedProc) return
+    const request = message as { type?: string; id?: string; query?: DeviceQuery }
+    if (request?.type === 'studio-device-cancel' && request.id) {
+      deviceRequests.get(request.id)?.abort()
+      return
+    }
+    if (request?.type === 'studio-device-query' && request.id && request.query && deviceQueryHandler) {
+      const controller = new AbortController()
+      const id = request.id
+      deviceRequests.set(id, controller)
+      const respond = (result: unknown) => {
+        deviceRequests.delete(id)
+        if (serverProc === launchedProc && launchedProc.connected) {
+          launchedProc.send({ type: 'studio-device-result', id: request.id, result }, () => {})
+        }
+      }
+      void deviceQueryHandler(request.query, controller.signal).then(respond, () => respond(null))
+      return
+    }
+    if (!isDesktopRestartRequest(message)) return
     if (!restartRequestHandler) {
       console.warn('[desktop] Web UI requested an App restart before a handler was registered')
       return
     }
     restartRequestHandler()
   })
+  launchedProc.once('disconnect', () => {
+    for (const request of deviceRequests.values()) request.abort()
+    if (serverProc === launchedProc) resetDeviceTerminals?.()
+  })
   launchedProc.on('exit', (code, signal) => {
+    if (serverProc === launchedProc) resetDeviceTerminals?.()
     console.error(`[webui] server exited code=${code} signal=${signal}`)
     if (serverProc === launchedProc) serverProc = null
     if (startupReady && code !== 0 && app.isReady()) {

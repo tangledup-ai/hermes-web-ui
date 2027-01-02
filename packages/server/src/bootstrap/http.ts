@@ -1,3 +1,5 @@
+import { restoreStudioModelTarget } from '../modules/studio/public/model-target-store'
+import { gatewayToken } from '../modules/studio/public/model-gateway-adapters'
 import { scheduleAutoDeliveryCleanup, stopAutoDeliveryCleanup } from '../modules/studio/services/group-chat/delivery'
 import './meeting-runtime-adapter'
 import { migrateLegacyWeChatAccounts } from './wechat-auth-adapter'
@@ -14,7 +16,9 @@ import { realtimeAssistService } from '../modules/studio/services/meeting-asr/re
 import { startReconcileLoop, stopReconcileLoop } from './update'
 import { MEETING_WEBSOCKET_PATHS, setupMeetingWebSocketProxy } from './meeting-websocket'
 import { registerDesktopBrowserRelay } from '../modules/studio/sockets/desktop-browser'
-import { startPluginHost, stopPluginHost } from '../modules/studio/services/plugins/host'
+import { registerPluginSessions } from '../modules/studio/sockets/plugin-sessions'
+import { getPluginManager, startPluginHost, stopPluginHost } from '../modules/studio/services/plugins/host'
+import { createPluginHttpMiddleware } from '../modules/studio/services/plugins/http'
 import { registerPluginMcpSync } from './plugin-mcp'
 import { setupMobileTerminal } from '../modules/hermes/sockets/mobile-terminal'
 import { getSessionMetadata as getTerminalSessionMetadata } from '../modules/studio/public/sessions'
@@ -30,6 +34,7 @@ import { join, relative, resolve } from 'path'
 import { mkdir } from 'fs/promises'
 import { existsSync, readFileSync } from 'fs'
 import { config, getLoopbackPort, getServerCertDir, shouldCreateWebUiDataDir } from '../modules/studio/public/config'
+import { ensurePrivateDirectory } from '../modules/studio/public/private-directory'
 import { initLoginLimiter } from '../modules/studio/services/auth/login-limiter'
 import { createShutdownHandler } from './lifecycle'
 import { setupTerminalWebSocket } from '../modules/hermes/sockets/terminal'
@@ -86,11 +91,8 @@ import type { AdditionalShutdownStep, ShutdownHandler } from './lifecycle'
 import { createCodexProxyRequestBodyParser, createRequestBodyParser } from '../modules/studio/middleware/request-body-parser'
 import {
   getCodingAgentsStatus,
-  migratePersistedPiRuntimeMcpConfigs,
-  restorePersistedCodexProxyTargets,
-  restorePersistedPiProxyTargets,
 } from './coding-agents'
-import { isAuthorizedCodexProxyRequest } from '../modules/coding-agents/services/codex/proxy'
+import { isAuthorizedCodexProxyRequest } from '../modules/coding-agents/public/model-gateway'
 import {
   configurePreferredHermesRuntime,
   readLockedDesktopHermesSelection,
@@ -100,7 +102,7 @@ import {
   getRuntimeVersionStatus,
   readActiveVersionManifest,
 } from '../modules/hermes/services/runtime/version-manager'
-import { isHermesAgentAvailable, updateAgentStatus } from '../modules/studio/public/agent-status-registry'
+import { getHermesRuntimeAvailability, updateAgentStatus } from '../modules/studio/public/agent-status-registry'
 
 // Injected by esbuild at build time; fallback to reading package.json in dev mode
 declare const __APP_VERSION__: string
@@ -401,6 +403,7 @@ function recordLockedHermesSelection(selection: HermesRuntimeSelection): void {
       source: 'not-installed',
       path: '',
       error: activationError,
+      inventoryFailed: false,
       installations: [],
     })
     return
@@ -415,6 +418,7 @@ function recordLockedHermesSelection(selection: HermesRuntimeSelection): void {
     source: selection.source,
     path: selection.path,
     error: '',
+    inventoryFailed: false,
     installations: [{
       path: selection.path,
       version: selection.version,
@@ -430,6 +434,12 @@ function recordLockedHermesSelection(selection: HermesRuntimeSelection): void {
 export async function bootstrap() {
   bootstrapReady = false
   console.log(`hermes-web-ui v${APP_VERSION} starting...`)
+  try {
+    // Chat database, uploads, logs and backups live below the home directory and are created with the process umask.
+    await ensurePrivateDirectory(config.appHome)
+  } catch (error) {
+    logger.warn(error, '[bootstrap] failed to restrict the data directory permissions; other local users may be able to read it')
+  }
   try {
     await runRegisteredStartupTasks()
   } catch {
@@ -460,7 +470,7 @@ export async function bootstrap() {
   if (lockedDesktopSelection) recordLockedHermesSelection(hermesSelection)
   updateAgentStatus('ekko-agent', { version: APP_VERSION })
   const inventoryResults = await Promise.allSettled([
-    ...(!lockedDesktopSelection ? [getRuntimeVersionStatus({ includeRemote: false })] : []),
+    lockedDesktopSelection ? undefined : getRuntimeVersionStatus({ includeRemote: false }),
     getCodingAgentsStatus(),
   ])
   for (const result of inventoryResults) {
@@ -468,8 +478,13 @@ export async function bootstrap() {
       logger.warn(result.reason, '[bootstrap] failed to initialize an Agent status source')
     }
   }
-  const hermesAgentAvailable = isHermesAgentAvailable()
-  console.log(`[bootstrap] Hermes Agent inventory status=${hermesAgentAvailable ? 'available' : 'not-installed'}`)
+  if (inventoryResults[0].status === 'rejected') {
+    updateAgentStatus('hermes', { inventoryFailed: true })
+  }
+  const { unavailableReason } = getHermesRuntimeAvailability()
+  const hermesAgentAvailable = !unavailableReason
+  const inventoryStatus = unavailableReason === 'HERMES_NOT_INSTALLED' ? 'not-installed' : unavailableReason || 'available'
+  console.log(`[bootstrap] Hermes Agent inventory status=${inventoryStatus}`)
   await initLoginLimiter()
   if (skillInjectionDisabled()) {
     console.log('[bootstrap] bundled skill injection disabled by HERMES_WEB_UI_DISABLE_SKILL_INJECTION')
@@ -500,33 +515,6 @@ export async function bootstrap() {
   } catch (err) {
     logger.warn(err, '[bootstrap] failed to inject bundled MCP server')
     console.warn('[bootstrap] failed to inject bundled MCP server:', err instanceof Error ? err.message : err)
-  }
-
-  try {
-    const migratedPiMcpConfigs = await migratePersistedPiRuntimeMcpConfigs()
-    if (migratedPiMcpConfigs > 0) {
-      console.log(`[bootstrap] migrated ${migratedPiMcpConfigs} persisted Pi MCP runtime config(s) to proxy mode`)
-    }
-  } catch (err) {
-    logger.warn(err, '[bootstrap] failed to migrate persisted Pi MCP runtime configs')
-  }
-
-  try {
-    const restoredCodexProxyTargets = await restorePersistedCodexProxyTargets()
-    if (restoredCodexProxyTargets > 0) {
-      console.log(`[bootstrap] restored ${restoredCodexProxyTargets} persisted Codex/Grok proxy target(s)`)
-    }
-  } catch (err) {
-    logger.warn(err, '[bootstrap] failed to restore persisted Codex/Grok proxy targets')
-  }
-
-  try {
-    const restoredPiProxyTargets = await restorePersistedPiProxyTargets()
-    if (restoredPiProxyTargets > 0) {
-      console.log(`[bootstrap] restored ${restoredPiProxyTargets} persisted Pi proxy target(s)`)
-    }
-  } catch (err) {
-    logger.warn(err, '[bootstrap] failed to restore persisted Pi proxy targets')
   }
 
   try {
@@ -576,11 +564,16 @@ export async function bootstrap() {
   // Codex can replay inline images from its native thread. Accept a bounded,
   // authenticated request here so the proxy can remove historical image data
   // before dispatching to any provider API mode.
-  app.use(createCodexProxyRequestBodyParser(isAuthorizedCodexProxyRequest))
+  app.use(createCodexProxyRequestBodyParser(async ctx => {
+    if (isAuthorizedCodexProxyRequest(ctx)) return true
+    await restoreStudioModelTarget(gatewayToken(ctx))
+    return isAuthorizedCodexProxyRequest(ctx)
+  }))
   app.use(dshPluginUi.middleware)
   // Raise body limits above the default 1mb: profile avatars and MiMo voice-clone
   // reference audio are posted as base64 data URLs before reaching handlers.
   app.use(createRequestBodyParser())
+  app.use(createPluginHttpMiddleware(getPluginManager))
   console.log('[bootstrap] cors + bodyParser registered')
 
   registerReadinessRoute(app)
@@ -665,6 +658,9 @@ export async function bootstrap() {
   activeGroupChatServer.setChatRunService(chatRunServer)
   chatRunServer.init()
   const mobileTerminal = setupMobileTerminal(activeGroupChatServer.getIO(), context => {
+    if (context.source === 'agent') {
+      return context.sourceId === 'agent-management' ? { profile: context.profile, workspace: '' } : null
+    }
     if (context.source === 'single') {
       const session = getTerminalSessionMetadata(context.sourceId)
       return session ? { profile: session.profile, workspace: session.workspace || '' } : null
@@ -725,6 +721,7 @@ export async function bootstrap() {
   personPresenceServer.init()
   additionalShutdownSteps.push({ name: 'Person presence', close: () => personPresenceServer.close() })
   registerDesktopBrowserRelay(activeGroupChatServer.getIO())
+  registerPluginSessions(activeGroupChatServer.getIO())
   installGradingSocket(activeGroupChatServer.getIO())
   const usbSocketServer = new USBSocketServer(activeGroupChatServer.getIO())
   usbSocketServer.init()

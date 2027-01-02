@@ -47,6 +47,7 @@ export interface StartRunRequest {
   /** Per-session reasoning effort override.
    * Empty/undefined = use config.yaml default. */
   reasoning_effort?: string
+  permission_mode?: 'full_access' | 'ask'
   /** Whether completion messages from this session should be pushed. */
   push_enabled?: boolean
 }
@@ -98,6 +99,7 @@ export interface RunEvent {
     output_tokens: number
     total_tokens: number
   }
+  session_source?: string
   /** session_id tag added by server for client-side filtering */
   session_id?: string
   /** Generated session title from session.title.updated. */
@@ -119,6 +121,7 @@ export interface RunEvent {
   provider?: string
   api_mode?: ProviderApiMode
   reasoning_effort?: string
+  permission_mode?: 'full_access' | 'ask'
   push_enabled?: boolean
   status?: string
   summary?: string
@@ -132,8 +135,11 @@ export interface RunEvent {
   cost_usd?: number
   /** Queue item that was just removed because it is starting now. */
   dequeued_queue_id?: string
+  steered?: boolean
   /** Queued user messages from run.queued/resume payloads. */
   queued_messages?: Array<{
+    safe_insert_run_id?: string
+    steering_pending?: boolean
     id?: string | number
     role?: string
     content?: string
@@ -192,6 +198,7 @@ export interface ResumeSessionPayload {
   provider?: string
   api_mode?: ProviderApiMode | ''
   reasoning_effort?: string
+  permission_mode?: 'full_access' | 'ask' | ''
   push_enabled?: boolean
   queueLength?: number
   queueMessages?: RunEvent['queued_messages']
@@ -772,12 +779,67 @@ export function respondClarify(
   clarifyId: string,
   response: string,
   transport: ChatRunTransport = 'chat-run',
-): void {
-  const socket = connectChatRun(null, transport)
-  socket.emit('clarify.respond', {
-    session_id: sessionId,
-    clarify_id: clarifyId,
-    response,
+  profile?: string,
+): Promise<void> {
+  return respondPendingInteraction('clarify', sessionId, clarifyId, { response }, transport, profile)
+}
+
+function respondPendingInteraction(
+  kind: 'clarify' | 'approval',
+  sessionId: string,
+  requestId: string,
+  response: { response: string } | { choice: string },
+  transport: ChatRunTransport,
+  profile?: string,
+): Promise<void> {
+  // A background Profile's reply must not replace the active conversation's socket.
+  const separate = transport === 'chat-run' && !!profile && !!chatRunSocket
+    && (chatRunSocketTransport !== transport || chatRunSocketProfile !== profile)
+  const socket = separate ? openChatSocket(profile, transport) : connectChatRun(profile, transport)
+  const label = kind === 'approval' ? 'Approval' : 'Clarification'
+  const resolutionEvents = [`${kind}.resolved`, `person.${kind === 'approval' ? 'approval' : 'clarification'}.resolved`]
+  // Resolution events work through local and relayed transports. An emit alone
+  // only queues a packet and must never be treated as an accepted answer.
+  return new Promise((resolve, reject) => {
+    let settled = false
+    const finish = (error?: Error) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      removeSocketListener(socket, 'connect', send)
+      removeSocketListener(socket, 'connect_error', failed)
+      removeSocketListener(socket, 'disconnect', failed)
+      for (const event of resolutionEvents) removeSocketListener(socket, event, resolved)
+      stopAuth?.()
+      if (separate) socket.disconnect()
+      error ? reject(error) : resolve()
+    }
+    const failed = () => finish(new Error(`${label} response could not be delivered. Please retry.`))
+    const resolved = (event: RunEvent & { clarify_id?: string; approval_id?: string; choice?: string; resolved?: boolean; stale?: boolean; outcome?: string }) => {
+      if (event.session_id !== sessionId || event[`${kind}_id`] !== requestId) return
+      if (event.stale || ['timeout', 'timed_out', 'cancelled', 'aborted'].includes(event.reason || event.outcome || '')) {
+        finish(new Error(`${label} has expired.`))
+      } else if (event.resolved === false) {
+        finish(new Error(event.error || `${label} response could not be applied.`))
+      } else if ('choice' in response && event.choice && event.choice !== response.choice) {
+        finish(new Error('Approval has expired.'))
+      } else {
+        finish()
+      }
+    }
+    const send = () => {
+      removeSocketListener(socket, 'connect', send)
+      socket.emit(`${kind}.respond`, { session_id: sessionId, [`${kind}_id`]: requestId, ...response })
+    }
+    const stopAuth = separate ? onAuthInvalidated(failed) : undefined
+    const timer = setTimeout(() => finish(new Error(`${label} response was not confirmed. Please retry.`)), 15_000)
+    for (const event of resolutionEvents) socket.on(event, resolved)
+    socket.on('disconnect', failed)
+    socket.on('connect_error', failed)
+    // Wait outside Socket.IO's send buffer so a timed-out answer cannot be
+    // delivered unexpectedly after the user has already retried or left.
+    if (socket.connected) send()
+    else socket.on('connect', send)
   })
 }
 
@@ -786,13 +848,9 @@ export function respondToolApproval(
   approvalId: string,
   choice: 'once' | 'session' | 'always' | 'deny',
   transport: ChatRunTransport = 'chat-run',
-): void {
-  const socket = connectChatRun(null, transport)
-  socket.emit('approval.respond', {
-    session_id: sessionId,
-    approval_id: approvalId,
-    choice,
-  })
+  profile?: string,
+): Promise<void> {
+  return respondPendingInteraction('approval', sessionId, approvalId, { choice }, transport, profile)
 }
 
 export function getChatRunSocket(transport?: ChatRunTransport): Socket | null {
@@ -800,10 +858,28 @@ export function getChatRunSocket(transport?: ChatRunTransport): Socket | null {
   return chatRunSocket
 }
 
+function openChatSocket(profile: string, transport: ChatRunTransport): Socket {
+  const namespace = transport === 'global-agent' ? '/global-agent' : '/chat-run'
+  const endpoint = socketEndpoint(getBaseUrlValue(), namespace)
+  return io(endpoint.url, {
+    forceNew: true,
+    path: endpoint.path,
+    auth: { token: getApiKey() },
+    query: { profile },
+    transports: ['websocket', 'polling'],
+    reconnection: true,
+    reconnectionAttempts: Infinity,
+    reconnectionDelay: 1000,
+    reconnectionDelayMax: 30000,
+    randomizationFactor: 0.5,
+    timeout: 30000,
+  })
+}
+
 export function connectChatRun(requestedProfile?: string | null, transport: ChatRunTransport = 'chat-run'): Socket {
   const normalizedRequestedProfile = requestedProfile?.trim() || null
   if (
-    chatRunSocket?.connected &&
+    chatRunSocket && (chatRunSocket.connected || chatRunSocket.active) &&
     chatRunSocketTransport === transport &&
     (!normalizedRequestedProfile || chatRunSocketProfile === normalizedRequestedProfile)
   ) {
@@ -817,9 +893,6 @@ export function connectChatRun(requestedProfile?: string | null, transport: Chat
     globalListenersRegistered = false
     chatRunSocketProfile = null
   }
-
-  const baseUrl = getBaseUrlValue()
-  const token = getApiKey()
 
   // Get active profile from store (authoritative source)
   let profile = normalizedRequestedProfile || 'default'
@@ -836,19 +909,7 @@ export function connectChatRun(requestedProfile?: string | null, transport: Chat
   chatRunSocketProfile = profile
   chatRunSocketTransport = transport
 
-  const namespace = transport === 'global-agent' ? '/global-agent' : '/chat-run'
-  chatRunSocket = io(socketEndpoint(baseUrl, namespace).url, {
-    path: socketEndpoint(baseUrl, namespace).path,
-    auth: { token },
-    query: { profile },
-    transports: ['websocket', 'polling'],
-    reconnection: true,
-    reconnectionAttempts: Infinity,
-    reconnectionDelay: 1000,
-    reconnectionDelayMax: 30000,
-    randomizationFactor: 0.5,
-    timeout: 30000,
-  })
+  chatRunSocket = openChatSocket(profile, transport)
 
   // Retained callbacks from a replaced/invalidated socket must not dispatch
   // into handlers registered by a later authenticated session.

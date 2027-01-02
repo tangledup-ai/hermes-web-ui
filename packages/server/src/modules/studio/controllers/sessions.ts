@@ -1,10 +1,15 @@
+import { canAccessWorkflowSession } from '../services/workflow/node-profile'
+import { isSessionReasoningEffort } from '../contracts/agents/reasoning-effort'
 import { personDisplayMessages, personDisplayPage, personDisplayMetadata, PERSON_DISPLAY_PROJECTION } from '../services/chat-run/person-display'
 import { personConversationFlows, personConversationTimeline } from '../services/person/flow-conversation'
 import { isPersonSession, isPrivatePersonSession, ownsPersonSession } from '../contracts/person-session'
 import { isNativeCodingAgent } from '../contracts/agents/native-coding-agents'
+import { builtinAgentPermissionModes, isAgentPermissionMode, isDirectChatPermissionSurface } from '../contracts/agents/permission-mode'
+import { agentDescriptor, agentSupportsSessionModelSwitching, isPluginAgentId } from '../services/agents/registry'
 import { withRunUsage } from '../public/usage'
 import { withPersonTaskReturns } from '../services/person/service'
 import { businessEvents } from '../services/webhooks/business-events'
+import { archiveSession, archiveSessions } from '../services/sessions/archive'
 import { publishSessionRemoval } from '../services/notifications/session-removal'
 import { getUsagePricing, saveUsagePricing, validateUsagePricing } from '../services/usage/usage-pricing'
 import { getAggregatedUsageStats } from '../services/usage/usage-stats'
@@ -81,10 +86,11 @@ import {
 } from '../services/workspace/manager'
 import { getChatRunServer } from '../services/chat-run/server-registry'
 import { getMessageSelectionGroups } from '../public/sessions'
-import { isSensitivePath, MAX_DOWNLOAD_SIZE, MAX_EDIT_SIZE } from '../services/files/file-policy'
-import { buildFileContentHeaders, getFilePreviewDescriptor } from '../services/files/file-preview'
+import { isSensitivePath, MAX_EDIT_SIZE } from '../services/files/file-policy'
+import { fileContent, statIfPresent, renameWithoutOverwrite } from '../services/files/file-operations'
+import { serveWorkspaceFile } from '../services/files/file-preview'
 import { decorateWorkspaceEntries, getWorkspaceFileGitDiff } from '../services/files/workspace-git-status'
-import { copyFile, mkdir, readFile, readdir, rename as fsRename, rm as fsRm, stat as fsStat, writeFile } from 'fs/promises'
+import { copyFile, mkdir, readFile, readdir, rm as fsRm, stat as fsStat, writeFile } from 'fs/promises'
 import { normalize as pathNormalize, resolve as pathResolve } from 'path'
 
 function getPendingDeletedSessionIds(): Set<string> {
@@ -153,17 +159,25 @@ function canAccessProfile(ctx: any, profile: string | null | undefined): boolean
 
 function filterByAllowedProfiles<T>(ctx: any, items: T[]): T[] {
   const allowed = allowedProfileSet(ctx)
-  if (!allowed) return items
-  return items.filter(item => allowed.has(((item as any).profile as string | null | undefined) || 'default'))
+  return items.filter(item => {
+    const session = item as { id: string; profile?: string | null; source?: string | null }
+    return (!allowed || allowed.has(session.profile || 'default')) && canAccessWorkflowSession(ctx.state?.user, session)
+  })
+}
+
+function sessionAccessError(ctx: any, session: any | null | undefined) {
+  if (ctx.method === 'GET' && ctx.state?.personTaskRead === session?.id) return
+  if (isPersonSession(session?.id) && ownsPersonSession(ctx.state?.user?.id, session)) return
+  if (isPrivatePersonSession(session?.id)) return { status: 404, error: 'Session not found' }
+  if (!session || (canAccessProfile(ctx, session.profile) && canAccessWorkflowSession(ctx.state?.user, session))) return
+  return { status: 403, error: `Profile "${session.profile || 'default'}" is not available for this user` }
 }
 
 function denySessionAccess(ctx: any, session: any | null | undefined): boolean {
-  if (ctx.method === 'GET' && ctx.state?.personTaskRead === session?.id) return false
-  if (isPersonSession(session?.id) && ownsPersonSession(ctx.state?.user?.id, session)) return false
-  if (isPrivatePersonSession(session?.id)) { ctx.status = 404; ctx.body = { error: 'Session not found' }; return true }
-  if (!session || canAccessProfile(ctx, session.profile)) return false
-  ctx.status = 403
-  ctx.body = { error: `Profile "${session.profile || 'default'}" is not available for this user` }
+  const denial = sessionAccessError(ctx, session)
+  if (!denial) return false
+  ctx.status = denial.status
+  ctx.body = { error: denial.error }
   return true
 }
 
@@ -222,8 +236,22 @@ function mergeHermesHistorySessions(
   }
 
   const localSessionsById = new Map(localSessions.map(session => [session.id, session]))
+  // Hermes can label a node conversation as api_server. Use the local workflow
+  // identity for authorization even when source filters excluded it from this page.
+  const missing = [...historySessionsById.keys()].filter(id => !localSessionsById.has(id))
+  for (let i = 0; i < missing.length; i += 500) {
+    const includeSessionIds = missing.slice(i, i + 500)
+    for (const item of localListSessions(undefined, 'workflow', includeSessionIds.length, { includeSessionIds })) {
+      localSessionsById.set(item.id, item)
+    }
+  }
   for (const [id, session] of historySessionsById) {
     const localSession = localSessionsById.get(id)
+    if (localSession?.source === 'workflow' && (!canAccessProfile(ctx, localSession.profile)
+      || !canAccessWorkflowSession(ctx.state?.user, localSession))) {
+      historySessionsById.delete(id)
+      continue
+    }
     if (localSession?.is_archived != null) session.is_archived = localSession.is_archived
     session.is_pinned = Number(localSession?.is_pinned || 0)
     session.push_enabled = Number(localSession?.push_enabled || 0) !== 0 ? 1 : 0
@@ -248,6 +276,8 @@ function isProviderAgentSession(session?: { source?: string | null; agent?: stri
     session?.agent === 'pi' ||
     session?.agent === 'grok' ||
     session?.agent === 'opencode' ||
+    session?.agent === 'dsh' ||
+    isPluginAgentId(session?.agent) ||
     (session?.agent === 'cursor' || (session?.agent === 'antigravity' || isNativeCodingAgent(session?.agent))) ||
     Boolean(session?.agent_session_id)
 }
@@ -771,19 +801,19 @@ export async function search(ctx: any) {
     ? undefined
     : listProfileNamesFromDisk().filter(name => !allowedProfiles || allowedProfiles.has(name))
   const pendingDeletedIds = [...getPendingDeletedSessionIds()]
+  const includeArchived = ctx.query.includeArchived === 'true'
   const results = localSearchSessions(profile, q, limit && limit > 0 ? limit : 20, {
     sources: requestedSessionSources(source),
     profiles: searchableProfiles,
-    includeArchived: false,
+    includeArchived,
     excludeSessionIds: pendingDeletedIds,
   })
   const knownProfiles = profile ? null : new Set(searchableProfiles)
-  ctx.body = {
-    results: filterPendingDeletedSessions(filterArchivedSessions(filterByAllowedProfiles(ctx, results).filter(s =>
-      isRequestedSessionSource(source, s.source) &&
-      (!knownProfiles || knownProfiles.has(s.profile || 'default')),
-    ))),
-  }
+  const visible = filterByAllowedProfiles(ctx, results).filter(s =>
+    isRequestedSessionSource(source, s.source) &&
+    (!knownProfiles || knownProfiles.has(s.profile || 'default')),
+  )
+  ctx.body = { results: filterPendingDeletedSessions(includeArchived ? visible : filterArchivedSessions(visible)) }
 }
 
 function personDisplaySession<T extends { id: string; messages?: any[] }>(session: T): T {
@@ -907,7 +937,7 @@ async function resolveSessionPreviewFile(ctx: any, pathValue: unknown) {
 function handleWorkspaceFileError(ctx: any, err: any): void {
   if (err?.handled) return
   const status = Number(err?.status || 0)
-  ctx.status = status >= 400 ? status : err?.code === 'ENOENT' ? 404 : 500
+  ctx.status = status >= 400 ? status : err?.code === 'ENOENT' ? 404 : err?.code === 'EEXIST' ? 409 : 500
   ctx.body = { error: err?.message || 'Failed to access workspace file', code: err?.code || 'workspace_file_error' }
 }
 
@@ -928,9 +958,10 @@ export async function listWorkspaceFiles(ctx: any) {
         return entry
       } catch { return null }
     }))).filter((entry): entry is typeof entries[number] => entry !== null) : entries
-    const mapped = await Promise.all(visibleEntries.map(async entry => {
+    const mapped = (await Promise.all(visibleEntries.map(async entry => {
       const entryFullPath = pathResolve(fullPath, entry.name)
-      const stat = await fsStat(entryFullPath)
+      const stat = await statIfPresent(entryFullPath)
+      if (!stat) return null
       return {
         name: entry.name,
         path: workspaceRelativePath(workspace, entryFullPath),
@@ -939,7 +970,7 @@ export async function listWorkspaceFiles(ctx: any) {
         size: stat.size,
         modTime: stat.mtime.toISOString(),
       }
-    }))
+    }))).filter(entry => entry !== null)
     mapped.sort((a, b) => {
       if (a.isDir !== b.isDir) return a.isDir ? -1 : 1
       return a.name.localeCompare(b.name)
@@ -995,55 +1026,16 @@ export async function diffWorkspaceFile(ctx: any) {
 export async function readWorkspaceFileContent(ctx: any) {
   try {
     const { relativePath, fullPath } = await resolveSessionPreviewFile(ctx, ctx.query.path)
-    const info = await fsStat(fullPath)
-    if (!info.isFile()) {
-      ctx.status = 400
-      ctx.body = { error: 'Not a file', code: 'not_a_file' }
-      return
-    }
-
-    const download = String(ctx.query?.download || '') === '1'
-    const textPreview = String(ctx.query?.text || '') === '1'
-    const descriptor = getFilePreviewDescriptor(relativePath)
-    if (!download && !textPreview && !descriptor) {
-      ctx.status = 415
-      ctx.body = { error: 'File type is not supported for preview', code: 'unsupported_preview' }
-      return
-    }
-    const maxBytes = download ? MAX_DOWNLOAD_SIZE : textPreview ? MAX_EDIT_SIZE : descriptor!.maxBytes
-    if (info.size > maxBytes) {
-      ctx.status = 413
-      ctx.body = {
-        error: download ? 'File too large to download' : 'File too large to preview',
-        code: 'file_too_large',
-      }
-      return
-    }
-
-    const data = await readFile(fullPath)
-    if (data.length > maxBytes) {
-      ctx.status = 413
-      ctx.body = {
-        error: download ? 'File too large to download' : 'File too large to preview',
-        code: 'file_too_large',
-      }
-      return
-    }
-    const headers = buildFileContentHeaders({
-      fileName: relativePath,
-      mime: textPreview ? 'text/plain; charset=utf-8' : descriptor?.mime || 'application/octet-stream',
-      size: data.length,
-      download,
-    })
-    for (const [name, value] of Object.entries(headers)) ctx.set(name, value)
-    ctx.body = data
+    const download = ctx.query?.download === '1'
+    const text = ctx.query?.text === '1'
+    await serveWorkspaceFile(ctx, fullPath, relativePath, download, text)
   } catch (err: any) {
     handleWorkspaceFileError(ctx, err)
   }
 }
 
 export async function writeWorkspaceFile(ctx: any) {
-  const body = ctx.request.body as { path?: unknown; content?: unknown }
+  const body = ctx.request.body as { path?: unknown; content?: unknown; createOnly?: boolean }
   try {
     const { relativePath, fullPath } = await resolveSessionWorkspaceFile(ctx, body?.path)
     if (isSensitivePath(relativePath)) {
@@ -1051,14 +1043,13 @@ export async function writeWorkspaceFile(ctx: any) {
       ctx.body = { error: 'Cannot modify sensitive file', code: 'permission_denied' }
       return
     }
-    const content = typeof body?.content === 'string' ? body.content : ''
-    const data = Buffer.from(content, 'utf-8')
+    const data = fileContent(body?.content)
     if (data.length > MAX_EDIT_SIZE) {
       ctx.status = 413
       ctx.body = { error: 'Content too large', code: 'file_too_large' }
       return
     }
-    await writeFile(fullPath, data)
+    await writeFile(fullPath, data, { flag: body?.createOnly === true ? 'wx' : 'w' })
     ctx.body = { ok: true, path: relativePath }
   } catch (err: any) {
     handleWorkspaceFileError(ctx, err)
@@ -1107,7 +1098,7 @@ export async function renameWorkspaceFile(ctx: any) {
       ctx.body = { error: 'Cannot rename sensitive file', code: 'permission_denied' }
       return
     }
-    await fsRename(oldTarget.fullPath, newTarget.fullPath)
+    await renameWithoutOverwrite(oldTarget.fullPath, newTarget.fullPath)
     ctx.body = { ok: true }
   } catch (err: any) {
     handleWorkspaceFileError(ctx, err)
@@ -1254,6 +1245,7 @@ export async function getHermesSession(ctx: any) {
   // miss messages for Bridge-backed runs, while the local store is the source
   // used by chat rendering and compression.
   const localSession = localGetSessionDetail(ctx.params.id)
+  if (localSession?.source === 'workflow' && denySessionAccess(ctx, localSession)) return
   const localSessionProfile = (localSession?.profile || 'default') as string
   if (localSession && isHermesHistorySessionSource(localSession.source) && (!profile || localSessionProfile === profile)) {
     if (denySessionAccess(ctx, localSession)) return
@@ -1317,6 +1309,7 @@ export async function importHermesSession(ctx: any) {
 
   const existing = localGetSessionDetail(sessionId)
   if (existing) {
+    if (denySessionAccess(ctx, existing)) return
     ctx.body = { ok: true, imported: false, session: existing }
     return
   }
@@ -1540,6 +1533,12 @@ export async function batchRemove(ctx: any) {
       }
       continue
     }
+    if (existing?.source === 'workflow' && (!canAccessWorkflowSession(ctx.state?.user, existing)
+      || !canAccessProfile(ctx, existing.profile) || (target.profile && target.profile !== existing.profile))) {
+      results.failed++
+      results.errors.push({ id, error: 'Workflow session access denied' })
+      continue
+    }
     const targetProfile = target.profile || existing?.profile
     if (targetProfile && !canAccessProfile(ctx, targetProfile)) {
       results.failed++
@@ -1592,7 +1591,10 @@ export async function usageBatch(ctx: any) {
     ctx.body = {}
     return
   }
-  const idList = ids.split(',').filter(Boolean)
+  const idList = ids.split(',').filter(Boolean).filter(id => {
+    const session = localGetSession(id)
+    return !session || (canAccessProfile(ctx, session.profile) && canAccessWorkflowSession(ctx.state?.user, session))
+  })
   ctx.body = getUsageBatch(idList)
 }
 
@@ -1616,6 +1618,10 @@ export async function rename(ctx: any) {
   }
   const existing = localGetSession(ctx.params.id)
   if (denySessionAccess(ctx, existing)) return
+  if (isPersonSession(ctx.params.id)) {
+    const { conversationRename } = await import('./person')
+    return conversationRename(ctx)
+  }
   const ok = localRenameSession(ctx.params.id, title.trim())
   if (!ok) {
     ctx.status = 500
@@ -1626,26 +1632,26 @@ export async function rename(ctx: any) {
 }
 
 export async function archive(ctx: any) {
-  const existing = localGetSession(ctx.params.id)
-  if (!existing) {
-    ctx.status = 404
-    ctx.body = { error: 'Session not found' }
+  const result = archiveSession(ctx.params.id, session => sessionAccessError(ctx, session))
+  if ('error' in result) {
+    ctx.status = result.status
+    ctx.body = { error: result.error }
     return
   }
-  if (denySessionAccess(ctx, existing)) return
-  if (existing.source === 'global_agent') {
-    ctx.status = 400
-    ctx.body = { error: 'Global agent sessions cannot be archived' }
-    return
-  }
-  const ok = localSetSessionArchived(ctx.params.id, true)
-  if (!ok) {
-    ctx.status = 500
-    ctx.body = { error: 'Failed to archive session' }
-    return
-  }
-  publishSessionRemoval(existing, 'archived')
   ctx.body = { ok: true }
+}
+
+export async function batchArchive(ctx: any) {
+  const sessions = ctx.request.body?.sessions
+  if (!Array.isArray(sessions) || !sessions.length || sessions.some(item =>
+    typeof item?.id !== 'string' || !item.id.trim() ||
+    typeof item.profile !== 'string' || !item.profile.trim())) {
+    ctx.status = 400
+    ctx.body = { error: 'Expected a non-empty sessions array with id and profile for each entry' }
+    return
+  }
+  // Check ownership per item so one inaccessible session does not reject the rest.
+  ctx.body = { results: await archiveSessions(sessions, session => sessionAccessError(ctx, session)) }
 }
 
 export async function unarchive(ctx: any) {
@@ -1720,6 +1726,37 @@ export async function setPushEnabled(ctx: any) {
   ctx.body = { ok: true, push_enabled: rawEnabled }
 }
 
+export function setPermissionMode(ctx: any) {
+  if (ctx.state.agentRunCredential) {
+    ctx.status = 403
+    ctx.body = { error: 'An agent cannot change its approval policy' }
+    return
+  }
+  const session = localGetSession(ctx.params.id)
+  if (!session) {
+    ctx.status = 404
+    ctx.body = { error: 'Session not found' }
+    return
+  }
+  if (denySessionAccess(ctx, session)) return
+  if (!isDirectChatPermissionSurface(session.source) || session.bot_type || isPrivatePersonSession(session.id)) {
+    ctx.status = 400
+    ctx.body = { error: 'Permission mode can only be changed for direct chats' }
+    return
+  }
+  const mode = ctx.request.body?.permission_mode
+  const agent = session.agent || (session.source === 'builtin_agent' ? 'ekko-agent' : 'hermes')
+  const supported = isPluginAgentId(agent) ? agentDescriptor(agent)?.permissionModes : builtinAgentPermissionModes(agent)
+  if (!isAgentPermissionMode(mode) || !supported?.includes(mode)) {
+    ctx.status = 400
+    ctx.body = { error: 'Unsupported permission mode for this Agent' }
+    return
+  }
+  localUpdateSession(session.id, { permission_mode: mode })
+  getChatRunServer()?.emitSessionSettingsUpdated(session.id, { permission_mode: mode })
+  ctx.body = { ok: true, permission_mode: mode }
+}
+
 export async function setWorkspace(ctx: any) {
   const { workspace } = ctx.request.body as { workspace?: string }
   if (workspace !== undefined && workspace !== null && typeof workspace !== 'string') {
@@ -1774,7 +1811,6 @@ export async function setCategory(ctx: any) {
 }
 
 type SessionProviderApiMode = 'chat_completions' | 'codex_responses' | 'anthropic_messages'
-const SESSION_REASONING_EFFORTS = new Set(['', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'])
 
 function normalizeSessionApiMode(value: unknown): SessionProviderApiMode | undefined {
   const mode = typeof value === 'string' ? value.trim() : ''
@@ -1783,9 +1819,33 @@ function normalizeSessionApiMode(value: unknown): SessionProviderApiMode | undef
     : undefined
 }
 
+function isGlobalCodingAgentSession(session?: { source?: string | null; agent?: string | null; agent_session_id?: string | null; agent_mode?: string | null; provider?: string | null } | null): boolean {
+  if (!isProviderAgentSession(session)) return false
+  if (session?.agent_mode === 'global') return true
+  if (!session?.agent_mode && session?.provider === 'global') return true
+  return false
+}
+
 export async function setModel(ctx: any) {
-  const { model, provider, apiMode, api_mode } = ctx.request.body as { model?: string; provider?: string; apiMode?: SessionProviderApiMode; api_mode?: SessionProviderApiMode }
-  if (!model || typeof model !== 'string') {
+  const { model, provider, apiMode, api_mode, reasoningEffort, reasoning_effort } = ctx.request.body as { model?: string; provider?: string; apiMode?: SessionProviderApiMode; api_mode?: SessionProviderApiMode; reasoningEffort?: string; reasoning_effort?: string }
+  const { updateSession, getSession, createSession } = await import('../public/sessions')
+  const id = ctx.params.id
+  const existing = getSession(id)
+  if (denySessionAccess(ctx, existing)) return
+  const providerAgentSession = isProviderAgentSession(existing)
+  const isGlobalCodingAgent = isGlobalCodingAgentSession(existing)
+  if (isGlobalCodingAgent) {
+    if (!agentSupportsSessionModelSwitching(existing?.agent)) {
+      ctx.status = 400
+      ctx.body = { error: 'This Agent does not support switching models mid-session' }
+      return
+    }
+    if (typeof model !== 'string') {
+      ctx.status = 400
+      ctx.body = { error: 'model must be a string' }
+      return
+    }
+  } else if (!model || typeof model !== 'string') {
     ctx.status = 400
     ctx.body = { error: 'model is required' }
     return
@@ -1795,15 +1855,20 @@ export async function setModel(ctx: any) {
     ctx.body = { error: 'provider must be a string' }
     return
   }
-  const { updateSession, getSession, createSession } = await import('../public/sessions')
-  const id = ctx.params.id
-  const existing = getSession(id)
-  if (denySessionAccess(ctx, existing)) return
+  const rawEffort = reasoningEffort ?? reasoning_effort
+  if (rawEffort !== undefined) {
+    if (typeof rawEffort !== 'string' || !isSessionReasoningEffort(rawEffort.trim(), existing?.agent, isGlobalCodingAgent)) {
+      ctx.status = 400
+      ctx.body = { error: 'Invalid reasoningEffort' }
+      return
+    }
+  }
   const profile = existing?.profile || requestedProfile(ctx) || 'default'
-  const cleanModel = model.trim()
-  const cleanProvider = (provider || '').trim()
-  const cleanApiMode = normalizeSessionApiMode(apiMode ?? api_mode)
-  const providerAgentSession = isProviderAgentSession(existing)
+  const cleanModel = (model as string).trim()
+  const cleanProvider = isGlobalCodingAgent
+    ? (existing?.provider === 'global' ? 'global' : '')
+    : (typeof provider === 'string' ? provider : '').trim()
+  const cleanApiMode = isGlobalCodingAgent ? '' : normalizeSessionApiMode(apiMode ?? api_mode)
   const workspace = !providerAgentSession
     ? await ensureHermesRunWorkspace(profile, existing?.workspace)
     : undefined
@@ -1812,12 +1877,20 @@ export async function setModel(ctx: any) {
   }
   const updates: Record<string, string> = { model: cleanModel, provider: cleanProvider }
   // A model-only share grant must never overwrite a concurrent reasoning update.
-  if (!ctx.state?.sessionShare) updates.reasoning_effort = ''
-  if (cleanApiMode) updates.api_mode = cleanApiMode
-  else if (providerAgentSession && existing && existing.provider !== cleanProvider) updates.api_mode = ''
+  if (!ctx.state?.sessionShare) {
+    updates.reasoning_effort = typeof rawEffort === 'string' ? rawEffort.trim() : ''
+  }
+  if (isGlobalCodingAgent) {
+    updates.api_mode = ''
+  } else if (cleanApiMode) {
+    updates.api_mode = cleanApiMode
+  } else if (providerAgentSession && existing && existing.provider !== cleanProvider) {
+    updates.api_mode = ''
+  }
   if (!providerAgentSession && existing && !existing.workspace && workspace) updates.workspace = workspace
   if (
     providerAgentSession &&
+    !isGlobalCodingAgent &&
     existing &&
     (existing.model !== cleanModel || existing.provider !== cleanProvider || (cleanApiMode && existing.api_mode !== cleanApiMode))
   ) {
@@ -1825,6 +1898,7 @@ export async function setModel(ctx: any) {
   }
   if (ctx.state?.sessionShare) authorizeSessionShare(ctx.state.sessionShare, 'switchModel', id)
   updateSession(id, updates as any)
+  if (isGlobalCodingAgent && existing?.agent === 'grok') invalidateCodingAgentSessionRuntime(id)
   getChatRunServer()?.emitSessionSettingsUpdated(id, {
     model: cleanModel,
     provider: cleanProvider,
@@ -1846,6 +1920,11 @@ export async function setReasoningEffort(ctx: any) {
     return
   }
   if (denySessionAccess(ctx, existing)) return
+  if (isGlobalCodingAgentSession(existing) && !agentSupportsSessionModelSwitching(existing.agent)) {
+    ctx.status = 400
+    ctx.body = { error: 'This Agent does not support switching models mid-session' }
+    return
+  }
 
   const body = (ctx.request.body || {}) as { reasoningEffort?: unknown; reasoning_effort?: unknown; model?: unknown }
   const rawEffort = body.reasoningEffort ?? body.reasoning_effort
@@ -1855,7 +1934,7 @@ export async function setReasoningEffort(ctx: any) {
     return
   }
   const reasoningEffort = rawEffort.trim()
-  if (!SESSION_REASONING_EFFORTS.has(reasoningEffort)) {
+  if (!isSessionReasoningEffort(reasoningEffort, existing.agent, isGlobalCodingAgentSession(existing))) {
     ctx.status = 400
     ctx.body = { error: 'Invalid reasoningEffort' }
     return
@@ -2140,7 +2219,7 @@ export async function createWorkspaceFolder(ctx: any) {
 
 export async function renameWorkspaceFolder(ctx: any) {
   const { dirname, join } = await import('path')
-  const { rename, stat } = await import('fs/promises')
+  const { stat } = await import('fs/promises')
   const { path, name } = ctx.request.body as { path?: string; name?: string }
   const folderName = String(name || '').trim()
   const currentPath = String(path || '').trim()
@@ -2178,7 +2257,7 @@ export async function renameWorkspaceFolder(ctx: any) {
       ctx.body = { error: 'Path is not a directory' }
       return
     }
-    await fsRename(resolvedCurrent.fullPath, targetPath)
+    await renameWithoutOverwrite(resolvedCurrent.fullPath, targetPath)
     ctx.body = { ok: true }
   } catch (err: any) {
     ctx.status = err?.code === 'EEXIST' ? 409 : err?.code === 'ENOENT' ? 404 : 500
@@ -2310,6 +2389,7 @@ export async function getConversationMessagesPaginated(ctx: any) {
 
   const { getSessionDetailPaginated } = await import('../public/sessions')
   const localResult = getSessionDetailPaginated(ctx.params.id, offset, limit)
+  if (localResult?.session.source === 'workflow' && denySessionAccess(ctx, localResult.session)) return
   const result = localResult && (!profile || localResult.session.profile === profile)
     ? localResult
     : isHermesAgentAvailable()
@@ -2338,6 +2418,7 @@ export async function getConversationMessagesPaginated(ctx: any) {
       model: session.model,
       agent: (session as any).agent,
       agent_mode: (session as any).agent_mode,
+      permission_mode: (session as any).permission_mode || '',
       coding_agent_id: (session as any).coding_agent_id,
       bot_type: (session as any).bot_type,
       workspace: (session as any).workspace || null,

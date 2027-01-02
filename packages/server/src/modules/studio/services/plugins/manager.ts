@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readFile, rm } from 'node:fs/promises'
-import { join, relative, sep, dirname } from 'node:path'
-import type { ApiRequest, HookResult, Json, PluginEvent, PluginHook, PluginIdentity, PluginRecord, PluginSnapshot, ToolResult } from '../../contracts/plugins'
+import { join, relative, sep } from 'node:path'
+import type { ApiRequest, HookResult, Json, PluginEvent, PluginHook, PluginIdentity, PluginPage, PluginRecord, PluginSnapshot, ToolResult } from '../../contracts/plugins'
 import { PluginError, message } from './errors'
 import { installPackage, pluginFile } from './installer'
 import { PluginRuntime, type PluginPorts } from './runtime'
-import { configuration, identifier, json } from './schema'
+import { configuration, identifier, json, manifest } from './schema'
 import { PluginStore, readJson, scopeKey, writeJson, type PluginState } from './store'
 
 function previousVersion(record: PluginRecord): Omit<PluginRecord, 'previous'> {
@@ -27,6 +27,18 @@ export class PluginManager {
   private closing = false
   private ports: PluginPorts
   registeredAgents() { return [...this.runtimes.values()].filter(runtime => packagePresent(runtime.record)).flatMap(runtime => [...runtime.agents.values()]) }
+  compressionSummarizer(): PluginRuntime | undefined {
+    return [...this.runtimes.values()]
+      .filter(runtime => runtime.hasCompressionSummarizer && !runtime.effects.controller.signal.aborted)
+      .sort((a, b) => a.record.manifest.id.localeCompare(b.record.manifest.id))
+      .find(runtime => packagePresent(runtime.record))
+  }
+  httpInterceptors() {
+    return [...this.runtimes.values()].filter(runtime => !runtime.effects.controller.signal.aborted && packagePresent(runtime.record))
+      .flatMap(runtime => [...runtime.http.values()].map(interceptor => ({ runtime, interceptor })))
+      .sort((a, b) => (a.interceptor.priority ?? 0) - (b.interceptor.priority ?? 0)
+        || a.runtime.record.manifest.id.localeCompare(b.runtime.record.manifest.id) || a.interceptor.name.localeCompare(b.interceptor.name))
+  }
   constructor(home: string, ports: PluginPorts) {
     this.store = new PluginStore(home)
     this.ports = { ...ports, emit: (id, event) => { this.publish(id, event, event.audience === 'plugin'); ports.emit(id, event) },
@@ -54,6 +66,7 @@ export class PluginManager {
   }
   private async mount(identity: PluginIdentity, record: PluginRecord): Promise<PluginRuntime> {
     if (!packagePresent(record)) throw missingPackage()
+    manifest(record.manifest)
     this.dependencies(record)
     const runtime = new PluginRuntime(record, { userId: identity.userId, profile: identity.profile }, this.store, this.ports)
     try { await runtime.load(); runtime.activate() } catch (e) { await runtime.close().catch(() => {}); throw e }
@@ -97,10 +110,10 @@ export class PluginManager {
         if (options?.expectedVersion && pkg.manifest.version !== options.expectedVersion) throw new PluginError('Update package version does not match the published release')
         const old = state.records[id]
         if (old && !expectedId) throw new PluginError('Plugin already installed; use Update', 'PLUGIN_EXISTS', 409)
-        const next: PluginRecord = { manifest: pkg.manifest, directory: pkg.directory, source, installedAt: Date.now(), enabled: options?.enabled ?? old?.enabled ?? false,
+        const next: PluginRecord = { manifest: pkg.manifest, directory: pkg.directory, source: pkg.source, installedAt: Date.now(), enabled: options?.enabled ?? old?.enabled ?? false,
           ...(options?.developmentDirectory ? { developmentDirectory: options.developmentDirectory } : {}),
           config: configuration(pkg.manifest.configSchema, old?.config || {}, !!(options?.enabled ?? old?.enabled)), ...(old ? { previous: previousVersion(old) } : {}) }
-        if (source.startsWith('builtin:')) (state.builtinVersions ||= {})[id] = pkg.manifest.version
+        if (pkg.source.startsWith('builtin:')) (state.builtinVersions ||= {})[id] = pkg.manifest.version
         await this.replace(identity, state, id, next)
         return this.snapshot(identity)
       } catch (e) { await pkg.dispose(); throw e }
@@ -132,6 +145,7 @@ export class PluginManager {
       if (old?.enabled) await this.mount(old.runtimeIdentity || identity, old).catch(e => this.errors.set(key, message(e)))
       throw error
     }
+    if (old) await this.pruneReplacedPackages(state, old)
   }
   async update(identity: PluginIdentity, id: string, revision: number, input: { enabled?: boolean; config?: Record<string, Json>; action?: 'reload' | 'rollback' | 'uninstall' | 'stop-development' }): Promise<PluginSnapshot> {
     identifier(id)
@@ -170,6 +184,19 @@ export class PluginManager {
     if (!value) throw new PluginError('Plugin is disabled or unavailable', 'PLUGIN_UNAVAILABLE', 409)
     return value
   }
+  pageScripts(page: PluginPage) {
+    return [...this.runtimes.values()].flatMap(runtime => {
+      if (!runtime.pageScript || runtime.effects.controller.signal.aborted || !packagePresent(runtime.record)) return []
+      const item = runtime.pageScript.describe(page)
+      return item ? [item] : []
+    })
+  }
+  pageScript(identity: PluginIdentity, id: string) {
+    const runtime = this.runtime(identity, id)
+    runtime.require('page.script')
+    if (!runtime.pageScript) throw new PluginError('Page script unavailable')
+    return runtime.pageScript
+  }
   async client(identity: PluginIdentity, id: string): Promise<string> {
     const runtime = this.runtime(identity, id); runtime.require('ui')
     const entry = runtime.record.manifest.client
@@ -182,7 +209,7 @@ export class PluginManager {
     const runtime = this.runtime(identity, id)
     await this.ports.authorize(identity)
     const combined = AbortSignal.any([runtime.effects.controller.signal, ...(signal ? [signal] : [])])
-    return runtime.runContext(identity, combined).api.request(path, options)
+    return runtime.runContext(identity, combined).host.request(path, options)
   }
   async callTool(identity: PluginIdentity, name: string, input: Record<string, Json>, signal?: AbortSignal): Promise<ToolResult> {
     const [id, tool, extra] = name.split('/')
@@ -222,16 +249,27 @@ export class PluginManager {
   private log(id: string, identity: PluginIdentity, level: string, text: string, data?: Json) {
     const file = join(this.store.directory(), 'logs', `${identifier(id)}.json`)
     const entries = readJson<Json[]>(file, () => [])
-    entries.push({ timestamp: Date.now(), level, message: text, identity: json(identity), ...(data === undefined ? {} : { data: json(data) }) })
+    entries.push({ timestamp: Date.now(), level, message: text, identity: json(Object.fromEntries(Object.entries(identity).filter(([, value]) => value !== undefined))), ...(data === undefined ? {} : { data: json(data) }) })
     writeJson(file, entries.slice(-200))
   }
   logs(_identity: PluginIdentity, id: string) { return readJson<Json[]>(join(this.store.directory(), 'logs', `${identifier(id)}.json`), () => []) }
-  async pruneDevelopmentPackage(directory: string): Promise<void> {
+  private async pruneReplacedPackages(state: PluginState, old: PluginRecord): Promise<void> {
     const versions = join(this.store.directory(), 'versions')
-    const parts = relative(versions, directory).split(sep)
-    if (parts.length !== 2 || !/^[a-f0-9-]{36}$/.test(parts[0]) || parts[1] !== 'package') return
-    if (Object.values(this.store.read().records).some(record => record.directory === directory || record.previous?.directory === directory)) return
-    await rm(dirname(directory), { recursive: true, force: true }).catch(() => {})
+    const stageOf = (directory?: string) => {
+      if (!directory) return
+      const [stage, ...parts] = relative(versions, directory).split(sep)
+      if (!/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(stage)) return
+      const path = parts.join('/')
+      if (path === 'package' || /^node_modules\/(?:@[\w.-]+\/)?[\w.-]+$/.test(path)) return stage
+    }
+    const retained = new Set(Object.values(state.records).flatMap(record => [
+      stageOf(record.directory), stageOf(record.previous?.directory),
+    ]))
+    for (const stage of new Set([stageOf(old.directory), stageOf(old.previous?.directory)])) {
+      if (stage && !retained.has(stage)) {
+        await rm(join(versions, stage), { recursive: true, force: true }).catch(() => {})
+      }
+    }
   }
   async close(): Promise<void> {
     this.closing = true

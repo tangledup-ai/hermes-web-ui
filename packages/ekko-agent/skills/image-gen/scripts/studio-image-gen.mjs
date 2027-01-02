@@ -2,7 +2,7 @@
 
 import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { isAbsolute, join } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 
 const HELP = `Usage:
   studio-image-gen.mjs --mode <text|image|edit> --prompt <text> [options]
@@ -61,21 +61,21 @@ function parseArgs(argv) {
   return values
 }
 
+function resolveStudioHome() {
+  const explicit = process.env.HERMES_WEB_UI_HOME?.trim()
+    || process.env.HERMES_WEBUI_STATE_DIR?.trim()
+  if (explicit) return resolve(explicit)
+  return resolve(homedir(), '.hermes-web-ui')
+}
+
 function firstToken() {
   const environmentToken = String(process.env.AUTH_TOKEN || '').trim()
   if (environmentToken) return environmentToken
-  const candidates = [
-    process.env.HERMES_WEB_UI_HOME && join(process.env.HERMES_WEB_UI_HOME, '.token'),
-    process.env.HERMES_WEBUI_STATE_DIR && join(process.env.HERMES_WEBUI_STATE_DIR, '.token'),
-    join(homedir(), '.hermes-web-ui', '.token'),
-  ].filter(Boolean)
-  for (const candidate of [...new Set(candidates)]) {
-    try {
-      const token = readFileSync(candidate, 'utf8').trim()
-      if (token) return token
-    } catch {}
+  try {
+    return readFileSync(join(resolveStudioHome(), '.token'), 'utf8').trim()
+  } catch {
+    return ''
   }
-  return ''
 }
 
 function localAbsolutePath(value, option, mustExist = false) {

@@ -21,6 +21,8 @@ export interface HermesSessionRow {
   agent: string
   agent_mode: string
   agent_preset: string
+  permission_mode?: string
+  project_id?: string | null
   bot_type: string
   agent_session_id: string
   agent_native_session_id: string
@@ -31,6 +33,7 @@ export interface HermesSessionRow {
   api_mode: string
   reasoning_effort: string
   title: string | null
+  title_manually_set?: number
   parent_session_id: string | null
   fork_point_message_id: string | null
   started_at: number
@@ -149,6 +152,8 @@ function mapStoredSessionRow(row: Record<string, unknown>): HermesSessionRow {
     agent: String(row.agent || ''),
     agent_mode: String(row.agent_mode || ''),
     agent_preset: String(row.agent_preset || ''),
+    permission_mode: String(row.permission_mode || ''),
+    project_id: row.project_id == null ? null : String(row.project_id),
     bot_type: String(row.bot_type || ''),
     agent_session_id: String(row.agent_session_id || ''),
     agent_native_session_id: String(row.agent_native_session_id || ''),
@@ -159,6 +164,7 @@ function mapStoredSessionRow(row: Record<string, unknown>): HermesSessionRow {
     api_mode: String(row.api_mode || ''),
     reasoning_effort: String(row.reasoning_effort || ''),
     title,
+    title_manually_set: Number(row.title_manually_set || 0),
     parent_session_id: row.parent_session_id != null ? String(row.parent_session_id) : null,
     fork_point_message_id: row.fork_point_message_id != null ? String(row.fork_point_message_id) : null,
     started_at: Number(row.started_at || 0),
@@ -221,6 +227,8 @@ export function createSession(data: {
   agent?: string
   agent_mode?: string
   agent_preset?: string
+  permission_mode?: string
+  project_id?: string | null
   bot_type?: string
   agent_session_id?: string
   agent_native_session_id?: string
@@ -247,6 +255,8 @@ export function createSession(data: {
       id: data.id, profile: data.profile || 'default', source, agent,
       agent_mode: data.agent_mode || '',
       agent_preset: data.agent_preset || '',
+      permission_mode: data.permission_mode || '',
+      project_id: data.project_id ?? null,
       bot_type: data.bot_type || '',
       agent_session_id: data.agent_session_id || '', agent_native_session_id: data.agent_native_session_id || '',
       studio_user_id: studioUserId,
@@ -264,8 +274,8 @@ export function createSession(data: {
   }
   const db = getDb()!
   db.prepare(
-    `INSERT INTO ${SESSIONS_TABLE} (id, profile, source, agent, agent_mode, agent_preset, bot_type, agent_session_id, agent_native_session_id, user_id, studio_user_id, model, provider, api_mode, reasoning_effort, title, parent_session_id, started_at, last_active, workspace, category_id, push_enabled)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO ${SESSIONS_TABLE} (id, profile, source, agent, agent_mode, agent_preset, permission_mode, bot_type, project_id, agent_session_id, agent_native_session_id, user_id, studio_user_id, model, provider, api_mode, reasoning_effort, title, parent_session_id, started_at, last_active, workspace, category_id, push_enabled)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     data.id,
     data.profile || 'default',
@@ -273,7 +283,9 @@ export function createSession(data: {
     agent,
     data.agent_mode || '',
     data.agent_preset || '',
+    data.permission_mode || '',
     data.bot_type || '',
+    data.project_id ?? null,
     data.agent_session_id || '',
     data.agent_native_session_id || '',
     data.user_id == null ? null : String(data.user_id),
@@ -293,6 +305,34 @@ export function createSession(data: {
   return getSession(data.id)!
 }
 
+// A remote transcript is a fresh local conversation. It must never inherit a
+// remote workspace, execution handle, permissions, or parent session.
+export interface TranscriptMessage {
+  role: 'user' | 'assistant'
+  content: string
+  timestamp: number
+}
+
+export function createSessionFromTranscript(data: { id: string; profile: string; user_id: number; title: string },
+  messages: TranscriptMessage[]) {
+  if (!isSqliteAvailable() || !messages.length) throw new Error('Cannot store transcript')
+  const db = getDb()!
+  db.exec('BEGIN')
+  try {
+    createSession({ ...data, source: 'builtin_agent', agent: 'ekko-agent', agent_mode: 'scoped' })
+    for (const { role, content, timestamp } of messages) {
+      addMessage({ session_id: data.id, role, content, timestamp: timestamp || undefined })
+    }
+    updateSession(data.id, { message_count: messages.length })
+    const session = getSession(data.id)!
+    db.exec('COMMIT')
+    return session
+  } catch (error) {
+    db.exec('ROLLBACK')
+    throw error
+  }
+}
+
 export function createBranchedSession(data: {
   parent_session_id: string
   id: string
@@ -301,6 +341,7 @@ export function createBranchedSession(data: {
   agent?: string
   agent_mode?: string
   agent_preset?: string
+  permission_mode?: string
   agent_session_id?: string
   agent_native_session_id?: string
   user_id?: string | number | null
@@ -348,8 +389,8 @@ export function createBranchedSession(data: {
     ).run(data.ended_at, 'branched', data.parent_session_id)
 
     db.prepare(
-      `INSERT INTO ${SESSIONS_TABLE} (id, profile, source, agent, agent_mode, agent_preset, agent_session_id, agent_native_session_id, user_id, model, provider, api_mode, reasoning_effort, title, parent_session_id, started_at, last_active, workspace, category_id, message_count)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO ${SESSIONS_TABLE} (id, profile, source, agent, agent_mode, agent_preset, permission_mode, agent_session_id, agent_native_session_id, user_id, model, provider, api_mode, reasoning_effort, title, parent_session_id, started_at, last_active, workspace, category_id, message_count)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       data.id,
       data.profile || 'default',
@@ -357,6 +398,7 @@ export function createBranchedSession(data: {
       agent,
       data.agent_mode || '',
       data.agent_preset || '',
+      data.permission_mode || '',
       data.agent_session_id || '',
       data.agent_native_session_id || '',
       data.user_id == null ? null : String(data.user_id),
@@ -558,7 +600,7 @@ export function clearSessionMessages(id: string): number {
 export function renameSession(id: string, title: string): boolean {
   if (!isSqliteAvailable()) return false
   const db = getDb()!
-  const result = db.prepare(`UPDATE ${SESSIONS_TABLE} SET title = ? WHERE id = ?`).run(title, id)
+  const result = db.prepare(`UPDATE ${SESSIONS_TABLE} SET title = ?, title_manually_set = 1 WHERE id = ?`).run(title, id)
   return result.changes > 0
 }
 

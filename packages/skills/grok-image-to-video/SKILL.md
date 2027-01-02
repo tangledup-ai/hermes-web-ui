@@ -83,17 +83,15 @@ Example:
 
 ```bash
 TOKEN="${AUTH_TOKEN:-}"
-if [ -z "$TOKEN" ] && [ -n "${HERMES_WEB_UI_HOME:-}" ] && [ -f "$HERMES_WEB_UI_HOME/.token" ]; then
-  TOKEN="$(cat "$HERMES_WEB_UI_HOME/.token")"
+STUDIO_HOME="${HERMES_WEB_UI_HOME:-${HERMES_WEBUI_STATE_DIR:-}}"
+if [ -z "$STUDIO_HOME" ]; then
+  STUDIO_HOME="$HOME/.hermes-web-ui"
 fi
-if [ -z "$TOKEN" ] && [ -n "${HERMES_WEBUI_STATE_DIR:-}" ] && [ -f "$HERMES_WEBUI_STATE_DIR/.token" ]; then
-  TOKEN="$(cat "$HERMES_WEBUI_STATE_DIR/.token")"
-fi
-if [ -z "$TOKEN" ] && [ -f "$HOME/.hermes-web-ui/.token" ]; then
-  TOKEN="$(cat "$HOME/.hermes-web-ui/.token")"
+if [ -z "$TOKEN" ] && [ -f "$STUDIO_HOME/.token" ]; then
+  TOKEN="$(cat "$STUDIO_HOME/.token")"
 fi
 if [ -z "$TOKEN" ]; then
-  echo "Missing Hermes Web UI token. Check AUTH_TOKEN, HERMES_WEB_UI_HOME, HERMES_WEBUI_STATE_DIR, or ~/.hermes-web-ui/.token." >&2
+  echo "Missing Ekko Studio token. Check AUTH_TOKEN, HERMES_WEB_UI_HOME, HERMES_WEBUI_STATE_DIR, or ~/.hermes-web-ui/.token." >&2
   exit 1
 fi
 

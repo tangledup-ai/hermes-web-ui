@@ -71,7 +71,7 @@ export async function handleEkkoSessionCommand(
       })
       createSession({
         id: sessionId, profile, source: data.session_source === 'global_agent' || data.source === 'global_agent' ? 'global_agent' : 'builtin_agent', agent: 'ekko-agent', agent_mode: 'scoped',
-        model: model.model, provider: model.provider, title: 'Ekko', workspace: data.workspace || undefined,
+        model: model.model, provider: model.provider, title: 'Quant', workspace: data.workspace || undefined,
         user_id: socket.data?.user?.id == null ? undefined : String(socket.data.user.id),
         category_id: data.category_id,
       })

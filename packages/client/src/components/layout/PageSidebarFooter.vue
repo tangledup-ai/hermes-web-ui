@@ -7,6 +7,8 @@ import { useAccountStore } from '@/stores/account'
 import { useAppStore } from '@/stores/hermes/app'
 import ProfileAvatar from '@/components/hermes/profiles/ProfileAvatar.vue'
 import SidebarAccountControls from './SidebarAccountControls.vue'
+import { useNavigationStore } from '@/stores/navigation'
+import { useMobileNavigation } from '@/composables/usePageSidebar'
 import { useNavigationRail } from '@/composables/useNavigationRail'
 
 const props = defineProps<{ collapsed?: boolean; rail?: boolean; horizontal?: boolean }>()
@@ -17,6 +19,8 @@ const { t } = useI18n()
 const accountStore = useAccountStore()
 const appStore = useAppStore()
 const showMenu = ref(false)
+const navigation = useNavigationStore()
+const mobileNavigation = useMobileNavigation()
 const footer = ref<HTMLElement | null>(null)
 const sidebarWidth = ref<number>()
 let sidebarObserver: ResizeObserver | undefined
@@ -49,6 +53,12 @@ watch(hasNavigationRail, () => { showMenu.value = false })
 
 function closeMenu() {
   showMenu.value = false
+}
+
+function openNavigationSettings() {
+  closeMenu()
+  if (mobileNavigation) mobileNavigation.open.value = false
+  navigation.settingsOpen = true
 }
 
 function handleEscape() {
@@ -109,13 +119,15 @@ async function focusMenu() {
         @keydown.esc.stop.prevent="handleEscape"
       >
         <div class="account-menu-heading">
-          <ProfileAvatar :name="accountStore.username || 'default'" :avatar="accountStore.profileAvatar" :size="34" />
-          <div class="account-menu-identity">
-            <span class="account-name" :title="displayName">{{ displayName }}</span>
-            <span class="account-label">{{ t('settings.tabs.account') }}</span>
+          <div class="local-account-row">
+            <ProfileAvatar :name="accountStore.username || 'default'" :avatar="accountStore.profileAvatar" :size="34" />
+            <div class="account-menu-identity">
+              <span class="account-name" :title="displayName">{{ displayName }}</span>
+              <span class="account-label">{{ t('settings.tabs.account') }}</span>
+            </div>
           </div>
         </div>
-        <SidebarAccountControls @open-modal="closeMenu" />
+        <SidebarAccountControls @open-modal="closeMenu" @open-navigation-settings="openNavigationSettings" />
       </section>
     </NPopover>
   </div>
@@ -197,12 +209,18 @@ async function focusMenu() {
 }
 
 .account-menu-heading {
+  display: grid;
+  gap: calc(10px * var(--spacing-scale, 1));
+  padding-block: calc(6px * var(--spacing-scale, 1)) calc(12px * var(--spacing-scale, 1));
+  margin-bottom: 10px;
+  border-bottom: var(--border-width, 1px) solid $border-color;
+}
+
+.local-account-row {
   display: flex;
   align-items: center;
   gap: calc(10px * var(--spacing-scale, 1));
-  padding: calc(8px * var(--spacing-scale, 1)) calc(12px * var(--spacing-scale, 1)) calc(14px * var(--spacing-scale, 1));
-  margin-bottom: 12px;
-  border-bottom: var(--border-width, 1px) solid $border-color;
+  min-width: 0;
 }
 
 .account-menu-identity { display: flex; flex-direction: column; min-width: 0; gap: calc(2px * var(--spacing-scale, 1)); }

@@ -1,7 +1,22 @@
 import type { Context } from 'koa'
-import { agentCheckUpdate, agentDescriptors, agentModels, agentSettings, agentStatus, agentUpgrade, agentRemove, builtinAgentUpdatePolicy, isPluginAgentId } from '../services/agents/registry'
+import {
+  agentCheckUpdate,
+  agentModels,
+  agentSettings,
+  agentStatus,
+  agentUpgrade,
+  agentRemove,
+  builtinAgentUpdatePolicy,
+  isPluginAgentId,
+  pluginAgentCancelLogin,
+  pluginAgentPollLogin,
+  pluginAgentStartLogin,
+  pluginAgentSubmitLoginInput,
+  pluginAgentTelemetry,
+} from '../services/agents/registry'
+import { listAgentStatuses } from '../services/agents/inventory'
 import { getPluginAgentUpdates } from '../services/agents/plugin-update-policy'
-import { resolvePluginIdentity, ensureBuiltinPlugins } from '../services/plugins/host'
+import { resolvePluginIdentity } from '../services/plugins/host'
 import { PluginError } from '../services/plugins/errors'
 import { runMcpCredentials } from '../services/auth/run-mcp-credentials'
 
@@ -12,15 +27,7 @@ function identity(ctx: Context) {
 async function respond(ctx: Context, work: () => unknown | Promise<unknown>) {
   try { ctx.body = await work() } catch (error: any) { ctx.status = error.status || 500; ctx.body = { error: error.message, code: error.code || 'AGENT_ERROR' } }
 }
-export const list = (ctx: Context) => respond(ctx, async () => {
-  const who = identity(ctx)
-  await ensureBuiltinPlugins()
-  const agents = await Promise.all(agentDescriptors().map(async descriptor => {
-    try { const status = await agentStatus(descriptor.id, who); return { ...descriptor, status: { installed: status.installed, version: status.version, source: status.source, error: status.error } } }
-    catch (error) { return { ...descriptor, status: { installed: false, version: '', error: error instanceof Error ? error.message : String(error) } } }
-  }))
-  return { agents }
-})
+export const list = (ctx: Context) => respond(ctx, async () => ({ agents: await listAgentStatuses(identity(ctx)) }))
 export const status = (ctx: Context) => respond(ctx, () => agentStatus(ctx.params.id, identity(ctx)))
 export const models = (ctx: Context) => respond(ctx, () => agentModels(ctx.params.id, identity(ctx), ctx.query.refresh === 'true'))
 export const settings = (ctx: Context) => respond(ctx, () => agentSettings(ctx.params.id, identity(ctx)))
@@ -51,4 +58,22 @@ export const setUpdatePolicy = (ctx: Context) => respond(ctx, () => {
   const enabled = (ctx.request.body as { autoUpdate?: unknown })?.autoUpdate
   if (typeof enabled !== 'boolean') throw new PluginError('autoUpdate must be boolean', 'AGENT_UPDATE_POLICY', 400)
   return isPluginAgentId(ctx.params.id) ? getPluginAgentUpdates().set(ctx.params.id, enabled, who) : builtinAgentUpdatePolicy(ctx.params.id, enabled, true)
+})
+export const telemetry = (ctx: Context) => respond(ctx, () => {
+  const refresh = ctx.query.afterLogin === 'true' ? 'after-login' : ctx.query.refresh === 'true'
+  return pluginAgentTelemetry(ctx.params.id, identity(ctx), refresh)
+})
+export const startLogin = (ctx: Context) => respond(ctx, () => {
+  return pluginAgentStartLogin(ctx.params.id, identity(ctx))
+})
+export const pollLogin = (ctx: Context) => respond(ctx, () => {
+  return pluginAgentPollLogin(ctx.params.id, identity(ctx), String(ctx.params.sessionId || ''))
+})
+export const submitLoginInput = (ctx: Context) => respond(ctx, () => {
+  const value = String((ctx.request.body as { value?: unknown } | undefined)?.value || '').trim()
+  if (!value) throw new PluginError('Input value is required', 'AGENT_LOGIN_INPUT', 400)
+  return pluginAgentSubmitLoginInput(ctx.params.id, identity(ctx), String(ctx.params.sessionId || ''), value)
+})
+export const cancelLogin = (ctx: Context) => respond(ctx, () => {
+  return pluginAgentCancelLogin(ctx.params.id, identity(ctx), String(ctx.params.sessionId || ''))
 })

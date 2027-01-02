@@ -1,6 +1,7 @@
 import { personAcceptanceDetail, getPersonAcceptance } from '../../repositories/person-acceptance-store'
 import { queueBotVerification, automaticAcceptance, consumeAcceptanceDelivery } from './bot-acceptance'
 import { acceptanceFindings } from './acceptance-prompt'
+import { acceptanceDeadlineExpired } from './acceptance-timeout'
 import { personError, personRevision, personText } from '../../contracts/person'
 import type { ContentBlock } from '../../contracts/runs/session'
 import type { PersonExecution, PersonTask, PersonTaskOrigin } from '../../contracts/person'
@@ -14,6 +15,7 @@ import { personRequirements } from '../../contracts/person-flow'
 import { assertPersonTaskActor } from './task-flow'
 import { assertPersonStage, assertPersonStageTask } from '../../repositories/person-stage-store'
 import { personTaskQueue } from './task-queue'
+import { offerPendingBotInput } from './task-safe-insertion'
 import { resolve } from 'node:path'
 
 /** Hidden task conversations are account-owned, never shared by Profile. */
@@ -66,17 +68,20 @@ export async function continuePersonTask(userId: number, taskId: string, body: R
   const key = `task-chat:${personText(body.idempotency_key, 'idempotency_key', 200)}`
   const task = getPersonTask(userId, taskId)
   await validatePersonSelection(userId, JSON.parse(task.selection_json))
-  const replay = replayPersonOperation<{ task: PersonTask; execution: PersonExecution; pending: ReturnType<typeof pendingPersonInputs> }>(userId, key, request)
-  if (replay !== undefined) {
-    // The input was accepted once, but may since have finished or been cancelled
-    // by pause/stop. Return its current receipt instead of a stale "running" one.
-    const execution = getPersonExecution(userId, replay.execution.id)
+  const receipt = (accepted: { task: PersonTask; execution: PersonExecution }) => {
+    // A confirmed steer belongs to the worker that owns the result, including on a retry.
+    const input = getPersonExecution(userId, accepted.execution.id)
+    const execution = input.insertion_phase === 'injected' && accepted.task.execution_id
+      ? getPersonExecution(userId, accepted.task.execution_id) : input
     const current = getPersonTask(userId, taskId)
     return { task: { ...current, running: !!current.running }, execution, pending: pendingPersonInputs(userId, taskId, execution.session_id) }
   }
-  const input = personTaskInput(body.input)
+  const replay = replayPersonOperation<{ task: PersonTask; execution: PersonExecution }>(userId, key, request)
+  if (replay !== undefined) return receipt(replay)
+  const input = manualInput ? manualInput.map(block => ({ ...block })) : personTaskInput(body.input)
+  let worker: PersonExecution | undefined
   const result = personOperation(userId, key, request, () => {
-    assertPersonDeliveryOrigin(userId,origin)
+    assertPersonDeliveryOrigin(userId, origin, taskId)
     const stage = assertPersonStageTask(userId,taskId)
     if (origin?.stage) {
       assertPersonStage(userId,origin.stage,origin.sessionId)
@@ -94,7 +99,7 @@ export async function continuePersonTask(userId: number, taskId: string, body: R
     if(acceptance?.orchestration==='bot_tasks'&&acceptance.state==='repair_required') {
       const report=JSON.parse(acceptance.reason)
       const config=JSON.parse(acceptance.snapshot_json).requirements.acceptance
-      if (automaticAcceptance(acceptance) && (acceptance.deadline<=Date.now() || acceptance.attempt>=config.max_attempts)) throw personError('Acceptance budget exhausted; inspect and explicitly continue',409)
+      if (automaticAcceptance(acceptance) && (acceptanceDeadlineExpired(acceptance.deadline) || acceptance.attempt>=config.max_attempts)) throw personError('Acceptance budget exhausted; inspect and explicitly continue',409)
       const directory=resolve(getPersonExecution(userId,acceptance.execution_id).workspace,'.studio-acceptance',acceptance.execution_id,String(acceptance.attempt))
       input.unshift({type:'text',text:`## Independent review feedback\n\nContinue this same development task and fix the specific defects below. Deliver updated artifacts, paths and development checks. Independent re-verification follows your result.\n\n${acceptanceFindings(report,config,true,directory)}`})
     }
@@ -119,6 +124,12 @@ export async function continuePersonTask(userId: number, taskId: string, body: R
     const automaticRepair=automaticAcceptance(acceptance) && acceptance?.state==='repair_required'
     const execution = enqueuePersonExecution(next, automaticRepair ? getPersonExecution(userId,acceptance.execution_id).occurrence_id : null, input, true, target?.session_id)
     if (manualInput) savePersonManualFollowup(execution.id, manualInput)
+    // Only Bot-authored additions opt in automatically. The task drawer offers both actions.
+    if (origin && !manualInput && execution.state === 'pending' && next.execution_id && !requirements.acceptance?.enabled
+      && !['waiting','cancelling'].includes(next.redirect_state || '')) {
+      worker = getPersonExecution(userId, next.execution_id)
+      personDb().prepare('UPDATE person_executions SET auto_insert_for=? WHERE id=?').run(worker.id, execution.id)
+    }
     if (automaticRepair) {
       consumeAcceptanceDelivery(acceptance.execution_id)
       const verification=personDb().prepare('SELECT verification_execution_id FROM person_acceptance_attempts WHERE execution_id=? AND ordinal=?').get(acceptance.execution_id,acceptance.attempt)
@@ -127,5 +138,9 @@ export async function continuePersonTask(userId: number, taskId: string, body: R
     return { task: { ...getPersonTask(userId, taskId), running: true }, execution, pending: pendingPersonInputs(userId, taskId, execution.session_id) }
   })
   personUpdated(userId)
+  if (worker) {
+    await offerPendingBotInput(worker)
+    return receipt(result)
+  }
   return result
 }

@@ -202,6 +202,8 @@ export const SESSIONS_SCHEMA: Record<string, string> = {
   agent: 'TEXT NOT NULL DEFAULT \'\'',
   agent_mode: 'TEXT NOT NULL DEFAULT \'\'',
   agent_preset: 'TEXT NOT NULL DEFAULT \'\'',
+  permission_mode: 'TEXT NOT NULL DEFAULT \'\'',
+  project_id: 'TEXT',
   bot_type: 'TEXT NOT NULL DEFAULT \'\'',
   agent_session_id: 'TEXT NOT NULL DEFAULT \'\'',
   agent_native_session_id: 'TEXT NOT NULL DEFAULT \'\'',
@@ -212,6 +214,7 @@ export const SESSIONS_SCHEMA: Record<string, string> = {
   api_mode: 'TEXT NOT NULL DEFAULT \'\'',
   reasoning_effort: 'TEXT NOT NULL DEFAULT \'\'',
   title: 'TEXT',
+  title_manually_set: 'INTEGER NOT NULL DEFAULT 0',
   parent_session_id: 'TEXT',
   fork_point_message_id: 'TEXT',
   started_at: 'INTEGER NOT NULL',
@@ -396,6 +399,7 @@ export const WORKFLOWS_SCHEMA: Record<string, string> = {
   id: 'TEXT PRIMARY KEY',
   name: 'TEXT NOT NULL',
   profile: "TEXT NOT NULL DEFAULT 'default'",
+  profile_owner_id: 'INTEGER',
   workspace: 'TEXT',
   nodes_json: "TEXT NOT NULL DEFAULT '[]'",
   edges_json: "TEXT NOT NULL DEFAULT '[]'",
@@ -624,6 +628,13 @@ export const USER_PROFILES_INDEXES = {
 }
 
 export const USER_THEMES_TABLE = 'user_themes'
+export const USER_NAVIGATION_TABLE = 'user_navigation'
+export const USER_NAVIGATION_SCHEMA: Record<string, string> = {
+  user_id: 'INTEGER PRIMARY KEY',
+  items_json: "TEXT NOT NULL DEFAULT '[]'",
+  schema_version: 'INTEGER NOT NULL DEFAULT 0',
+  updated_at: 'INTEGER NOT NULL',
+}
 export const USER_THEME_PRESETS_TABLE = 'user_theme_presets'
 
 export const USER_THEME_PRESETS_SCHEMA: Record<string, string> = {
@@ -728,6 +739,8 @@ export const APP_CONNECTIONS_SCHEMA: Record<string, string> = {
   cloud_user_id: 'INTEGER NOT NULL DEFAULT 0',
   token_hash: "TEXT NOT NULL DEFAULT ''",
   token_expires_at: 'INTEGER NOT NULL DEFAULT 0',
+  previous_token_hash: "TEXT NOT NULL DEFAULT ''",
+  previous_token_expires_at: 'INTEGER NOT NULL DEFAULT 0',
   last_connected_at: 'INTEGER NOT NULL DEFAULT 0',
   revoked_at: 'INTEGER',
   cloud_revocation_pending: 'INTEGER NOT NULL DEFAULT 0',
@@ -2074,6 +2087,7 @@ export function initAllHermesTables(): void {
       indexes: USER_PROFILES_INDEXES,
     })
     syncTable(USER_THEMES_TABLE, USER_THEMES_SCHEMA)
+    syncTable(USER_NAVIGATION_TABLE, USER_NAVIGATION_SCHEMA)
     syncTable(USER_THEME_PRESETS_TABLE, USER_THEME_PRESETS_SCHEMA, {
       indexes: { idx_user_theme_presets_user: 'CREATE INDEX IF NOT EXISTS idx_user_theme_presets_user ON user_theme_presets(user_id)' },
     })

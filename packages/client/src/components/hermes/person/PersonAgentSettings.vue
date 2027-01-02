@@ -18,7 +18,7 @@ import NativeCodingAgentModelFields from '@/components/hermes/models/NativeCodin
 
 const props = defineProps<{ agents: PersonAgentPreset[]; saving: boolean; saveError?: string }>()
 const emit = defineEmits<{ save: [agents: PersonAgentPreset[]] }>()
-const { t, te } = useI18n()
+const { t } = useI18n()
 const draft = ref<PersonAgentPreset[]>([])
 const groups = ref<Array<AvailableModelGroup & { profile: string }>>([])
 const resourceProfiles = ref<string[]>([])
@@ -44,10 +44,15 @@ function groupsFor(agent: PersonAgentPreset) {
       || !['bedrock_converse', 'codex_app_server'].includes(group.api_mode_by_model?.[model] || group.api_mode || '')) }))
 }
 function efforts(agent: PersonAgentPreset) {
-  return agentReasoningEffortOptions([{ label: t('chat.reasoningEffort.options.none'), value: '' }, ...modelReasoningEfforts(groupsFor(agent), agent.selection.provider, agent.selection.model)
-    .map(value => ({ label: t(`chat.reasoningEffort.options.${value}`), value }))])
+  return agentReasoningEffortOptions([{ label: t('chat.reasoningEffort.emptyLabel'), value: '' }, ...modelReasoningEfforts(groupsFor(agent), agent.selection.provider, agent.selection.model)
+    .map(value => ({ label: value, value }))])
 }
 function resetModel(agent: PersonAgentPreset) { agent.selection.provider = ''; agent.selection.model = ''; agent.selection.apiMode = undefined; agent.selection.reasoningEffort = '' }
+function selectModel(agent: PersonAgentPreset, selection: Pick<PersonAgentPreset['selection'], 'provider' | 'model' | 'apiMode'>) {
+  const changed = agent.selection.provider !== selection.provider || agent.selection.model !== selection.model
+  Object.assign(agent.selection, selection)
+  if (changed) agent.selection.reasoningEffort = ''
+}
 function changeRuntime(agent: PersonAgentPreset, runtime: string) {
   agent.selection.runtime = runtime
   agent.selection.mode = isGlobalOnlyCodingAgent(runtime) ? 'global' : 'scoped'
@@ -66,10 +71,7 @@ function cancelEdit() {
 }
 function avatar(runtime: string) { return chatSessionAgentAvatar({ agent: runtime }) }
 function reasoningLabel(agent: PersonAgentPreset) {
-  const value = agent.selection.reasoningEffort?.trim()
-  if (!value) return t('chat.reasoningEffort.defaultLabel')
-  const key = `chat.reasoningEffort.options.${value}`
-  return te(key) ? t(key) : value
+  return agent.selection.reasoningEffort || t('chat.reasoningEffort.defaultLabel')
 }
 function save() {
   if (valid.value && !props.saving && !error.value) emit('save', draft.value.map(agent => ({ ...agent,
@@ -113,8 +115,8 @@ onMounted(async () => {
         </label>
         <template v-if="editingAgent.selection.mode === 'scoped'">
           <label>{{ t('person.chooseModel') }}<ScopedModelSelector :provider="editingAgent.selection.provider" :model="editingAgent.selection.model" :groups="groupsFor(editingAgent)" :disabled="saving || !editingAgent.selection.runtime"
-            :select-protocol="editingAgent.selection.runtime !== 'hermes'" :api-mode="editingAgent.selection.apiMode"
-            @select="Object.assign(editingAgent.selection, $event, { reasoningEffort: '' })" /></label>
+            :select-protocol="editingAgent.selection.runtime !== 'hermes'" inherit-api-mode :api-mode="editingAgent.selection.apiMode"
+            @select="selectModel(editingAgent, $event)" /></label>
           <label>{{ t('chat.reasoningEffort.tooltip') }}<NSelect :value="agentReasoningEffortValue(editingAgent.selection.reasoningEffort, efforts(editingAgent))" @update:value="editingAgent.selection.reasoningEffort = $event" :options="efforts(editingAgent)" :disabled="saving || !editingAgent.selection.model" :aria-label="t('chat.reasoningEffort.tooltip')" /></label>
         </template>
         <template v-else>

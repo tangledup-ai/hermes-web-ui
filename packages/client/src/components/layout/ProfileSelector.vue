@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { NSpin, NButton, NModal, useMessage } from 'naive-ui'
+import { useRouter } from 'vue-router'
+import { useChatStore } from '@/stores/hermes/chat'
 import { useProfilesStore } from '@/stores/hermes/profiles'
 import {
   fetchProfileRuntimeStatusesWithMeta,
@@ -11,6 +13,7 @@ import {
   type ProfileRuntimeStatus,
 } from '@/api/hermes/profiles'
 import ProfileAvatarView from '@/components/hermes/profiles/ProfileAvatar.vue'
+import { hermesIssueKeys, hermesUnavailableKey } from '@/utils/hermes-runtime'
 import { useI18n } from 'vue-i18n'
 
 const emit = defineEmits<{
@@ -20,6 +23,7 @@ const emit = defineEmits<{
 const { t } = useI18n()
 const message = useMessage()
 const profilesStore = useProfilesStore()
+const router = useRouter()
 
 const activeName = computed(() => profilesStore.activeProfileName ?? '')
 const displayName = computed(() => activeName.value || 'default')
@@ -35,6 +39,11 @@ const gatewayRestarting = ref<Record<string, boolean>>({})
 const profileRestarting = ref<Record<string, boolean>>({})
 const profileSwitching = ref<Record<string, boolean>>({})
 const statusByProfile = computed(() => new Map(runtimeStatuses.value.map(status => [status.profile, status])))
+const profileRows = computed(() => profilesStore.profiles.map(profile => {
+  const status = statusByProfile.value.get(profile.name)
+  const unavailableKey = hermesUnavailableKey(status?.bridge)
+  return { profile, status, unavailableKey }
+}))
 let runtimeRefreshToken = 0
 
 function setProfileModalShow(show: boolean) {
@@ -64,6 +73,11 @@ async function loadRuntimeStatuses(options: { background?: boolean } = {}): Prom
 
 function openProfileModal() {
   setProfileModalShow(true)
+  refreshRuntimeStatuses()
+}
+
+function refreshRuntimeStatuses() {
+  runtimeStatuses.value = []
   void loadRuntimeStatuses().then((refreshing) => {
     if (refreshing) scheduleRuntimeStatusPoll()
   })
@@ -155,9 +169,21 @@ function gatewayStatusText(running?: boolean) {
   return running ? t('profiles.runtime.running') : t('profiles.runtime.stopped')
 }
 
-function bridgeStatusText(running?: boolean) {
+function bridgeStatusText(bridge?: ProfileRuntimeStatus['bridge']) {
+  if (bridge?.reachable === false) return t('profiles.runtime.bridgeUnreachable')
+  const running = bridge?.running
   if (running == null) return t('profiles.runtime.checking')
   return running ? t('profiles.runtime.active') : t('profiles.runtime.idle')
+}
+
+function restartFailed(err: any, fallback: string) {
+  if (Object.hasOwn(hermesIssueKeys, err?.code)) {
+    message.error(t(hermesIssueKeys[err.code as keyof typeof hermesIssueKeys]))
+    // The runtime can disappear while the modal is open.
+    refreshRuntimeStatuses()
+  } else {
+    message.error(err?.message || t(fallback))
+  }
 }
 
 async function handleRestartGateway(name: string) {
@@ -172,7 +198,7 @@ async function handleRestartGateway(name: string) {
     }
     message.success(t('profiles.runtime.gatewayRestarted', { name }))
   } catch (err: any) {
-    message.error(err?.message || t('profiles.runtime.gatewayRestartFailed'))
+    restartFailed(err, 'profiles.runtime.gatewayRestartFailed')
   } finally {
     gatewayRestarting.value = { ...gatewayRestarting.value, [name]: false }
   }
@@ -187,7 +213,7 @@ async function handleRestartProfile(name: string) {
     ))
     message.success(t('profiles.runtime.profileRestarted', { name }))
   } catch (err: any) {
-    message.error(err?.message || t('profiles.runtime.profileRestartFailed'))
+    restartFailed(err, 'profiles.runtime.profileRestartFailed')
   } finally {
     profileRestarting.value = { ...profileRestarting.value, [name]: false }
   }
@@ -200,6 +226,19 @@ async function handleSwitchProfile(name: string) {
     const ok = await profilesStore.switchProfile(name)
     if (!ok) throw new Error(t('profiles.switchFailed'))
     message.success(t('profiles.switchSuccess', { name }))
+    useChatStore().setSessionProfileFilter(name)
+    // Drop the previous session and any ?profile= override before the full reload.
+    // Use the router's history so hash routes and deployment prefixes are preserved.
+    const route = router.currentRoute.value
+    if (route.name === 'hermes.session' || route.name === 'hermes.chat') {
+      router.options.history.replace(router.resolve({ name: 'hermes.chat' }).fullPath)
+    } else if (route.name === 'hermes.globalAgentSession' || route.name === 'hermes.globalAgent') {
+      router.options.history.replace(router.resolve({ name: 'hermes.globalAgent' }).fullPath)
+    } else if (route.name === 'hermes.groupChat' || route.name === 'hermes.groupChatRoom' || route.name === 'hermes.workflow') {
+      const query = { ...route.query }
+      delete query.profile
+      router.options.history.replace(router.resolve({ path: route.path, query, hash: route.hash }).fullPath)
+    }
     window.location.reload()
   } catch (err: any) {
     message.error(err?.message || t('profiles.switchFailed'))
@@ -243,7 +282,7 @@ onMounted(() => {
       <NSpin :show="runtimeLoading" size="small">
         <div class="profile-runtime-list">
           <div
-            v-for="profile in profilesStore.profiles"
+            v-for="{ profile, status, unavailableKey } in profileRows"
             :key="profile.name"
             class="profile-runtime-item"
             :class="{ active: profile.name === displayName }"
@@ -255,27 +294,29 @@ onMounted(() => {
                   <span class="profile-runtime-name">{{ profile.name }}</span>
                   <span v-if="profile.name === displayName" class="active-badge">{{ t('profiles.runtime.activeTag') }}</span>
                 </div>
-                <div class="runtime-status-grid">
+                <div v-if="unavailableKey" class="runtime-detail">{{ t(unavailableKey) }}</div>
+                <div v-else class="runtime-status-grid">
                   <div class="runtime-row compact">
                     <span class="runtime-label">{{ t('profiles.runtime.bridgeWorker') }}</span>
-                    <span class="runtime-value" :class="{ running: statusByProfile.get(profile.name)?.bridge.running }">
+                    <span class="runtime-value" :class="{ running: status?.bridge.running }">
                       <span class="runtime-dot" />
-                      {{ bridgeStatusText(statusByProfile.get(profile.name)?.bridge.running) }}
+                      {{ bridgeStatusText(status?.bridge) }}
                     </span>
                   </div>
                   <div class="runtime-row compact">
                     <span class="runtime-label">{{ t('profiles.runtime.gateway') }}</span>
-                    <span class="runtime-value" :class="{ running: statusByProfile.get(profile.name)?.gateway.running }">
+                    <span class="runtime-value" :class="{ running: status?.gateway.running }">
                       <span class="runtime-dot" />
-                      {{ gatewayStatusText(statusByProfile.get(profile.name)?.gateway.running) }}
+                      {{ gatewayStatusText(status?.gateway.running) }}
                     </span>
                   </div>
                 </div>
+                <div v-if="status?.bridge.error" class="runtime-detail">{{ status.bridge.error }}</div>
                 <div
-                  v-if="!statusByProfile.get(profile.name)?.gateway.running && (statusByProfile.get(profile.name)?.gateway.diagnostics?.reason || statusByProfile.get(profile.name)?.gateway.error)"
+                  v-if="!status?.gateway.running && (status?.gateway.diagnostics?.reason || status?.gateway.error)"
                   class="runtime-detail"
                 >
-                  {{ statusByProfile.get(profile.name)?.gateway.diagnostics?.reason || statusByProfile.get(profile.name)?.gateway.error }}
+                  {{ status?.gateway.diagnostics?.reason || status?.gateway.error }}
                 </div>
               </div>
             </div>
@@ -290,6 +331,7 @@ onMounted(() => {
               <NButton
                 size="small"
                 type="primary"
+                :disabled="!status || !!unavailableKey"
                 :loading="gatewayRestarting[profile.name]"
                 @click="handleRestartGateway(profile.name)"
               >
@@ -298,6 +340,7 @@ onMounted(() => {
               <NButton
                 size="small"
                 type="primary"
+                :disabled="!status || !!unavailableKey || status.bridge.reachable === false"
                 :loading="profileRestarting[profile.name]"
                 @click="handleRestartProfile(profile.name)"
               >

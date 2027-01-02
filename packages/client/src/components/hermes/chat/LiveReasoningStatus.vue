@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vPageNode } from '@/plugins/page-nodes'
 import { useReducedMotion } from '@/composables/useReducedMotion'
 import { deploymentUrl } from '@/utils/deployment-url'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
@@ -84,7 +85,7 @@ onBeforeUnmount(() => cancelAnimationFrame(scrollFrame))
 
 <template>
   <div class="live-reasoning-status">
-    <div class="thinking-status">
+    <div class="thinking-status" v-page-node="() => ({ kind: 'activity', key: reasoningId ?? 'activity', text: (activityLabel || t('chat.thinkingInProgress')) + ' · ' + elapsed })">
       <img
         :key="avatarSrc"
         :src="avatarSrc"
@@ -106,6 +107,7 @@ onBeforeUnmount(() => cancelAnimationFrame(scrollFrame))
     <div
       v-if="!hideReasoning"
       class="live-reasoning-detail"
+      v-page-node="() => ({ kind: 'reasoning', key: reasoningId ?? 'live', text: reasoning })"
       :class="{ 'is-empty': !reasoningLine }"
       :data-reasoning-id="reasoningId"
     >

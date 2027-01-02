@@ -26,7 +26,16 @@ test('keeps the new-chat carousel interactive without an idle DOM animation loop
   })
   expect(idleStyleWrites).toBe(0)
 
+  const slot = hermes.locator('..')
+  await hermes.hover({ position: { x: 25, y: 35 } })
+  await expect(slot).toHaveClass(/tracking/)
+  await expect(hermes).toHaveCSS('transform', /matrix3d/)
+  await page.mouse.move(1, 1)
+  await expect(slot).not.toHaveClass(/tracking/)
+
   await page.emulateMedia({ reducedMotion: 'reduce' })
+  await hermes.hover()
+  await expect(slot).not.toHaveClass(/tracking/)
   await expect.poll(animationCount).toBe(0)
   await hermes.press('ArrowRight')
   const ekko = carousel.getByRole('button', { name: 'Ekko', pressed: true })

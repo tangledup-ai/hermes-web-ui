@@ -1,5 +1,5 @@
 import type { Json, PluginManifest, Schema } from '../../contracts/plugins'
-import { PLUGIN_ICON_PATHS } from '../../contracts/plugins'
+import { PLUGIN_ICON_PATHS, PLUGIN_PERMISSIONS, assertJson, validatePluginI18n } from '../../../../../../plugin-sdk/src'
 import { PluginError } from './errors'
 import { validateDetails, validateIcon } from './manifest-details'
 
@@ -8,18 +8,38 @@ export function identifier(value: unknown, label = 'identifier'): string {
   return value
 }
 export function json(value: unknown): Json {
+  try { assertJson(value) } catch (error) { throw new PluginError(error instanceof Error ? error.message : 'Invalid JSON data', 'PLUGIN_SCHEMA') }
   const encoded = JSON.stringify(value)
   if (!encoded || Buffer.byteLength(encoded) > 2_000_000) throw new PluginError('Plugin value exceeds the JSON size limit')
   return JSON.parse(encoded)
 }
 export function validateSchema(schema: Schema, depth = 0): void {
+  if (depth === 0) json(schema)
   if (depth > 32 || !schema || !['object', 'array', 'string', 'number', 'integer', 'boolean', 'null'].includes(schema.type)) throw new PluginError('Invalid schema')
   if (depth === 0 && schema.type !== 'object') throw new PluginError('Root schema must be an object')
   const allowed = new Set(['type', 'title', 'description', 'properties', 'required', 'additionalProperties', 'items', 'enum', 'default', 'minimum', 'maximum', 'minLength', 'maxLength', 'maxItems', 'secret'])
   for (const key of Object.keys(schema)) if (!allowed.has(key)) throw new PluginError(`Unsupported schema keyword: ${key}`)
+  for (const key of ['title', 'description'] as const) if (schema[key] !== undefined && typeof schema[key] !== 'string') throw new PluginError(`Schema ${key} must be a string`)
+  for (const key of ['secret', 'additionalProperties'] as const) if (schema[key] !== undefined && typeof schema[key] !== 'boolean') throw new PluginError(`Schema ${key} must be a boolean`)
+  if (schema.properties !== undefined && (!schema.properties || typeof schema.properties !== 'object' || Array.isArray(schema.properties))) throw new PluginError('Schema properties must be an object')
+  if (schema.type !== 'object' && (schema.properties !== undefined || schema.required !== undefined || schema.additionalProperties !== undefined)) throw new PluginError('Object schema keywords require object type')
+  if (schema.items !== undefined && schema.type !== 'array') throw new PluginError('Schema items requires array type')
   for (const field of Object.values(schema.properties || {})) validateSchema(field, depth + 1)
   if (schema.items) validateSchema(schema.items, depth + 1)
-  if (schema.required && (!Array.isArray(schema.required) || schema.required.some(key => typeof key !== 'string' || !schema.properties?.[key]))) throw new PluginError('Required fields must be declared in properties')
+  if (schema.required !== undefined && (!Array.isArray(schema.required) || schema.required.some(key => typeof key !== 'string' || !Object.hasOwn(schema.properties || {}, key)))) throw new PluginError('Required fields must be declared in properties')
+  for (const key of ['minimum', 'maximum', 'minLength', 'maxLength', 'maxItems'] as const) {
+    const value = schema[key]
+    if (value === undefined) continue
+    const numeric = key === 'minimum' || key === 'maximum'
+    if (!Number.isFinite(value) || !numeric && (!Number.isSafeInteger(value) || value < 0)) throw new PluginError(`Invalid schema ${key}`)
+    if (numeric && !['number', 'integer'].includes(schema.type) || key.endsWith('Length') && schema.type !== 'string' || key === 'maxItems' && schema.type !== 'array') throw new PluginError(`Schema ${key} does not apply to ${schema.type}`)
+  }
+  if (schema.minimum !== undefined && schema.maximum !== undefined && schema.minimum > schema.maximum || schema.minLength !== undefined && schema.maxLength !== undefined && schema.minLength > schema.maxLength) throw new PluginError('Schema limits are inverted')
+  if (schema.enum !== undefined) {
+    if (!Array.isArray(schema.enum) || !schema.enum.length) throw new PluginError('Schema enum must be a nonempty array')
+    for (const value of schema.enum) validate({ ...schema, enum: undefined }, value, 'schema.enum')
+  }
+  if (schema.default !== undefined) validate(schema, schema.default, 'schema.default')
 }
 export function validate(schema: Schema, value: unknown, path = 'input', depth = 0): void {
   if (depth > 32) throw new PluginError(`${path}: schema nesting limit exceeded`)
@@ -64,20 +84,32 @@ export function manifest(value: unknown): PluginManifest {
   identifier(m.id, 'plugin id')
   if (typeof m.name !== 'string' || !m.name.trim() || m.name.length > 160) throw new PluginError('Plugin name is required')
   if (!/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(m.version || '')) throw new PluginError('Plugin requires an exact semantic version')
+  if ('capabilities' in m) throw new PluginError('SDK v1 uses permissions, not capabilities', 'PLUGIN_INCOMPATIBLE', 422)
   if (m.apiVersion !== 1) throw new PluginError('Unsupported plugin API version', 'PLUGIN_INCOMPATIBLE', 422)
   validateDetails(m)
   if (!m.server && !m.client) throw new PluginError('Plugin requires a server or client entry')
   for (const entry of [m.server, m.client].filter(Boolean)) {
     if (typeof entry !== 'string' || !/^[\w./-]+\.(?:mjs|js)$/.test(entry) || entry.startsWith('/') || entry.split('/').some(part => part === '..')) throw new PluginError('Plugin entries must be relative, compiled JavaScript files')
   }
-  const capabilities = ['api.read', 'api.write', 'tools', 'commands', 'events', 'hooks', 'automation', 'ui', 'storage.client', 'agents']
-  if (!Array.isArray(m.capabilities) || m.capabilities.some(item => !capabilities.includes(item))) throw new PluginError('Invalid plugin capabilities')
+  if (!Array.isArray(m.permissions) || m.permissions.some(item => !(PLUGIN_PERMISSIONS as readonly string[]).includes(item))) throw new PluginError('Invalid plugin permissions')
+  if (m.pageScript !== undefined || m.permissions.includes('page.script')) {
+    const p = m.pageScript
+    if (p && typeof p === 'object' && 'mode' in p)
+      throw new PluginError('Remove pageScript.mode and export mountPage from the client module')
+    if (!p || p.protocol !== 1
+      || Object.keys(p).some(key => !['protocol', 'pages', 'targets'].includes(key))
+      || !m.client || !m.permissions.includes('page.script')) throw new PluginError('Invalid page script declaration')
+    for (const [list, allowed] of [[p.pages, ['chat', 'history']], [p.targets, ['activity', 'reasoning', 'tool']]] as const) {
+      if (!Array.isArray(list) || !list.length || new Set(list).size !== list.length
+        || !list.every(value => (allowed as readonly string[]).includes(value))) throw new PluginError('Invalid page script scope')
+    }
+  }
   if (m.mcp !== undefined) {
     if (!m.mcp || typeof m.mcp !== 'object' || Array.isArray(m.mcp) || Object.keys(m.mcp).some(key => key !== 'name')
       || typeof m.mcp.name !== 'string' || !/^[a-z][a-z0-9_-]{0,63}$/.test(m.mcp.name)
       || ['constructor', 'prototype', '__proto__'].includes(m.mcp.name)) throw new PluginError('Plugin MCP name must start with a lowercase letter and contain up to 64 lowercase letters, digits, underscores or hyphens')
     if (m.mcp.name !== 'ekko-studio-plugins' && /^(?:(?:ekko|hermes)-studio(?:-|$)|hermes-web-ui(?:-|$))/.test(m.mcp.name)) throw new PluginError('Plugin MCP name is reserved by Studio')
-    if (!m.capabilities.includes('tools')) throw new PluginError('Plugin MCP configuration requires the tools capability')
+    if (!m.permissions.includes('tools')) throw new PluginError('Plugin MCP configuration requires the tools capability')
   }
   if (m.configSchema) validateSchema(m.configSchema)
   const ids = new Set<string>()
@@ -91,7 +123,7 @@ export function manifest(value: unknown): PluginManifest {
       if (!view.icon || !Object.hasOwn(PLUGIN_ICON_PATHS, view.icon)) throw new PluginError('Plugin configuration sidebar pages require a named icon')
     } else if (view.icon !== undefined && !Object.hasOwn(PLUGIN_ICON_PATHS, view.icon)) validateIcon(view.icon)
     ids.add(view.id)
-    if (!m.client || !m.capabilities.includes('ui')) throw new PluginError('Views require a client entry and ui capability')
+    if (!m.client || !m.permissions.includes('ui')) throw new PluginError('Views require a client entry and ui capability')
   }
   if (m.navigation !== undefined) {
     if (!m.navigation || typeof m.navigation !== 'object' || Array.isArray(m.navigation) || Object.keys(m.navigation).some(key => !['main', 'settings'].includes(key))) throw new PluginError('Invalid plugin navigation')
@@ -107,7 +139,6 @@ export function manifest(value: unknown): PluginManifest {
         if (entry.order !== undefined && (!Number.isSafeInteger(entry.order) || Math.abs(entry.order) > 10000)) throw new PluginError('Invalid plugin navigation order')
         if (typeof entry.icon !== 'string' || !entry.icon) throw new PluginError('Plugin navigation requires an explicit icon')
         if (!Object.hasOwn(PLUGIN_ICON_PATHS, entry.icon)) {
-          if (slot === 'settings') throw new PluginError('Settings navigation requires a named icon; images are not supported')
           validateIcon(entry.icon)
         }
         targets.add(entry.viewId)
@@ -123,6 +154,7 @@ export function manifest(value: unknown): PluginManifest {
     identifier(name)
     if (!/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(version)) throw new PluginError('Plugin dependencies require exact versions')
   }
+  try { validatePluginI18n(m) } catch (error) { throw new PluginError(error instanceof Error ? error.message : String(error)) }
   return m
 }
 export function configuration(schema: Schema | undefined, input: Record<string, Json>, complete = true): Record<string, Json> {

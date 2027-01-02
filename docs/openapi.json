@@ -3,7 +3,7 @@
   "info": {
     "title": "Ekko Studio API",
     "description": "Ekko Studio API — chat sessions, scheduled jobs, platform channels, model management, skills, memory, logs, file browser, group chat, and terminal.",
-    "version": "0.8.21"
+    "version": "0.8.50"
   },
   "servers": [
     {
@@ -51,6 +51,10 @@
     {
       "name": "Person",
       "description": "Account-owned assistant, independent memory, task execution, decisions and durable schedules"
+    },
+    {
+      "name": "Studio Devices",
+      "description": "Local Desktop access to connected Studio sessions"
     },
     {
       "name": "Desktop Browser",
@@ -267,6 +271,10 @@
     {
       "name": "Theme",
       "description": "Per-user appearance settings and background image"
+    },
+    {
+      "name": "Navigation",
+      "description": "Per-user navigation entries, ordering and explicit plugin opt-in"
     },
     {
       "name": "Announcements",
@@ -680,6 +688,50 @@
                     "type": "string"
                   }
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/app-token/refresh": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Create refresh",
+        "description": "POST /api/auth/app-token/refresh",
+        "operationId": "appTokenRefresh",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "token"
+                ]
               }
             }
           }
@@ -1292,6 +1344,32 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          }
+        }
+      }
+    },
+    "/api/auth/private-network": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Get private-network",
+        "description": "GET /api/auth/private-network",
+        "operationId": "privateNetworkAccess",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
           }
         }
       }
@@ -3552,6 +3630,128 @@
         }
       }
     },
+    "/api/coding-agents/login/{sessionId}": {
+      "get": {
+        "tags": [
+          "Coding Agents"
+        ],
+        "summary": "Get :sessionId",
+        "description": "GET /api/coding-agents/login/:sessionId",
+        "operationId": "pollLogin",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Coding Agents"
+        ],
+        "summary": "Delete :sessionId",
+        "description": "DELETE /api/coding-agents/login/:sessionId",
+        "operationId": "cancelLogin",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/coding-agents/login/{sessionId}/input": {
+      "post": {
+        "tags": [
+          "Coding Agents"
+        ],
+        "summary": "Create input",
+        "description": "POST /api/coding-agents/login/:sessionId/input",
+        "operationId": "submitLoginInput",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "value": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                },
+                "required": [
+                  "value"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/coding-agents/runs/{sessionId}": {
       "delete": {
         "tags": [
@@ -3634,6 +3834,58 @@
             }
           }
         }
+      }
+    },
+    "/api/coding-agents/telemetry": {
+      "get": {
+        "tags": [
+          "Coding Agents"
+        ],
+        "summary": "Get telemetry",
+        "description": "Read the last account and quota snapshot. Repeated requests within five minutes share the result, including ordinary refresh requests. The next request after expiry checks again.",
+        "operationId": "telemetry",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "agent",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Optional runtime ID. Omit to read all supported runtimes."
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Request fresh provider data when collecting a new snapshot."
+          },
+          {
+            "name": "afterLogin",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Recheck a single agent after closing its local login terminal."
+          }
+        ]
       }
     },
     "/api/coding-agents/update-policies": {
@@ -3838,7 +4090,7 @@
           "Coding Agents"
         ],
         "summary": "Create install",
-        "description": "Install or update a coding agent. DSH candidates use isolated prefixes and must pass ACP compatibility/startup checks before activation. Empty options honor the current pin. Version/rollback options are DSH-only.",
+        "description": "Install or update a coding agent. npm-managed agents accept an exact target version or latest. DSH candidates use isolated prefixes and must pass ACP compatibility/startup checks before activation; empty DSH options honor the current pin. Rollback is DSH-only.",
         "operationId": "install",
         "security": [
           {
@@ -3875,7 +4127,7 @@
                 "properties": {
                   "version": {
                     "type": "string",
-                    "description": "DSH exact npm version, or latest to explicitly remove a pin after successful activation."
+                    "description": "Exact npm version or latest for npm-managed agents. For DSH, latest explicitly removes a pin after successful activation."
                   },
                   "rollback": {
                     "type": "boolean",
@@ -4028,6 +4280,42 @@
             }
           }
         }
+      }
+    },
+    "/api/coding-agents/{id}/login": {
+      "post": {
+        "tags": [
+          "Coding Agents"
+        ],
+        "summary": "Create login",
+        "description": "POST /api/coding-agents/:id/login",
+        "operationId": "startLogin",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       }
     },
     "/api/coding-agents/{id}/mcp/servers": {
@@ -4459,6 +4747,127 @@
         ]
       }
     },
+    "/api/desktop/device-sessions": {
+      "post": {
+        "tags": [
+          "Studio Devices"
+        ],
+        "summary": "Discover Studio devices, browse and import sessions or use an authorized terminal",
+        "description": "Requires a local Desktop super administrator or their authenticated run. list returns count and devices with working automatic login. sessions uses device_id and returns a page. context and import require device_id and remote_session_id. Only explicitly requested imports create a new session in the local Profile, using the full visible transcript without tools or attachments. Terminal operations require a chat-bound run or the current private context_id, separate Desktop consent for device_id and a remote administrator. One terminal per chat and device, closed after five idle minutes. terminal_exec opens on demand and requires command.",
+        "operationId": "requestDeviceSessions",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Local Desktop administrator required"
+          },
+          "409": {
+            "description": "Terminal busy, closed, cancelled or at capacity"
+          },
+          "422": {
+            "description": "The session has no visible conversation to import"
+          },
+          "502": {
+            "description": "Remote device, login or session unavailable"
+          },
+          "503": {
+            "description": "Desktop device service unavailable"
+          },
+          "504": {
+            "description": "Command timed out and the terminal closed"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "action"
+                ],
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "list",
+                      "sessions",
+                      "context",
+                      "import",
+                      "terminal_open",
+                      "terminal_exec",
+                      "terminal_close"
+                    ]
+                  },
+                  "device_id": {
+                    "type": "string",
+                    "description": "Opaque identifier returned by list."
+                  },
+                  "remote_session_id": {
+                    "type": "string",
+                    "description": "Identifier returned by sessions."
+                  },
+                  "context_id": {
+                    "type": "string",
+                    "description": "Current turn identity for shared-profile terminal calls."
+                  },
+                  "terminal_id": {
+                    "type": "string",
+                    "description": "Optional terminal identity guard for exec or close."
+                  },
+                  "command": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8192
+                  },
+                  "timeout_ms": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 600000,
+                    "default": 30000
+                  },
+                  "remote_profile": {
+                    "type": "string",
+                    "description": "Optional Profile filter for sessions."
+                  },
+                  "offset": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000,
+                    "default": 0
+                  },
+                  "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 100,
+                    "default": 50
+                  },
+                  "turns": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000,
+                    "description": "Recent user turns for context only. Omit to read the entire transcript."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/devices/link-info": {
       "get": {
         "tags": [
@@ -4579,13 +4988,284 @@
         }
       }
     },
+    "/api/ekko-studio/models/v1/chat/completions": {
+      "post": {
+        "tags": [
+          "Model API"
+        ],
+        "summary": "Request a model using OpenAI Chat Completions",
+        "description": "Model API keys enforce their saved lifetime USD budget against settled request costs. Exhausted keys and limited keys with unpriced requests return 429 before inference; already-running calls can exceed the cap. Costs follow the usage ledger pricing rules. Studio user JWTs are outside key budgets. Model API key requests must name an allowed model; ungranted IDs return 404 before any provider request. Stateless JSON or SSE inference through existing provider adapters. Supports text, base64 images on vision models, reasoning and function-tool continuations. Send full input history, including returned reasoning encrypted_content, unchanged. Protocol and credentials resolve server-side from the same unified catalog as GET /models. No Profile selector is required. External requests record usage once under the authenticated user. Internal Agent credentials retain existing run accounting. Does not execute tools or create chat sessions. See docs/model-api.md for supported features and limitations. Same-protocol vendor fields are retained; translated features depend on the selected upstream adapter. See docs/model-api.md.",
+        "operationId": "modelApiChatCompletions",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ModelApiKey": []
+          },
+          {
+            "GeminiApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Native protocol JSON or incremental SSE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or unsupported Responses feature"
+          },
+          "401": {
+            "description": "Missing, invalid or revoked Model API key, or expired Studio user JWT"
+          },
+          "403": {
+            "description": "User or Profile access denied"
+          },
+          "404": {
+            "description": "Profile or configured model not found"
+          },
+          "429": {
+            "description": "Model API key budget exhausted (insufficient_quota), or request costs are unknown (quota_cost_unknown)"
+          },
+          "501": {
+            "description": "Provider requires an unsupported direct-request runtime"
+          },
+          "502": {
+            "description": "Upstream model request failed"
+          }
+        },
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "required": [
+                  "model",
+                  "messages"
+                ],
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "example": "deepseek/deepseek-v4"
+                  },
+                  "messages": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  "stream": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ekko-studio/models/v1/messages": {
+      "post": {
+        "tags": [
+          "Model API"
+        ],
+        "summary": "Request a model using Anthropic Messages",
+        "description": "Model API keys enforce their saved lifetime USD budget against settled request costs. Exhausted keys and limited keys with unpriced requests return 429 before inference; already-running calls can exceed the cap. Costs follow the usage ledger pricing rules. Studio user JWTs are outside key budgets. Model API key requests must name an allowed model; ungranted IDs return 404 before any provider request. Stateless JSON or SSE inference through existing provider adapters. Supports text, base64 images on vision models, reasoning and function-tool continuations. Send full input history, including returned reasoning encrypted_content, unchanged. Protocol and credentials resolve server-side from the same unified catalog as GET /models. No Profile selector is required. External requests record usage once under the authenticated user. Internal Agent credentials retain existing run accounting. Does not execute tools or create chat sessions. See docs/model-api.md for supported features and limitations. Same-protocol vendor fields are retained; translated features depend on the selected upstream adapter. See docs/model-api.md.",
+        "operationId": "modelApiMessages",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ModelApiKey": []
+          },
+          {
+            "GeminiApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Native protocol JSON or incremental SSE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or unsupported Responses feature"
+          },
+          "401": {
+            "description": "Missing, invalid or revoked Model API key, or expired Studio user JWT"
+          },
+          "403": {
+            "description": "User or Profile access denied"
+          },
+          "404": {
+            "description": "Profile or configured model not found"
+          },
+          "429": {
+            "description": "Model API key budget exhausted (insufficient_quota), or request costs are unknown (quota_cost_unknown)"
+          },
+          "501": {
+            "description": "Provider requires an unsupported direct-request runtime"
+          },
+          "502": {
+            "description": "Upstream model request failed"
+          }
+        },
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "required": [
+                  "model",
+                  "messages"
+                ],
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "example": "deepseek/deepseek-v4"
+                  },
+                  "messages": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  "stream": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ekko-studio/models/v1/messages/count_tokens": {
+      "post": {
+        "tags": [
+          "Model API"
+        ],
+        "summary": "Count message input tokens (native or explicitly estimated)",
+        "description": "Model API keys enforce their saved lifetime USD budget against settled request costs. Exhausted keys and limited keys with unpriced requests return 429 before inference; already-running calls can exceed the cap. Costs follow the usage ledger pricing rules. Studio user JWTs are outside key budgets. Model API key requests must name an allowed model; ungranted IDs return 404 before any provider request. Stateless JSON or SSE inference through existing provider adapters. Supports text, base64 images on vision models, reasoning and function-tool continuations. Send full input history, including returned reasoning encrypted_content, unchanged. Protocol and credentials resolve server-side from the same unified catalog as GET /models. No Profile selector is required. External requests record usage once under the authenticated user. Internal Agent credentials retain existing run accounting. Does not execute tools or create chat sessions. See docs/model-api.md for supported features and limitations. Same-protocol vendor fields are retained; translated features depend on the selected upstream adapter. See docs/model-api.md.",
+        "operationId": "modelApiCountTokens",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ModelApiKey": []
+          },
+          {
+            "GeminiApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Input count. x-studio-token-count-estimated=true marks a conservative estimate for non-Anthropic upstreams; no inference usage is recorded.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or unsupported Responses feature"
+          },
+          "401": {
+            "description": "Missing, invalid or revoked Model API key, or expired Studio user JWT"
+          },
+          "403": {
+            "description": "User or Profile access denied"
+          },
+          "404": {
+            "description": "Profile or configured model not found"
+          },
+          "429": {
+            "description": "Model API key budget exhausted (insufficient_quota), or request costs are unknown (quota_cost_unknown)"
+          },
+          "501": {
+            "description": "Provider requires an unsupported direct-request runtime"
+          },
+          "502": {
+            "description": "Upstream model request failed"
+          }
+        },
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "required": [
+                  "model",
+                  "messages"
+                ],
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "example": "deepseek/deepseek-v4"
+                  },
+                  "messages": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  "stream": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ekko-studio/models/v1/models": {
       "get": {
         "tags": [
           "Model API"
         ],
         "summary": "List configured models with provider-qualified IDs",
-        "description": "Model API keys see only their explicitly allowed model IDs; Studio user JWTs see the full account catalog. Aggregates all accessible Profiles as provider/model and deduplicates IDs, preserving slashes inside native model IDs. Callable configurations win over disabled/unsupported duplicates, then default Profile, then Profile names in lexical order. Caller Profile selectors are ignored. Never returns credentials. MoA presets and self-referencing Model API providers using a locally issued Model API key are excluded from this catalog. responses_supported=false marks disabled models and providers requiring Bedrock or Codex app-server runtimes.",
+        "description": "Model API keys see only their explicitly allowed model IDs; Studio user JWTs see the full account catalog. Providers are stored once per account and shared by all Profiles, preserving slashes inside model IDs. Identical imported Providers merge; same-name Providers with different configurations retain separate stable IDs and credentials. Earlier Profile-derived model IDs remain compatibility aliases. Caller Profile selectors are ignored. Never returns credentials. MoA presets and self-referencing Model API providers using a locally issued Model API key are excluded from this catalog. responses_supported=false marks disabled models and providers requiring Bedrock or Codex app-server runtimes.",
         "operationId": "modelApiModels",
         "security": [
           {
@@ -4673,11 +5353,17 @@
           "Model API"
         ],
         "summary": "Request a configured model using OpenAI Responses format",
-        "description": "Model API keys enforce their saved lifetime USD budget against settled request costs. Exhausted keys and limited keys with unpriced requests return 429 before inference; already-running calls can exceed the cap. Costs follow the usage ledger pricing rules. Studio user JWTs are outside key budgets. Model API key requests must name an allowed model; ungranted IDs return 404 before any provider request. Stateless JSON or SSE inference through existing provider adapters. Supports text, base64 images on vision models, reasoning and function-tool continuations. Send full input history, including returned reasoning encrypted_content, unchanged. Protocol and credentials resolve server-side from the same unified catalog as GET /models. No Profile selector is required. Every attempted upstream request records external usage under the authenticated user. Does not execute tools or create chat sessions. See docs/model-api.md for supported features and limitations.",
+        "description": "Model API keys enforce their saved lifetime USD budget against settled request costs. Exhausted keys and limited keys with unpriced requests return 429 before inference; already-running calls can exceed the cap. Costs follow the usage ledger pricing rules. Studio user JWTs are outside key budgets. Model API key requests must name an allowed model; ungranted IDs return 404 before any provider request. Stateless JSON or SSE inference through existing provider adapters. Supports text, base64 images on vision models, reasoning and function-tool continuations. Send full input history, including returned reasoning encrypted_content, unchanged. Protocol and credentials resolve server-side from the same unified catalog as GET /models. No Profile selector is required. External requests record usage once under the authenticated user. Internal Agent credentials retain existing run accounting. Does not execute tools or create chat sessions. See docs/model-api.md for supported features and limitations. Same-protocol vendor fields are retained; translated features depend on the selected upstream adapter. See docs/model-api.md.",
         "operationId": "modelApiResponses",
         "security": [
           {
             "BearerAuth": []
+          },
+          {
+            "ModelApiKey": []
+          },
+          {
+            "GeminiApiKey": []
           }
         ],
         "responses": {
@@ -4761,6 +5447,7 @@
             "description": "Upstream model request failed"
           }
         },
+        "parameters": [],
         "requestBody": {
           "required": true,
           "content": {
@@ -4799,9 +5486,6 @@
                   },
                   "store": {
                     "type": "boolean",
-                    "enum": [
-                      false
-                    ],
                     "default": false
                   },
                   "max_output_tokens": {
@@ -4863,20 +5547,24 @@
                           "type": "object"
                         },
                         "strict": {
-                          "type": "boolean",
-                          "enum": [
-                            false
-                          ]
+                          "type": "boolean"
                         }
                       }
                     }
                   },
                   "tool_choice": {
-                    "type": "string",
-                    "enum": [
-                      "auto",
-                      "none",
-                      "required"
+                    "oneOf": [
+                      {
+                        "type": "string",
+                        "enum": [
+                          "auto",
+                          "none",
+                          "required"
+                        ]
+                      },
+                      {
+                        "type": "object"
+                      }
                     ]
                   },
                   "metadata": {
@@ -4891,8 +5579,7 @@
               }
             }
           }
-        },
-        "parameters": []
+        }
       }
     },
     "/api/ekko/config": {
@@ -11155,13 +11842,14 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "allowFallback": {
+                    "type": "boolean"
+                  },
                   "source": {
-                    "type": "object",
-                    "additionalProperties": true
+                    "type": "string"
                   },
                   "version": {
-                    "type": "object",
-                    "additionalProperties": true
+                    "type": "string"
                   }
                 }
               }
@@ -11234,13 +11922,14 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "allowFallback": {
+                    "type": "boolean"
+                  },
                   "source": {
-                    "type": "object",
-                    "additionalProperties": true
+                    "type": "string"
                   },
                   "version": {
-                    "type": "object",
-                    "additionalProperties": true
+                    "type": "string"
                   }
                 }
               }
@@ -12234,6 +12923,125 @@
         ]
       }
     },
+    "/api/navigation": {
+      "get": {
+        "tags": [
+          "Navigation"
+        ],
+        "summary": "Read the signed-in user navigation settings; plugins are excluded by default",
+        "description": "GET /api/navigation",
+        "operationId": "getNavigation",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Account-scoped navigation settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "maxItems": 201,
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Ordered built-in IDs or plugin:<pluginId>/<viewId>. New plugin selections must target active registered navigation.main entries."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Studio login required; shared sessions cannot change navigation"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Navigation"
+        ],
+        "summary": "Save the signed-in user navigation selection and ordering",
+        "description": "PUT /api/navigation",
+        "operationId": "updateNavigation",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Account-scoped navigation settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "maxItems": 201,
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Ordered built-in IDs or plugin:<pluginId>/<viewId>. New plugin selections must target active registered navigation.main entries."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid, duplicate or unregistered navigation entry"
+          },
+          "401": {
+            "description": "Studio login required; shared sessions cannot change navigation"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "items"
+                ],
+                "properties": {
+                  "items": {
+                    "type": "array",
+                    "maxItems": 201,
+                    "uniqueItems": true,
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Ordered built-in IDs or plugin:<pluginId>/<viewId>. New plugin selections must target active registered navigation.main entries."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/openapi.json": {
       "get": {
         "tags": [
@@ -12863,6 +13671,169 @@
         ]
       }
     },
+    "/api/studio/agents/{id}/login": {
+      "post": {
+        "tags": [
+          "Studio Agents"
+        ],
+        "summary": "Create login",
+        "description": "POST /api/studio/agents/:id/login",
+        "operationId": "startLogin",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/agents/{id}/login/{sessionId}": {
+      "get": {
+        "tags": [
+          "Studio Agents"
+        ],
+        "summary": "Get :sessionId",
+        "description": "GET /api/studio/agents/:id/login/:sessionId",
+        "operationId": "pollLogin",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Studio Agents"
+        ],
+        "summary": "Delete :sessionId",
+        "description": "DELETE /api/studio/agents/:id/login/:sessionId",
+        "operationId": "cancelLogin",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/api/studio/agents/{id}/login/{sessionId}/input": {
+      "post": {
+        "tags": [
+          "Studio Agents"
+        ],
+        "summary": "Create input",
+        "description": "POST /api/studio/agents/:id/login/:sessionId/input",
+        "operationId": "submitLoginInput",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sessionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
     "/api/studio/agents/{id}/models": {
       "get": {
         "tags": [
@@ -13046,6 +14017,58 @@
             "schema": {
               "type": "string"
             }
+          }
+        ]
+      }
+    },
+    "/api/studio/agents/{id}/telemetry": {
+      "get": {
+        "tags": [
+          "Studio Agents"
+        ],
+        "summary": "Get telemetry",
+        "description": "Read the last account and quota snapshot. Repeated requests within five minutes share the result, including ordinary refresh requests. The next request after expiry checks again.",
+        "operationId": "telemetry",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "refresh",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Request fresh provider data when collecting a new snapshot."
+          },
+          {
+            "name": "afterLogin",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            },
+            "description": "Recheck a single agent after closing its local login terminal."
           }
         ]
       }
@@ -13847,6 +14870,9 @@
                   "method": {
                     "type": "string",
                     "enum": [
+                      "cdp.attach",
+                      "cdp.send",
+                      "cdp.events",
                       "state",
                       "tabs.list",
                       "tabs.create",
@@ -15185,6 +16211,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "description": "The destination already exists."
           }
         },
         "requestBody": {
@@ -15305,6 +16334,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "description": "A file or directory already exists at this path."
           }
         },
         "requestBody": {
@@ -15317,12 +16349,18 @@
                   "content": {
                     "type": "string"
                   },
+                  "createOnly": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Reject an existing destination instead of editing it."
+                  },
                   "path": {
                     "type": "string"
                   }
                 },
                 "required": [
-                  "path"
+                  "path",
+                  "content"
                 ]
               }
             }
@@ -18452,7 +19490,10 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "boolean"
+              "type": "boolean",
+              "enum": [
+                "1"
+              ]
             }
           },
           {
@@ -18468,7 +19509,10 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "boolean"
+              "type": "boolean",
+              "enum": [
+                "1"
+              ]
             }
           }
         ]
@@ -18725,6 +19769,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "description": "The destination already exists."
           }
         },
         "parameters": [
@@ -18781,6 +19828,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "description": "A file or directory already exists at this path."
           }
         },
         "parameters": [
@@ -18801,14 +19851,21 @@
                 "type": "object",
                 "properties": {
                   "content": {
-                    "type": "object",
-                    "additionalProperties": true
+                    "type": "string"
+                  },
+                  "createOnly": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Reject an existing destination instead of editing it."
                   },
                   "path": {
-                    "type": "object",
-                    "additionalProperties": true
+                    "type": "string"
                   }
-                }
+                },
+                "required": [
+                  "path",
+                  "content"
+                ]
               }
             }
           }
@@ -23807,7 +24864,7 @@
           "Model API"
         ],
         "summary": "Create an account-wide Model API key",
-        "description": "Requires Studio user authentication. Key allows model listing and Responses inference only for the explicitly selected models; valid until revoked. Only the hash is persisted. Limit: 50 keys per account. Cache-Control: no-store.",
+        "description": "Requires Studio user authentication. Key allows model listing and supported protocol inference only for the explicitly selected models; valid until revoked. Only the hash is persisted. Limit: 50 keys per account. Cache-Control: no-store.",
         "operationId": "modelApiCreateKey",
         "security": [
           {
@@ -24776,7 +25833,7 @@
             "schema": {
               "type": "string"
             },
-            "description": "Selected owned conversation; omitted returns shared settings with session=null and creates no conversation."
+            "description": "Select an owned Bot to read memories, schedules and pending questions from its project. Omit to read shared settings with session=null and the unclassified scope. The project picker list is returned in both cases."
           },
           {
             "name": "include_flows",
@@ -24901,7 +25958,7 @@
           "Person"
         ],
         "summary": "Get conversations",
-        "description": "GET /api/studio/person/conversations",
+        "description": "List owned Bots and projects. The response includes project_delete_mode=cascade when deleting a project also deletes its Bots, tasks and memories.",
         "operationId": "conversations",
         "security": [
           {
@@ -24944,7 +26001,7 @@
           "Person"
         ],
         "summary": "Create conversations",
-        "description": "Create an account-owned, user-named conversation with a generated session ID and a persisted bot_type (defaults to q01). Duplicate BOT names return HTTP 409 with code PERSON_BOT_NAME_EXISTS; concurrent creates are checked in the insertion transaction. Optional model and reasoning_effort apply only to the new conversation. Omitted, null or blank workspace creates an independent default directory using the Ekko single-chat directory manager. A nonblank workspace must be an existing accessible absolute directory. Its real path is persisted only for this Bot; old bindings and account settings are unchanged. Directory provisioning or access failures return HTTP 409 with code WORKSPACE_UNAVAILABLE. Workspace files survive conversation deletion; running an existing Bot never silently changes or recreates its bound directory. Optional expected_revision is checked before creation. Unknown bot types are rejected. Memory and Agent presets remain shared across the account.",
+        "description": "Create an account-owned, user-named conversation with a generated session ID and a persisted bot_type (defaults to zhezhe). Different projects can reuse names. A duplicate name in the same project or within Unassigned returns HTTP 409 with code PERSON_BOT_NAME_EXISTS. Concurrent creates are checked in the insertion transaction. Optional model and reasoning_effort apply only to the new conversation. Omitted, null or blank workspace creates an independent default directory using the Ekko single-chat directory manager. A nonblank workspace must be an existing accessible absolute directory. Its real path is persisted only for this Bot; old bindings and account settings are unchanged. Directory provisioning or access failures return HTTP 409 with code WORKSPACE_UNAVAILABLE. Workspace files survive conversation deletion; running an existing Bot never silently changes or recreates its bound directory. Optional expected_revision is checked before creation. Unknown bot types are rejected. Memory, Bot history and tasks are scoped to the selected project. Unclassified Bots retain the existing shared memory store. Agent presets belong to the account.",
         "operationId": "conversationCreate",
         "security": [
           {
@@ -24969,15 +26026,20 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "project_id": {
+                    "type": "string",
+                    "nullable": true,
+                    "description": "Owned project ID, or null for uncategorized."
+                  },
                   "title": {
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 100,
-                    "description": "BOT name, unique among this account’s Person conversations after trimming, Unicode NFKC normalization and lowercasing."
+                    "description": "Bot name, unique within the selected project for this account after trimming, Unicode NFKC normalization and lowercasing. Unassigned Bots form a separate group."
                   },
                   "bot_type": {
                     "type": "string",
-                    "default": "q01",
+                    "default": "zhezhe",
                     "description": "Registered bot appearance, independent of conversation title and Agent runtime."
                   },
                   "model": {
@@ -25029,7 +26091,7 @@
           "Person"
         ],
         "summary": "Delete :id",
-        "description": "Delete the owned conversation and its task graph after stopping main and worker executions. Cancels schedules and callbacks; waits for native stop acknowledgement. Keeps account memory, settings, workspace files and other conversations. No data migration or task reassignment.",
+        "description": "Delete the owned conversation and its task graph after stopping main and worker executions. Cancels schedules and callbacks; waits for native stop acknowledgement. Preserves shared memories, settings, workspace files and other conversations. No data migration or task reassignment.",
         "operationId": "conversationDelete",
         "security": [
           {
@@ -25068,6 +26130,66 @@
                 },
                 "required": [
                   "expected_history_revision"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/person/conversations/{id}/project": {
+      "put": {
+        "tags": [
+          "Person"
+        ],
+        "summary": "Update project",
+        "description": "Move an owned Bot to an owned project or null for unassigned. Send its observed project as expected_project_id. Returns id, project_id and project_name. Returns 409 for a concurrent change, pending Bot work or a duplicate Bot name in the destination (PERSON_BOT_NAME_EXISTS). Task and history visibility follow the Bot; project memories stay in their own stores.",
+        "operationId": "conversationMove",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "project_id": {
+                    "type": "string",
+                    "nullable": true
+                  },
+                  "expected_project_id": {
+                    "type": "string",
+                    "nullable": true
+                  }
+                },
+                "required": [
+                  "project_id",
+                  "expected_project_id"
                 ]
               }
             }
@@ -25396,7 +26518,7 @@
           "Person"
         ],
         "summary": "Delete Person memory",
-        "description": "Studio user login required. Permanently delete one account-owned memory card at its current revision. New memories and corrections are made through the Person conversation.",
+        "description": "Studio user login required. Pass the Bot session_id to select the project memory store. Permanently delete one owned memory card at its current revision. New memories and corrections are made through the Person conversation.",
         "operationId": "memory",
         "security": [
           {
@@ -25421,6 +26543,10 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "session_id": {
+                    "type": "string",
+                    "description": "Select the owned Bot and its project memory store."
+                  },
                   "id": {
                     "type": "string"
                   },
@@ -25468,6 +26594,164 @@
           },
           "404": {
             "description": "Not found"
+          }
+        }
+      }
+    },
+    "/api/studio/person/projects": {
+      "post": {
+        "tags": [
+          "Person"
+        ],
+        "summary": "Create projects",
+        "description": "Create an owned project or return the existing project with this name. Returns its id and name. The Person snapshot and conversation list include the project list.",
+        "operationId": "projectCreate",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/person/projects/{id}": {
+      "put": {
+        "tags": [
+          "Person"
+        ],
+        "summary": "Update :id",
+        "description": "Rename an owned project. Duplicate names within the same account return HTTP 409 with code PERSON_PROJECT_NAME_EXISTS.",
+        "operationId": "projectRename",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "name"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Person"
+        ],
+        "summary": "Delete :id",
+        "description": "Permanently delete the owned project and all its Bots, conversations, tasks, schedules, collaboration records and shared memories. Workspace files are preserved. Returns deleted_session_ids for the removed Bots and deleted_tasks for the task count.",
+        "operationId": "projectDelete",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "description": "Missing deletion confirmation or active Bot work. The project remains intact."
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "delete_bots"
+                ],
+                "properties": {
+                  "delete_bots": {
+                    "type": "boolean",
+                    "enum": [
+                      true
+                    ],
+                    "description": "Confirm permanent deletion of the project and its contents."
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -25825,7 +27109,7 @@
           "Person"
         ],
         "summary": "Create apply",
-        "description": "Studio user login required. Account isolation is enforced by the server. Mutations use current revisions; task and schedule operations require an idempotency key. Worker question answers are delivered through their original interactive runtime. Optional acceptance is off by default. Configure on create/adopt or configure_acceptance before the first execution. Development finishes while the goal stays open. Newly configured acceptance uses host-owned automatic progression: the host dispatches a linked acceptance task, continues the original developer after a recorded product failure, and reuses the SAME acceptance task and Agent with a fresh execution for re-verification. Existing Bot-driven cycles retain explicit verify and continue: verify uses task_id, expected_revision and idempotency_key. Invalid review evidence can be corrected in the decision or rechecked through the existing acceptance task without rerunning development. Attempt and total-time budgets survive repair rounds. The host blocks unaccepted goal completion in SQLite. Existing legacy executions retain their old receipts. Direct stages, assistant schedules and legacy next_steps do not support direct acceptance. During a Bot acceptance cycle, development follow-up queuing and queue insertion are rejected explicitly. Due worker occurrences treat unsettled acceptance as busy and use the existing skip policy. Verification tasks cannot be independently scheduled or reconfigured. Independent Agents receive readable requirement/checklist briefs and return ordinary written reports without a fixed format. A successful verification execution enters awaiting_review, keeping both goals open. Bot reads the report and records its evidence-backed per-criterion decision with action=record_acceptance on the development task, task_id, expected_revision, expected_execution_id, verification_execution_id, report and idempotency_key. The host checks current identities, deadline and actual evidence before allowing completion. Missing evidence can be corrected in the decision arguments or rechecked using verify; newly configured acceptance automatically dispatches verification, continues the same developer for recorded product defects and re-verifies the repaired result using the same linked task. Missing Bot decisions are retried at most three decision turns per verification attempt, then blocked; overall round and deadline budgets are preserved. Environment blockers, stop and interruption do not retry development. Persisted earlier cycles retain their prior callback contract. Runtime success and report keywords never complete acceptance. reviewer_session_id binds an explicitly named reviewing Bot, independently of verifier_agent_id. Its decision is returned durably to the original developer Bot without a duplicate role flow. Every decision check reconciles issues: unresolved in-scope issues normalize passed into failed and trigger repair; non-blocking labels do not waive defects. Resolved/out_of_scope requires a reason. Versioned decision receipts preserve historical validated results and fence stale return callbacks.",
+        "description": "Studio user login required. Account isolation is enforced by the server. Mutations use current revisions; task and schedule operations require an idempotency key. Worker question answers are delivered through their original interactive runtime. Optional acceptance is off by default. Configure on create/adopt or configure_acceptance before the first execution. Development finishes while the goal stays open. Newly configured acceptance uses host-owned automatic progression: the host dispatches a linked acceptance task, continues the original developer after a recorded product failure, and reuses the SAME acceptance task and Agent with a fresh execution for re-verification. Existing Bot-driven cycles retain explicit verify and continue: verify uses task_id, expected_revision and idempotency_key. Invalid review evidence can be corrected in the decision or rechecked through the existing acceptance task without rerunning development. The attempt limit and any explicitly configured total time limit carry across repair rounds. The host blocks unaccepted goal completion in SQLite. Existing legacy executions retain their old receipts. Direct stages, assistant schedules and legacy next_steps do not support direct acceptance. During a Bot acceptance cycle, development follow-up queuing and queue insertion are rejected explicitly. Due worker occurrences treat unsettled acceptance as busy and use the existing skip policy. Verification tasks cannot be independently scheduled or reconfigured. Independent Agents receive readable requirement/checklist briefs and return ordinary written reports without a fixed format. A successful verification execution enters awaiting_review, keeping both goals open. Bot reads the report and records its evidence-backed per-criterion decision with action=record_acceptance on the development task, task_id, expected_revision, expected_execution_id, verification_execution_id, report and idempotency_key. The host checks current identities, any configured deadline and actual evidence before allowing completion. Missing evidence can be corrected in the decision arguments or rechecked using verify; newly configured acceptance automatically dispatches verification, continues the same developer for recorded product defects and re-verifies the repaired result using the same linked task. Missing Bot decisions are retried at most three decision turns per verification attempt, then blocked. The round limit and any configured deadline still apply. Environment blockers, stop and interruption do not retry development. Persisted earlier cycles retain their prior callback contract. Runtime success and report keywords never complete acceptance. reviewer_session_id binds an explicitly named reviewing Bot, independently of verifier_agent_id. Its decision is returned durably to the original developer Bot without a duplicate role flow. Every decision check reconciles issues: unresolved in-scope issues normalize passed into failed and trigger repair; non-blocking labels do not waive defects. Resolved/out_of_scope requires a reason. Versioned decision receipts preserve historical validated results and fence stale return callbacks.",
         "operationId": "taskApply",
         "security": [
           {
@@ -25945,7 +27229,7 @@
                         "type": "integer",
                         "minimum": 1,
                         "maximum": 120,
-                        "default": 30
+                        "description": "Optional total minutes from the start of development through verification, review and repairs. Omit for no overall deadline. The Bot account time limit applies separately to each run."
                       }
                     }
                   },
@@ -26160,7 +27444,7 @@
           "Person"
         ],
         "summary": "Get chat",
-        "description": "Open the selected account-owned execution conversation. Each fresh task start and scheduled occurrence has an independent session. Returns recent conversation entries, task and session metadata for standard socket resume. Corrections reuse the original conversation, preserving its messages and native session identity. It stays excluded from ordinary session lists. Read-only history is permitted to its owner; direct run, abort and other session mutations remain forbidden. Enabled tasks also return acceptance with immutable snapshot, state/reason/deadline and ordered attempts containing actual verifier session/run IDs, ordinary report text, Bot decision/actor receipt, errors and host-computed evidence path/size/SHA-256. Statuses include pending, developing, awaiting_dispatch, verification_pending, awaiting_review, repair_required, passed, failed, blocked and interrupted. No independent verification is claimed when the native run identity or evidence is missing.",
+        "description": "Open the selected account-owned execution conversation. Each fresh task start and scheduled occurrence has an independent session. Returns recent conversation entries, task and session metadata for standard socket resume. Corrections reuse the original conversation, preserving its messages and native session identity. It stays excluded from ordinary session lists. Read-only history is permitted to its owner; direct run, abort and other session mutations remain forbidden. Enabled tasks also return acceptance with immutable snapshot, state/reason/deadline and ordered attempts containing actual verifier session/run IDs, ordinary report text, Bot decision/actor receipt, errors and host-computed evidence path/size/SHA-256. The deadline is 0 before the cycle starts, -1 for no overall limit and otherwise a Unix timestamp in milliseconds. Statuses include pending, developing, awaiting_dispatch, verification_pending, awaiting_review, repair_required, passed, failed, blocked and interrupted. No independent verification is claimed when the native run identity or evidence is missing.",
         "operationId": "taskChat",
         "security": [
           {
@@ -26890,6 +28174,53 @@
         }
       }
     },
+    "/api/studio/plugins/page-scripts": {
+      "get": {
+        "tags": [
+          "Studio Plugins"
+        ],
+        "operationId": "listPluginPageScripts",
+        "summary": "List enabled installed scripts for the current chat or history detail",
+        "parameters": [
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Execution context only; installations and enablement are global. Managed run credentials remain bound to their run Profile."
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "chat",
+                "history"
+              ]
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "JSON result"
+          },
+          "403": {
+            "description": "User, Profile or capability denied"
+          },
+          "409": {
+            "description": "Plugin unavailable, dependency failure or stale revision"
+          }
+        }
+      }
+    },
     "/api/studio/plugins/{id}": {
       "patch": {
         "tags": [
@@ -27037,6 +28368,110 @@
                 "required": [
                   "path"
                 ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/studio/plugins/{id}/browser": {
+      "post": {
+        "tags": [
+          "Studio Plugins"
+        ],
+        "summary": "Call the plugin SDK v1 Desktop browser module",
+        "description": "Requires an enabled SDK v1 plugin declaring browser.cdp. Uses the actual caller account/Profile and the original authorized Desktop binding. CDP is scoped to a tab and known iframe sessions; browser-process Browser/Target commands are unavailable. Existing control leases, user takeover, cancellation and remote-control revocation apply. No Studio authentication token or debugging endpoint is returned.",
+        "operationId": "browser",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The method result directly: tabs, attach cursor/sessions, raw CDP result, paginated events or release status."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Missing browser.cdp permission or account/Profile access."
+          },
+          "409": {
+            "description": "Plugin/Desktop unavailable, original target lost, tab owned by another client or control revoked."
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "method"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "method": {
+                    "type": "string",
+                    "enum": [
+                      "tabs.list",
+                      "tabs.create",
+                      "tabs.close",
+                      "cdp.attach",
+                      "cdp.send",
+                      "cdp.events",
+                      "lease.release"
+                    ]
+                  },
+                  "sessionId": {
+                    "type": "string",
+                    "description": "Optional accessible Studio session; never a CDP frame session."
+                  },
+                  "params": {
+                    "type": "object",
+                    "properties": {
+                      "tab_id": {
+                        "type": "string"
+                      },
+                      "url": {
+                        "type": "string"
+                      },
+                      "method": {
+                        "type": "string",
+                        "description": "Tab CDP Domain.command, such as Runtime.evaluate."
+                      },
+                      "params": {
+                        "type": "object",
+                        "additionalProperties": true
+                      },
+                      "session_id": {
+                        "type": "string",
+                        "description": "Known child-frame CDP session returned by attach."
+                      },
+                      "cursor": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 64,
+                        "default": 32
+                      }
+                    }
+                  }
+                }
               }
             }
           }
@@ -27299,6 +28734,75 @@
           },
           "409": {
             "description": "Plugin unavailable, dependency failure or stale revision"
+          }
+        }
+      }
+    },
+    "/api/studio/plugins/{id}/page-bundle": {
+      "post": {
+        "tags": [
+          "Studio Plugins"
+        ],
+        "operationId": "readPluginPageBundle",
+        "summary": "Read the installed page module for the current package instance",
+        "parameters": [
+          {
+            "name": "profile",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Execution context only; installations and enablement are global. Managed run credentials remain bound to their run Profile."
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "JSON result"
+          },
+          "403": {
+            "description": "User, Profile or capability denied"
+          },
+          "409": {
+            "description": "Plugin unavailable, dependency failure or stale revision"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "instance": {
+                    "type": "string"
+                  },
+                  "page": {
+                    "type": "string",
+                    "enum": [
+                      "chat",
+                      "history"
+                    ]
+                  }
+                },
+                "required": [
+                  "instance",
+                  "page"
+                ]
+              }
+            }
           }
         }
       }
@@ -27721,6 +29225,17 @@
           }
         },
         "parameters": [
+          {
+            "name": "includeArchived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "enum": [
+                "true"
+              ]
+            }
+          },
           {
             "name": "limit",
             "in": "query",
@@ -28646,6 +30161,112 @@
         }
       }
     },
+    "/api/studio/sessions/batch-archive": {
+      "post": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Archive selected sessions",
+        "description": "Archive selected sessions without deleting messages or stopping runs. Applies the single-session permissions to each target. Returns one result per distinct profile and id, in request order. Retrying an archived session succeeds without another removal notification.",
+        "operationId": "batchArchive",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Per-session results including any rejections and write failures",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "results"
+                  ],
+                  "properties": {
+                    "results": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "profile",
+                          "status"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "profile": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "archived",
+                              "already_archived",
+                              "not_found",
+                              "forbidden",
+                              "global_agent",
+                              "failed"
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or invalid targets. No sessions changed."
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "sessions"
+                ],
+                "properties": {
+                  "sessions": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "id",
+                        "profile"
+                      ],
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "profile": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/studio/sessions/batch-delete": {
       "post": {
         "tags": [
@@ -29191,6 +30812,17 @@
           }
         },
         "parameters": [
+          {
+            "name": "includeArchived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "enum": [
+                "true"
+              ]
+            }
+          },
           {
             "name": "limit",
             "in": "query",
@@ -29796,6 +31428,12 @@
                   },
                   "provider": {
                     "type": "string"
+                  },
+                  "reasoning_effort": {
+                    "type": "string"
+                  },
+                  "reasoningEffort": {
+                    "type": "string"
                   }
                 },
                 "required": [
@@ -29806,6 +31444,70 @@
           }
         },
         "x-session-share-permission": "switchModel"
+      }
+    },
+    "/api/studio/sessions/{id}/permission-mode": {
+      "post": {
+        "tags": [
+          "Sessions"
+        ],
+        "summary": "Change the permission mode for future turns in a direct chat",
+        "description": "An interactive Studio user may change the mode on a direct chat in their Profile. A running turn keeps the permission mode it started with.",
+        "operationId": "setPermissionMode",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "400": {
+            "description": "Unsupported mode or session type"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "Interactive login and access to the Profile are required"
+          },
+          "404": {
+            "description": "Session not found"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "permission_mode"
+                ],
+                "properties": {
+                  "permission_mode": {
+                    "type": "string",
+                    "enum": [
+                      "full_access",
+                      "ask"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/studio/sessions/{id}/pin": {
@@ -29992,7 +31694,7 @@
           "Sessions"
         ],
         "summary": "Rename rename",
-        "description": "POST /api/studio/sessions/:id/rename",
+        "description": "Rename a session. For a Bot, a name used by another Bot in the same project or unassigned group returns HTTP 409 with code PERSON_BOT_NAME_EXISTS.",
         "operationId": "rename",
         "security": [
           {
@@ -30874,7 +32576,10 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "boolean"
+              "type": "boolean",
+              "enum": [
+                "1"
+              ]
             }
           },
           {
@@ -30890,7 +32595,10 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "boolean"
+              "type": "boolean",
+              "enum": [
+                "1"
+              ]
             }
           }
         ],
@@ -31177,6 +32885,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "description": "The destination already exists."
           }
         },
         "parameters": [
@@ -31238,6 +32949,9 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "409": {
+            "description": "A file or directory already exists at this path."
           }
         },
         "parameters": [
@@ -31258,14 +32972,21 @@
                 "type": "object",
                 "properties": {
                   "content": {
-                    "type": "object",
-                    "additionalProperties": true
+                    "type": "string"
+                  },
+                  "createOnly": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Reject an existing destination instead of editing it."
                   },
                   "path": {
-                    "type": "object",
-                    "additionalProperties": true
+                    "type": "string"
                   }
-                }
+                },
+                "required": [
+                  "path",
+                  "content"
+                ]
               }
             }
           }
@@ -36361,7 +38082,7 @@
         ],
         "operationId": "getCodingAgentModels",
         "summary": "Discover native models for one or all Coding Agents",
-        "description": "Reads native CLI/account/config model directories on this Studio server, independently of Hermes Profiles. No chat prompts are sent. Each agent has its own discovery status; an individual failure does not fail the aggregate request. Successful results cache for 60 seconds and failures for 5 seconds. Refresh bypasses the cache while sharing in-flight requests. Builtin/configured entries do not prove account access. Raw native errors and credentials are never returned.",
+        "description": "Reads the native model directory shared by clients of this Studio server, independently of Hermes Profiles. Each agent and CLI home retains its last nonempty list across restarts without expiry. A missing list or explicit refresh triggers discovery. Empty or failed refreshes keep the saved list and report refreshStatus. Individual failures do not fail the aggregate request. A listed model does not prove account access. No chat prompts are sent. Raw native errors and credentials are never returned.",
         "security": [
           {
             "BearerAuth": []
@@ -36462,6 +38183,18 @@
                               "timeout",
                               "error"
                             ]
+                          },
+                          "refreshStatus": {
+                            "type": "string",
+                            "enum": [
+                              "empty",
+                              "not_installed",
+                              "auth_required",
+                              "unsupported",
+                              "timeout",
+                              "error"
+                            ],
+                            "description": "Reason a refresh kept the previous directory. Absent on normal reads and successful refreshes."
                           },
                           "source": {
                             "type": "string",
@@ -36569,6 +38302,410 @@
           }
         }
       }
+    },
+    "/api/ekko-studio/models/gemini/v1beta/models/{model}:generateContent": {
+      "post": {
+        "tags": [
+          "Model API"
+        ],
+        "summary": "Generate Gemini Contents through the account gateway",
+        "description": "Model API keys enforce their saved lifetime USD budget against settled request costs. Exhausted keys and limited keys with unpriced requests return 429 before inference; already-running calls can exceed the cap. Costs follow the usage ledger pricing rules. Studio user JWTs are outside key budgets. Model API key requests must name an allowed model; ungranted IDs return 404 before any provider request. Stateless JSON or SSE inference through existing provider adapters. Supports text, base64 images on vision models, reasoning and function-tool continuations. Send full input history, including returned reasoning encrypted_content, unchanged. Protocol and credentials resolve server-side from the same unified catalog as GET /models. No Profile selector is required. External requests record usage once under the authenticated user. Internal Agent credentials retain existing run accounting. Does not execute tools or create chat sessions. See docs/model-api.md for supported features and limitations. Same-protocol vendor fields are retained; translated features depend on the selected upstream adapter. See docs/model-api.md.",
+        "operationId": "modelApiGeminiAliasgenerateContent",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ModelApiKey": []
+          },
+          {
+            "GeminiApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Native protocol JSON or incremental SSE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or unsupported Responses feature"
+          },
+          "401": {
+            "description": "Missing, invalid or revoked Model API key, or expired Studio user JWT"
+          },
+          "403": {
+            "description": "User or Profile access denied"
+          },
+          "404": {
+            "description": "Profile or configured model not found"
+          },
+          "429": {
+            "description": "Model API key budget exhausted (insufficient_quota), or request costs are unknown (quota_cost_unknown)"
+          },
+          "501": {
+            "description": "Provider requires an unsupported direct-request runtime"
+          },
+          "502": {
+            "description": "Upstream model request failed"
+          }
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "in": "path",
+            "required": true,
+            "description": "Complete Provider/model route, including native model slashes.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "required": [
+                  "contents"
+                ],
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "example": "deepseek/deepseek-v4"
+                  },
+                  "contents": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  "stream": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ekko-studio/models/gemini/v1beta/models/{model}:streamGenerateContent": {
+      "post": {
+        "tags": [
+          "Model API"
+        ],
+        "summary": "Generate Gemini Contents through the account gateway",
+        "description": "Model API keys enforce their saved lifetime USD budget against settled request costs. Exhausted keys and limited keys with unpriced requests return 429 before inference; already-running calls can exceed the cap. Costs follow the usage ledger pricing rules. Studio user JWTs are outside key budgets. Model API key requests must name an allowed model; ungranted IDs return 404 before any provider request. Stateless JSON or SSE inference through existing provider adapters. Supports text, base64 images on vision models, reasoning and function-tool continuations. Send full input history, including returned reasoning encrypted_content, unchanged. Protocol and credentials resolve server-side from the same unified catalog as GET /models. No Profile selector is required. External requests record usage once under the authenticated user. Internal Agent credentials retain existing run accounting. Does not execute tools or create chat sessions. See docs/model-api.md for supported features and limitations. Same-protocol vendor fields are retained; translated features depend on the selected upstream adapter. See docs/model-api.md.",
+        "operationId": "modelApiGeminiAliasstreamGenerateContent",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ModelApiKey": []
+          },
+          {
+            "GeminiApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Native protocol JSON or incremental SSE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or unsupported Responses feature"
+          },
+          "401": {
+            "description": "Missing, invalid or revoked Model API key, or expired Studio user JWT"
+          },
+          "403": {
+            "description": "User or Profile access denied"
+          },
+          "404": {
+            "description": "Profile or configured model not found"
+          },
+          "429": {
+            "description": "Model API key budget exhausted (insufficient_quota), or request costs are unknown (quota_cost_unknown)"
+          },
+          "501": {
+            "description": "Provider requires an unsupported direct-request runtime"
+          },
+          "502": {
+            "description": "Upstream model request failed"
+          }
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "in": "path",
+            "required": true,
+            "description": "Complete Provider/model route, including native model slashes.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "required": [
+                  "contents"
+                ],
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "example": "deepseek/deepseek-v4"
+                  },
+                  "contents": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  "stream": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ekko-studio/models/v1beta/models/{model}:generateContent": {
+      "post": {
+        "tags": [
+          "Model API"
+        ],
+        "summary": "Generate Gemini Contents through the account gateway",
+        "description": "Model API keys enforce their saved lifetime USD budget against settled request costs. Exhausted keys and limited keys with unpriced requests return 429 before inference; already-running calls can exceed the cap. Costs follow the usage ledger pricing rules. Studio user JWTs are outside key budgets. Model API key requests must name an allowed model; ungranted IDs return 404 before any provider request. Stateless JSON or SSE inference through existing provider adapters. Supports text, base64 images on vision models, reasoning and function-tool continuations. Send full input history, including returned reasoning encrypted_content, unchanged. Protocol and credentials resolve server-side from the same unified catalog as GET /models. No Profile selector is required. External requests record usage once under the authenticated user. Internal Agent credentials retain existing run accounting. Does not execute tools or create chat sessions. See docs/model-api.md for supported features and limitations. Same-protocol vendor fields are retained; translated features depend on the selected upstream adapter. See docs/model-api.md. Same-protocol vendor fields are retained; translated features depend on the selected upstream adapter. See docs/model-api.md.",
+        "operationId": "modelApiGeminigenerateContent",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ModelApiKey": []
+          },
+          {
+            "GeminiApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Native protocol JSON or incremental SSE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or unsupported Responses feature"
+          },
+          "401": {
+            "description": "Missing, invalid or revoked Model API key, or expired Studio user JWT"
+          },
+          "403": {
+            "description": "User or Profile access denied"
+          },
+          "404": {
+            "description": "Profile or configured model not found"
+          },
+          "429": {
+            "description": "Model API key budget exhausted (insufficient_quota), or request costs are unknown (quota_cost_unknown)"
+          },
+          "501": {
+            "description": "Provider requires an unsupported direct-request runtime"
+          },
+          "502": {
+            "description": "Upstream model request failed"
+          }
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "in": "path",
+            "required": true,
+            "description": "Complete Provider/model route, including native model slashes.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "required": [
+                  "contents"
+                ],
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "example": "deepseek/deepseek-v4"
+                  },
+                  "contents": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  "stream": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ekko-studio/models/v1beta/models/{model}:streamGenerateContent": {
+      "post": {
+        "tags": [
+          "Model API"
+        ],
+        "summary": "Generate Gemini Contents through the account gateway",
+        "description": "Model API keys enforce their saved lifetime USD budget against settled request costs. Exhausted keys and limited keys with unpriced requests return 429 before inference; already-running calls can exceed the cap. Costs follow the usage ledger pricing rules. Studio user JWTs are outside key budgets. Model API key requests must name an allowed model; ungranted IDs return 404 before any provider request. Stateless JSON or SSE inference through existing provider adapters. Supports text, base64 images on vision models, reasoning and function-tool continuations. Send full input history, including returned reasoning encrypted_content, unchanged. Protocol and credentials resolve server-side from the same unified catalog as GET /models. No Profile selector is required. External requests record usage once under the authenticated user. Internal Agent credentials retain existing run accounting. Does not execute tools or create chat sessions. See docs/model-api.md for supported features and limitations. Same-protocol vendor fields are retained; translated features depend on the selected upstream adapter. See docs/model-api.md. Same-protocol vendor fields are retained; translated features depend on the selected upstream adapter. See docs/model-api.md.",
+        "operationId": "modelApiGeministreamGenerateContent",
+        "security": [
+          {
+            "BearerAuth": []
+          },
+          {
+            "ModelApiKey": []
+          },
+          {
+            "GeminiApiKey": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Native protocol JSON or incremental SSE",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              },
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input or unsupported Responses feature"
+          },
+          "401": {
+            "description": "Missing, invalid or revoked Model API key, or expired Studio user JWT"
+          },
+          "403": {
+            "description": "User or Profile access denied"
+          },
+          "404": {
+            "description": "Profile or configured model not found"
+          },
+          "429": {
+            "description": "Model API key budget exhausted (insufficient_quota), or request costs are unknown (quota_cost_unknown)"
+          },
+          "501": {
+            "description": "Provider requires an unsupported direct-request runtime"
+          },
+          "502": {
+            "description": "Upstream model request failed"
+          }
+        },
+        "parameters": [
+          {
+            "name": "model",
+            "in": "path",
+            "required": true,
+            "description": "Complete Provider/model route, including native model slashes.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "required": [
+                  "contents"
+                ],
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "example": "deepseek/deepseek-v4"
+                  },
+                  "contents": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": true
+                    }
+                  },
+                  "stream": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -36589,6 +38726,16 @@
         "in": "header",
         "name": "X-Session-Share-Token",
         "description": "sst1_ invitation secret; never accepted as a Studio login JWT."
+      },
+      "ModelApiKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-api-key"
+      },
+      "GeminiApiKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "x-goog-api-key"
       }
     },
     "schemas": {

@@ -1,14 +1,14 @@
 {
   "name": "@quanthermes/hermes-web-ui-desktop",
   "desktopName": "com.hermeswebui.studio.desktop",
-  "version": "0.8.21",
-  "description": "Hermes Studio desktop distribution with bundled Python runtime and hermes-agent",
+  "version": "0.8.50",
+  "description": "Quant Studio desktop distribution with bundled Python runtime and hermes-agent",
   "homepage": "https://github.com/tangledup-ai/hermes-web-ui",
   "author": {
     "name": "Hermes Studio Contributors",
     "email": "noreply@hermes-studio.local"
   },
-  "license": "BSL-1.1",
+  "license": "MIT",
   "private": true,
   "main": "dist/main/entry.js",
   "scripts": {
@@ -25,7 +25,8 @@
     "package:runtime": "node scripts/package-runtime.mjs",
     "runtime:asset-name": "node scripts/runtime-asset-name.mjs",
     "prune:python": "node scripts/prune-python.mjs",
-    "dev": "npm run build:main && electron .",
+    "build:network": "node scripts/build-studio-network.mjs",
+    "dev": "npm run build:main && npm run build:network && electron .",
     "dist": "npm run build && node scripts/electron-builder.mjs",
     "dist:update-test": "npm run build && node scripts/build-update-test.mjs",
     "dist:mac": "npm run build && node scripts/electron-builder.mjs --mac",
@@ -34,6 +35,7 @@
   },
   "devDependencies": {
     "@types/node": "^24.12.2",
+    "@types/ws": "^8.18.2",
     "electron": "^42.3.0",
     "electron-builder": "^26.15.3",
     "typescript": "~5.6.3"
@@ -41,6 +43,7 @@
   "dependencies": {
     "dbus-next": "0.10.2",
     "electron-updater": "^6.3.9",
-    "tar": "^7.5.16"
+    "tar": "^8.0.2",
+    "ws": "^8.23.4"
   }
 }

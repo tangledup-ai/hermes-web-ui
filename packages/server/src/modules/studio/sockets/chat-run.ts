@@ -1,12 +1,19 @@
+import { persistRunMessages } from '../services/chat-run/message-persistence'
+import { flushResponseRunToDb } from '../services/chat-run/response-stream'
+import type { SteeringOutcome } from '../contracts/runs/session'
+import { canAccessWorkflowSession } from '../services/workflow/node-profile'
+import { bindProviderSocket, withProviderAccount } from '../public/provider-account'
+import { studioSessionAccount } from '../contracts/runs/usage'
+import { stripLegacyProviderCredential } from '../contracts/legacy-provider-credential'
 import { respondAgentInteraction } from '../services/agents/interactions'
 import { personDisplayPage, personDisplayEvents, personDisplayBackgroundTasks, personDisplayEvent } from '../services/chat-run/person-display'
 import { personSessionIds } from '../repositories/person-session-store'
-import type { PersonResultDelivery } from '../public/person-runtime'
+import type { PersonInsertionInput, PersonResultDelivery, PersonSafeInsertion } from '../public/person-runtime'
 import { personResultPrompt } from '../services/person/result-prompt'
 import { personUser } from '../services/person/catalog'
 import { personConversationFlows, personConversationTimeline } from '../services/person/flow-conversation'
 import { personBackgroundPendingCount } from '../repositories/person-store'
-import { personDeliveryCurrent, finishPersonDelivery, cancelPersonDelivery } from '../services/person/delivery'
+import { personDeliveryClaimIsCurrent, retryPersonDelivery, cancelPersonDelivery } from '../services/person/delivery'
 import { stageDeliveryContext, assertPersonStage } from '../repositories/person-stage-store'
 import { finishPersonStageDelivery } from '../services/person/stage-flows'
 import type { PersonRuntimePort } from '../public/person-runtime'
@@ -21,7 +28,7 @@ import { ensurePersonSession } from '../services/person/chat-agent'
 import { requirePersonAgents } from '../services/person/agents'
 import { isNativeCodingAgent } from '../contracts/agents/native-coding-agents'
 import { withRunUsage, onRunUsageUpdated } from '../repositories/run-usage-store'
-import { savePersonTaskReturn, withPersonTaskReturns } from '../repositories/person-return-store'
+import { withPersonTaskReturns } from '../repositories/person-return-store'
 import { agentFamilyForRuntime, isAgentRuntime } from '../contracts/agents/runtime'
 import { isBuiltinEkkoAgent, normalizeEkkoRunData } from '../contracts/history-source'
 import { recordSessionUploadAttachments } from '../services/files/session-uploads'
@@ -80,6 +87,8 @@ import {
 import { handleBridgeRun, resumeBridgeRun } from '../services/chat-run/handle-bridge-run'
 import { handleCodingAgentRun } from '../services/chat-run/handle-coding-agent-run'
 import { handlePluginAgentRun } from '../services/chat-run/handle-plugin-agent-run'
+import { AccountPendingInbox, isAccountPendingInbox } from './account-pending-inbox'
+import { PendingChatInteractions } from '../services/chat-run/pending-interactions'
 import { isPluginAgentId, closePluginAgentSession } from '../services/agents/registry'
 import { handleEkkoAgentRun, type EkkoAgentRunSocketData } from '../services/chat-run/handle-ekko-agent-run'
 import { handleEkkoSessionCommand, parseEkkoRunCommand } from '../services/chat-run/ekko-session-command'
@@ -106,7 +115,8 @@ import type {
   SessionState,
 } from '../services/chat-run/types'
 import { authenticateUserToken, inspectAppUserToken, isAuthEnabled, type AuthenticatedUser } from '../public/auth'
-import { userCanAccessProfile } from '../repositories/users-store'
+import { findUserById, userCanAccessProfile } from '../repositories/users-store'
+import { onUserAccessChanged } from '../repositories/user-access-updates'
 import { observeRunChatPetEvent } from '../public/pet-events'
 import { observePersonPresenceEvent } from '../services/person/presence'
 import { SessionStateSync } from '../services/session-state'
@@ -323,7 +333,7 @@ function webhookAgentForRun(data?: { coding_agent_id?: string; agent_id?: string
   if (agent === 'codex') return 'codex'
   if (agent === 'pi') return 'pi'
   if (agent === 'grok') return 'grok'
-  if ((agent === 'antigravity' || isNativeCodingAgent(agent))) return 'antigravity'
+  if (agent === 'antigravity' || isNativeCodingAgent(agent)) return agent
   if (agent === 'cursor') return 'cursor'
   if (agent === 'dsh') return 'dsh'
   if (agent === 'opencode') return 'opencode'
@@ -461,6 +471,8 @@ export class ChatRunSocket {
   /** sessionId → session state (messages, working status, events, run tracking) */
   private sessionMap = new Map<string, SessionState>()
   private readonly runAdmissions = new Map<string, Promise<void>>()
+  private readonly accountInbox = new AccountPendingInbox<Record<string, unknown>>()
+  private readonly pendingChatInteractions = new PendingChatInteractions()
   private readonly ekkoExecutions = new Map<string, symbol>()
   private hermesQueueInsertionOperations = new Map<string, Promise<void>>()
   private readonly taskPlanRuns = new TaskPlanRuns(saveTaskPlan, (sessionId, snapshot) => {
@@ -483,6 +495,7 @@ export class ChatRunSocket {
   private backgroundBrokerId?: string
   private backgroundPollRetryAt = 0
   private backgroundActivityGraceUntil = 0
+  private readonly delayedBackgroundReleases = new Map<NodeJS.Timeout, () => Promise<void>>()
   private closing = false
   private stopUsageUpdates: () => void
   private stopPersonUpdates: () => void
@@ -565,8 +578,12 @@ export class ChatRunSocket {
     return this.taskPlanRuns.update(contextId, profile, input)
   }
 
-  private sessionTasksContext(contextId: string, profile: string) {
-    const sessionId = this.taskPlanRuns.sessionForContext(contextId, profile)
+  deviceTerminalSession(contextId: string, profile: string, userId: number) {
+    return this.sessionTasksContext(contextId, profile, userId)
+  }
+
+  private sessionTasksContext(contextId: string, profile: string, requesterId?: number) {
+    const sessionId = this.taskPlanRuns.sessionForContext(contextId, profile, requesterId)
     const session = getSession(sessionId)
     const state = this.sessionMap.get(sessionId)
     if (!session || (session.profile || 'default') !== profile
@@ -595,11 +612,11 @@ export class ChatRunSocket {
     return { contextId, finish: (state: 'ended' | 'interrupted' | 'failed') => this.taskPlanRuns.finish(contextId, state) }
   }
 
-  private beginTaskPlanRun(sessionId: string | undefined, profile: string, sessionTasksEnabled = true) {
+  private beginTaskPlanRun(sessionId: string | undefined, profile: string, sessionTasksEnabled = true, requesterId?: number) {
     if (!sessionId) return undefined
     runMcpCredentials.revoke(sessionId)
     this.clarificationRuns.finishSession(sessionId)
-    return this.taskPlanRuns.begin(sessionId, profile, () => this.sessionMap.get(sessionId), undefined, sessionTasksEnabled)
+    return this.taskPlanRuns.begin(sessionId, profile, () => this.sessionMap.get(sessionId), undefined, sessionTasksEnabled, requesterId)
   }
 
   private finishTaskPlanRun(sessionId: string, event: string, payload?: any, contextId?: string) {
@@ -633,6 +650,7 @@ export class ChatRunSocket {
   }
 
   emitSessionSettingsUpdated(sessionId: string, settings: {
+    permission_mode?: 'full_access' | 'ask'
     model?: string
     provider?: string
     api_mode?: string
@@ -830,6 +848,7 @@ export class ChatRunSocket {
     const token = socket.handshake.auth?.token as string | undefined
     const shareToken = socketShareToken(socket.handshake.auth)
     if (shareToken) {
+      if (isAccountPendingInbox(socket)) return next(new Error('An account login is required'))
       try {
         const access = await authenticateSessionShare(shareToken, String(socket.handshake.auth?.appAccessToken || ''))
         assertShareProfile(access, socket.handshake.query?.profile)
@@ -842,6 +861,10 @@ export class ChatRunSocket {
     const appToken = token ? await inspectAppUserToken(token) : null
     if (appToken) {
       if (appToken.status !== 'active' || !appToken.user) return next(new Error('App device authentication failed'))
+      if (isAccountPendingInbox(socket)) {
+        socket.data.user = appToken.user
+        return next()
+      }
       const profile = String(socket.handshake.query?.profile || 'default')
       if (!this.canAccessProfile(appToken.user, profile)) return next(new Error('Profile access denied'))
       const rawPlatform = String(socket.handshake.query?.platform || '').trim().toLowerCase()
@@ -863,7 +886,7 @@ export class ChatRunSocket {
       return next(new Error('Authentication failed'))
     }
     const socketProfile = String(socket.handshake.query?.profile || 'default').trim() || 'default'
-    if (socketProfile && !this.canAccessProfile(user, socketProfile)) {
+    if (!isAccountPendingInbox(socket) && socketProfile && !this.canAccessProfile(user, socketProfile)) {
       return next(new Error('Profile access denied'))
     }
     socket.data.user = user
@@ -873,18 +896,25 @@ export class ChatRunSocket {
   // --- Connection handler ---
 
   private onConnection(socket: Socket) {
+    if (isAccountPendingInbox(socket)) {
+      this.accountInbox.attach(socket, user => this.pendingInboxEvents(user))
+      return
+    }
+    bindProviderSocket(socket)
     const shared = socket.data.sessionShare as SessionShareAccess | undefined
     this.sessionStateSync.attach(socket)
     if (shared) bindSessionShareSocket(socket, shared, () => {
       const state = this.sessionMap.get(shared.share.session_id)
       if (!state) return
-      state.queue = state.queue.filter(item => item.originSocketId !== socket.id)
+      state.queue = state.queue.filter(item => item.originSocketId !== socket.id
+        || Boolean(state.queueInsertion?.endSteering && state.queueInsertion.queueId === item.queue_id
+          && !state.queueInsertion.withdrawSteering?.()))
       if (state.queueInsertion && !state.queue.some(item => item.queue_id === state.queueInsertion?.queueId)) {
         this.clearQueueInsertion(shared.share.session_id, state, 'share_access_denied')
       }
       this.nsp.to(`session:${shared.share.session_id}`).emit('run.queued', {
         event: 'run.queued', session_id: shared.share.session_id,
-        queue_length: state.queue.length, queued_messages: this.serializeQueuedMessages(state.queue),
+        queue_length: state.queue.length, queued_messages: this.serializeQueuedMessages(state),
       })
     })
     if (!shared) {
@@ -899,22 +929,12 @@ export class ChatRunSocket {
           const subject = { session_id: sessionId, run_id: runId, workflow_id: state.webhookWorkflowId }
           if (source !== 'workflow') result.push(stateEvent('chat.run.updated', profile, subject,
             { state: { session_id: sessionId, status: 'running', timestamp: Date.now(), started_at: state.runStartedAt } }))
-          const pending = new Map<string, BusinessEvent>()
-          for (const { event, data } of buildResumeEvents(state.events)) {
-            if (!['approval.requested', 'approval.resolved', 'clarify.requested', 'clarify.resolved'].includes(event)) continue
+          for (const { event, data } of this.pendingChatInteractions.snapshot(state)) {
             const id = data?.approval_id || data?.clarify_id
-            if (!id) continue
-            const key = `${event.split('.')[0]}:${id}`
-            if (event.endsWith('.resolved')) {
-              if (!data.stale && (data.resolved !== false || ['timeout', 'aborted', 'cancelled', 'canceled'].includes(data.reason))) pending.delete(key)
-              continue
-            }
-            if (data.remaining_timeout_ms === 0) continue
             const type = `chat.${event.replace('clarify.', 'clarification.')}`
-            pending.set(key, stateEvent(type, profile, { ...subject,
+            result.push(stateEvent(type, profile, { ...subject,
               ...(event.startsWith('approval.') ? { approval_id: id } : { clarification_id: id }) }, data))
           }
-          result.push(...pending.values())
           for (const card of getSessionTaskPlans(sessionId, [], true, runId)) {
             if (card.run_id !== runId) continue
             const event = planStateEvent(profile, subject, card)
@@ -936,12 +956,17 @@ export class ChatRunSocket {
     const mobileTarget = socket.data.mobileDeviceTarget as MobileDeviceTarget | undefined
     if (mobileTarget) socket.join(mobileDeviceRoom(mobileTarget))
     if (!shared) { socket.join('studio-account'); socket.join(`pending-interactions:${currentProfile()}`) }
+    if (!shared && socketUser && socket.handshake.query?.pending_interactions === '1') {
+      socket.emit('pending.interactions.snapshot', { events: this.pendingInboxEvents(socketUser, currentProfile()) })
+    }
     socket.emit('session.activity.snapshot', {
       event: 'session.activity.snapshot',
       profile: currentProfile(),
       sessions: Array.from(this.sessionMap.entries()).flatMap(([sessionId, state]) => {
         if (isPrivatePersonSession(sessionId) || !state.isWorking || (shared && sessionId !== shared.share.session_id)) return []
-        const profile = state.profile || getSession(sessionId)?.profile || 'default'
+        const session = getSession(sessionId)
+        if (session && !canAccessWorkflowSession(socketUser, session)) return []
+        const profile = state.profile || session?.profile || 'default'
         return profile === currentProfile() ? [{ session_id: sessionId, status: 'running' }] : []
       }),
       timestamp: Date.now(),
@@ -987,7 +1012,7 @@ export class ChatRunSocket {
       }
       if (sessionId.startsWith('person-task-')) throw new Error('Session not found')
       const session = getSession(sessionId)
-      if (!session) throw new Error('Session not found')
+      if (!session || !canAccessWorkflowSession(socketUser, session)) throw new Error('Session not found')
       const sessionProfile = String(session.profile || 'default').trim() || 'default'
       if (sessionProfile !== authorizedProfile) {
         throw new Error(`Profile "${sessionProfile}" is not available on this connection`)
@@ -1016,7 +1041,7 @@ export class ChatRunSocket {
         return ownedPersonTaskSession(socketUser?.id, sessionId).session.profile || 'default'
       }
       const session = getSession(sessionId)
-      if (!session) throw new Error('Session not found')
+      if (!session || !canAccessWorkflowSession(socketUser, session)) throw new Error('Session not found')
       const sessionProfile = String(session.profile || 'default').trim() || 'default'
       if (!profileExists(sessionProfile)) {
         throw new Error(`Profile "${sessionProfile}" does not exist`)
@@ -1025,6 +1050,23 @@ export class ChatRunSocket {
         throw new Error(`Profile "${sessionProfile}" is not available for this user`)
       }
       return sessionProfile
+    }
+
+    if (socketUser && !shared) {
+      const stop = onUserAccessChanged(socketUser.id, () => {
+        const user = findUserById(socketUser.id)
+        if (!user || user.status !== 'active' || !this.canAccessProfile(user, currentProfile())) {
+          socket.disconnect()
+          return
+        }
+        socketUser.role = user.role
+        for (const room of socket.rooms) {
+          if (!room.startsWith('session:')) continue
+          try { requireSocketSessionReadAccess(room.slice('session:'.length)) }
+          catch { void socket.leave(room) }
+        }
+      })
+      socket.on('disconnect', stop)
     }
 
     socket.on('run', async (data: {
@@ -1070,8 +1112,10 @@ export class ChatRunSocket {
       allow_command_passthrough?: boolean
       // Local patch (reasoning-effort): per-session reasoning effort override.
       reasoning_effort?: string
+      permission_mode?: string
       push_enabled?: boolean
     }) => {
+      stripLegacyProviderCredential(data)
       const releaseAdmission = await this.acquireRunAdmission(data.session_id)
       try {
         const pushSnapshot = data.push_snapshot
@@ -1168,6 +1212,19 @@ export class ChatRunSocket {
               }
             }
           }
+          if (!shared && socketUser) {
+            try {
+              await this.applyBeforeSendHook(socket, socketUser.id, data, runProfile, source, storedSession)
+            } catch (err) {
+              socket.emit('run.failed', {
+                event: 'run.failed',
+                session_id: data.session_id,
+                queue_id: data.queue_id,
+                error: err instanceof Error ? err.message : String(err),
+              })
+              return
+            }
+          }
           try {
             const actor = shared ? null : await authenticatedPushActor(socket.handshake.auth?.token)
             if (actor) {
@@ -1216,6 +1273,7 @@ export class ChatRunSocket {
               mcp_servers: data.mcp_servers,
               commandPassthrough: data.allow_command_passthrough,
               reasoningEffort: data.reasoning_effort,
+              permissionMode: data.permission_mode,
               originSocketId: socket.id,
               authorize: shared ? async () => { await refreshSessionShare(shared, 'input', data.session_id) } : undefined,
               pushTargetId,
@@ -1225,7 +1283,7 @@ export class ChatRunSocket {
               session_id: data.session_id,
               queue_id: queueId,
               queue_length: state.queue.length,
-              queued_messages: this.serializeQueuedMessages(state.queue),
+              queued_messages: this.serializeQueuedMessages(state),
             }
             observeChatRunWebhookEvent({
               event: 'run.queued',
@@ -1249,6 +1307,18 @@ export class ChatRunSocket {
           state.runStartedAt = Date.now()
           state.profile = runProfile
           state.source = source
+        } else if (!shared && socketUser) {
+          try {
+            await this.applyBeforeSendHook(socket, socketUser.id, data, runProfile, resolveRunSource(data.source, data.session_id), undefined)
+          } catch (err) {
+            socket.emit('run.failed', {
+              event: 'run.failed',
+              session_id: data.session_id,
+              queue_id: data.queue_id,
+              error: err instanceof Error ? err.message : String(err),
+            })
+            return
+          }
         }
         // Release admission after queueing/reserving, before the model run finishes.
         releaseAdmission()
@@ -1289,14 +1359,21 @@ export class ChatRunSocket {
       }
     })
 
-    socket.on('insert_queued_run', (data: { session_id?: string; queue_id?: string }) => {
-      if (!data.session_id || !data.queue_id) return
+    socket.on('insert_queued_run', (data: {
+      session_id?: string; queue_id?: string; safe_queue_id?: string; expected_run_id?: string; mode?: 'safe' | 'immediate'
+    }) => {
+      // Safe clients omit queue_id so older Studio hosts cannot mistake this for an interrupt.
+      const safe = data.mode === 'safe'
+      if (!data.session_id || (data.mode !== undefined && !safe && data.mode !== 'immediate')) return
+      if (safe ? !data.expected_run_id || data.queue_id : data.safe_queue_id) return
+      const queueId = safe ? data.safe_queue_id : data.queue_id
+      if (!queueId) return
       try {
         requireSocketSessionAccess(data.session_id)
       } catch {
         return
       }
-      void this.requestQueuedRunInsertion(data.session_id, data.queue_id)
+      void this.requestQueuedRunInsertion(data.session_id, queueId, data.mode, data.expected_run_id)
     })
 
     socket.on('cancel_queued_run', (data: { session_id?: string; queue_id?: string }) => {
@@ -1308,10 +1385,17 @@ export class ChatRunSocket {
       }
       const state = this.sessionMap.get(data.session_id)
       if (!state?.queue.length) return
+      if (state.queueInsertion?.endSteering && state.queueInsertion.queueId === data.queue_id
+        && !state.queueInsertion.withdrawSteering?.()) {
+        this.emitQueuedRunSnapshot(data.session_id, state)
+        return
+      }
       const before = state.queue.length
       state.queue = state.queue.filter(item => item.queue_id !== data.queue_id)
       if (state.queue.length === before) return
-      if (state.queueInsertion?.queueId === data.queue_id) {
+      if (state.queueInsertion?.queueId === data.queue_id && state.queueInsertion.guarantee === 'strict') {
+        this.clearQueueInsertion(data.session_id, state, 'queued_message_removed')
+      } else if (state.queueInsertion?.queueId === data.queue_id) {
         const nextVisible = state.queue.find(item => this.isQueueInsertionCandidate(item))
         if (nextVisible) {
           state.queueInsertion.queueId = nextVisible.queue_id
@@ -1324,7 +1408,7 @@ export class ChatRunSocket {
         event: 'run.queued',
         session_id: data.session_id,
         queue_length: state.queue.length,
-        queued_messages: this.serializeQueuedMessages(state.queue),
+        queued_messages: this.serializeQueuedMessages(state),
       })
       logger.info('[chat-run-socket] cancelled queued run %s for session %s (queue: %d)',
         data.queue_id, data.session_id, state.queue.length)
@@ -1390,16 +1474,33 @@ export class ChatRunSocket {
       }
     })
 
+    const authorizeAndAnswerPersonInteraction = async (sessionId: string, kind: 'approval' | 'clarify', id: string, value: string) => {
+      const approval = kind === 'approval'
+      if (sessionId.startsWith('person-task-')) {
+        requireSocketSessionReadAccess(sessionId)
+        await answerPersonTaskInteraction(socketUser!.id, sessionId, id, value, approval)
+      } else {
+        requireSocketSessionAccess(sessionId)
+        if (!isPersonSession(sessionId) || !id.startsWith('person-interaction:')) return false
+        if (!await answerPersonChatInteraction(socketUser!.id, id, value, approval, sessionId)) {
+          throw new Error('Question expired or changed')
+        }
+      }
+      // The Bot can defer its session-wide update while another turn is running.
+      const event = `${kind}.resolved`
+      socket.emit(event, {
+        event, session_id: sessionId, resolved: true,
+        ...(approval ? { approval_id: id, choice: value } : { clarify_id: id, reason: 'response' }),
+      })
+      this.syncPersonInteraction(socketUser!.id)
+      return true
+    }
+
     socket.on('approval.respond', async (data: { session_id?: string; approval_id?: string; choice?: string }) => {
       if (!data.session_id || !data.approval_id) return
       try {
-        if (data.session_id.startsWith('person-task-')) {
-          requireSocketSessionReadAccess(data.session_id)
-          await answerPersonTaskInteraction(socketUser!.id, data.session_id, data.approval_id, data.choice || '', true)
-          this.syncPersonInteraction(socketUser!.id)
-          return
-        }
-        requireSocketSessionAccess(data.session_id)
+        if (await authorizeAndAnswerPersonInteraction(data.session_id, 'approval', data.approval_id, data.choice || '')) return
+        if (this.answerPublishedInteraction(socket, data.session_id, 'approval', data.approval_id, data.choice || 'deny')) return
       } catch (err) {
         socket.emit('approval.resolved', {
           event: 'approval.resolved',
@@ -1409,33 +1510,6 @@ export class ChatRunSocket {
           resolved: false,
           error: err instanceof Error ? err.message : String(err),
         })
-        return
-      }
-      if (isPersonSession(data.session_id) && data.approval_id.startsWith('person-interaction:')) {
-        try {
-          await answerPersonChatInteraction(socketUser!.id, data.approval_id, data.choice || '', true, data.session_id!)
-          this.syncPersonInteraction(socketUser!.id)
-        } catch (error) {
-          socket.emit('approval.resolved', { event: 'approval.resolved', session_id: data.session_id, approval_id: data.approval_id, resolved: false, error: String(error) })
-        }
-        return
-      }
-      if (respondAgentInteraction(data.session_id, data.approval_id, 'approval', data.choice || 'deny').handled) return
-      const ekkoResult = respondToEkkoToolApproval(
-        data.session_id,
-        data.approval_id,
-        data.choice,
-      )
-      if (ekkoResult.handled) {
-        if (!ekkoResult.resolved) {
-          this.emitToSession(socket, data.session_id, 'approval.resolved', {
-            event: 'approval.resolved',
-            approval_id: data.approval_id,
-            choice: ekkoResult.choice,
-            resolved: false,
-            error: 'Approval does not belong to this session.',
-          })
-        }
         return
       }
       const codingAgentResult = codingAgentRunManager.resolveApproval(
@@ -1481,13 +1555,8 @@ export class ChatRunSocket {
     socket.on('clarify.respond', async (data: { session_id?: string; clarify_id?: string; response?: string }) => {
       if (!data.session_id || !data.clarify_id) return
       try {
-        if (data.session_id.startsWith('person-task-')) {
-          requireSocketSessionReadAccess(data.session_id)
-          await answerPersonTaskInteraction(socketUser!.id, data.session_id, data.clarify_id, data.response || '', false)
-          this.syncPersonInteraction(socketUser!.id)
-          return
-        }
-        requireSocketSessionAccess(data.session_id)
+        if (await authorizeAndAnswerPersonInteraction(data.session_id, 'clarify', data.clarify_id, data.response || '')) return
+        if (this.answerPublishedInteraction(socket, data.session_id, 'clarify', data.clarify_id, data.response || '')) return
       } catch (err) {
         socket.emit('clarify.resolved', {
           event: 'clarify.resolved',
@@ -1496,42 +1565,6 @@ export class ChatRunSocket {
           resolved: false,
           error: err instanceof Error ? err.message : String(err),
         })
-        return
-      }
-      if (isPersonSession(data.session_id) && data.clarify_id.startsWith('person-interaction:')) {
-        try {
-          await answerPersonChatInteraction(socketUser!.id, data.clarify_id, data.response || '', false, data.session_id!)
-          this.syncPersonInteraction(socketUser!.id)
-        } catch (error) {
-          socket.emit('clarify.resolved', { event: 'clarify.resolved', session_id: data.session_id, clarify_id: data.clarify_id, resolved: false, error: String(error) })
-        }
-        return
-      }
-      if (respondAgentInteraction(data.session_id, data.clarify_id, 'clarify', data.response || '').handled) return
-      const mcpResult = this.clarificationRuns.respond(data.session_id, data.clarify_id, data.response)
-      if (mcpResult.handled) {
-        if (!mcpResult.resolved) socket.emit('clarify.resolved', {
-          event: 'clarify.resolved', session_id: data.session_id, clarify_id: data.clarify_id,
-          resolved: false, error: 'Clarification could not be applied.',
-        })
-        return
-      }
-      const ekkoResult = respondToEkkoClarification(
-        data.session_id,
-        data.clarify_id,
-        data.response,
-      )
-      if (ekkoResult.handled) {
-        if (!ekkoResult.resolved) {
-          this.emitToSession(socket, data.session_id, 'clarify.resolved', {
-            event: 'clarify.resolved',
-            clarify_id: data.clarify_id,
-            resolved: false,
-            error: 'Clarification does not belong to this session.',
-          })
-        } else {
-          this.clearClarifyEventState(data.session_id, data.clarify_id)
-        }
         return
       }
       const codingAgentResult = codingAgentRunManager.resolveClarification(
@@ -1554,7 +1587,8 @@ export class ChatRunSocket {
       try {
         if (shared && !buildResumeEvents(this.sessionMap.get(data.session_id)?.events || []).some(entry => entry.event === 'clarify.requested' && entry.data?.clarify_id === data.clarify_id)) throw new Error('Clarification does not belong to this session')
         const result = await this.bridge.clarifyRespond(data.clarify_id, data.response || '')
-        const resolved = Boolean((result as any)?.resolved)
+        const resolved = result.resolved === true
+        this.clearClarifyEventState(data.session_id, data.clarify_id)
         this.emitToSession(socket, data.session_id, 'clarify.resolved', {
           event: 'clarify.resolved',
           clarify_id: data.clarify_id,
@@ -1564,15 +1598,16 @@ export class ChatRunSocket {
             error: 'Clarification is no longer pending.',
           } : {}),
         })
-        if (resolved) {
-          this.clearClarifyEventState(data.session_id, data.clarify_id)
-        }
       } catch (err) {
+        const error = err instanceof Error ? err.message : String(err)
+        // Older Hermes brokers report a missing route as an RPC error.
+        const stale = /unknown (?:clarify|clarification) request\b/i.test(error)
+        if (stale) this.clearClarifyEventState(data.session_id, data.clarify_id)
         this.emitToSession(socket, data.session_id, 'clarify.resolved', {
           event: 'clarify.resolved',
           clarify_id: data.clarify_id,
           resolved: false,
-          error: err instanceof Error ? err.message : String(err),
+          ...(stale ? { stale: true, error: 'Clarification is no longer pending.' } : { error }),
         })
       }
     })
@@ -1751,6 +1786,75 @@ export class ChatRunSocket {
     return resolved
   }
 
+  private async applyBeforeSendHook(
+    socket: Socket,
+    userId: number,
+    data: {
+      input: string | ContentBlock[]
+      display_input?: string | ContentBlock[] | null
+      session_id?: string
+      workspace?: string | null
+      source?: string
+      coding_agent_id?: ChatCodingAgentId
+      agent_id?: ChatCodingAgentId
+      mode?: 'scoped' | 'global'
+    },
+    profile: string,
+    source: string | undefined,
+    storedSession: ReturnType<typeof getSession> | undefined,
+  ): Promise<void> {
+    const isBot = isPersonSession(data.session_id)
+    const channel = isBot ? 'bot' : 'chat'
+    const pluginAgent = data.coding_agent_id || data.agent_id || storedSession?.agent
+    const agent = isBot || isEkkoAgentExecution(data)
+      ? 'ekko-agent'
+      : isPluginAgentId(pluginAgent)
+        ? pluginAgent
+        : isProviderAgentExecution(source, data)
+          ? codingAgentId(data)
+          : 'hermes'
+    const mode = data.mode === 'global' || data.mode === 'scoped'
+      ? data.mode
+      : storedSession?.agent_mode === 'global' || storedSession?.agent_mode === 'scoped'
+        ? storedSession.agent_mode
+        : undefined
+    const workspace = (typeof data.workspace === 'string' && data.workspace.trim())
+      ? data.workspace
+      : storedSession?.workspace || undefined
+    const controller = new AbortController()
+    const abortOnDisconnect = () => controller.abort(new Error('Socket disconnected'))
+    socket.once('disconnect', abortOnDisconnect)
+    try {
+      const transformed = await transformMessageBeforeSend(
+        {
+          userId,
+          profile,
+          ...(data.session_id ? { sessionId: data.session_id } : {}),
+          runtime: agent,
+          ...(workspace ? { workspace } : {}),
+          surface: channel,
+        },
+        {
+          channel,
+          content: data.input,
+          ...(data.display_input !== undefined ? { displayContent: data.display_input } : {}),
+          ...(data.session_id ? { sessionId: data.session_id } : {}),
+          agent,
+          ...(mode ? { mode } : {}),
+        },
+        controller.signal,
+      )
+      data.input = transformed.content
+      if (transformed.hasDisplayContent) {
+        data.display_input = transformed.displayContent
+      } else {
+        delete data.display_input
+      }
+    } finally {
+      socket.off('disconnect', abortOnDisconnect)
+    }
+  }
+
   // --- Run dispatcher ---
 
   private async executeRun(...args: Parameters<ChatRunSocket['handleRun']>): Promise<void> {
@@ -1825,6 +1929,7 @@ export class ChatRunSocket {
       source?: string
       session_source?: 'global_agent' | 'workflow' | 'group_chat'
       memory_input?: string | ContentBlock[]
+      skill_routing_text?: string
       memory_messages?: EkkoAgentRunSocketData['memory_messages']
       memory_write_policy?: 'automatic' | 'explicit-only'
       memory_origin?: EkkoAgentRunSocketData['memory_origin']
@@ -1847,6 +1952,7 @@ export class ChatRunSocket {
       one_shot_model?: boolean
       allow_command_passthrough?: boolean
       reasoning_effort?: string
+      permission_mode?: string
       push_enabled?: boolean
       background_delegation_enabled?: boolean
       context_compression_enabled?: boolean
@@ -1867,6 +1973,7 @@ export class ChatRunSocket {
       const { settings } = await ensurePersonSession(userId, data.session_id!)
       if (!settings.model) throw new Error('No available Person model')
       data = { session_id: data.session_id, input: data.input, queue_id: data.queue_id, onEvent: data.onEvent,
+        ...(data.display_input !== undefined ? { display_input: data.display_input } : {}),
         ...(backgroundContinuationContext ? { background_delegation_id: data.background_delegation_id, autonomous: true,
           display_input: null, storage_message: data.storage_message } : {}),
         model: settings.model.model, provider: settings.model.provider, apiMode: settings.model.apiMode,
@@ -1880,6 +1987,8 @@ export class ChatRunSocket {
       const planContext = this.beginTaskPlanRun(data.session_id, profile)
       if (planContext && data.session_id) this.clarificationRuns.begin(planContext, data.session_id, profile, () => this.sessionMap.get(data.session_id!))
       const onEvent = (event: string, payload: any) => {
+        if (event === 'queue.boundary.ready' && data.session_id) return this.refreshQueueCapability(data.session_id)
+        if (data.session_id && event === 'run.started') this.observeQueueInsertionRunEvent(data.session_id, event, payload)
         if (data.session_id) this.finishTaskPlanRun(data.session_id, event, payload, planContext)
         observeChatRunWebhookEvent({ pushTargetId, event, sessionId: String(data.session_id || ''), profile, source,
           agent: pluginRuntime, payload, roomId: data.group_room_id, workflowId: data.workflow_id, workflowNodeId: data.workflow_node_id })
@@ -1999,7 +2108,7 @@ export class ChatRunSocket {
         return
       }
 
-      const planContext = mcpCapabilities.interaction ? this.beginTaskPlanRun(data.session_id, profile, !data.background_delegation_id) : undefined
+      const planContext = mcpCapabilities.interaction ? this.beginTaskPlanRun(data.session_id, profile, !data.background_delegation_id, socket.data?.user?.id) : undefined
       if (planContext) data.instructions = [data.instructions, taskPlanRunInstruction()].filter(Boolean).join('\n\n')
       let fullInstructions = data.instructions
         ? `${getSystemPrompt(undefined, { source, mcpCapabilities })}\n${data.instructions}`
@@ -2078,7 +2187,7 @@ export class ChatRunSocket {
 
     const isCommand = typeof data.input === 'string' && parseCodingAgentSessionCommand(data.input)
     const groupRun = source === 'group_chat' || data.session_source === 'group_chat'
-    const planContext = isCommand || !mcpCapabilities.interaction ? undefined : this.beginTaskPlanRun(data.session_id, profile)
+    const planContext = isCommand || !mcpCapabilities.interaction ? undefined : this.beginTaskPlanRun(data.session_id, profile, true, data.background_delegation_id ? undefined : socket.data?.user?.id)
     const credentialContext = planContext || (groupRun && !isCommand ? this.beginTaskPlanRun(data.session_id, profile) : undefined)
     const interactionContext = planContext && source !== 'workflow' && data.session_source !== 'workflow'
       && source !== 'global_agent' && data.session_source !== 'global_agent' ? planContext : undefined
@@ -2221,16 +2330,58 @@ export class ChatRunSocket {
         if (socket) return socket
       }
     }
+    return this.detachedBackgroundSocket(sessionId)
+  }
+
+  private detachedBackgroundSocket(sessionId: string, user?: AuthenticatedUser): Socket {
     return {
       id: `background-run-${sessionId}`,
       connected: false,
-      data: {},
+      data: user ? { user } : {},
       join: () => {},
       emit: (event: string, payload: any) => this.nsp.to(`session:${sessionId}`).emit(event, payload),
       to: (roomName: string) => ({
         emit: (event: string, payload: any) => this.nsp.to(roomName).emit(event, payload),
       }),
     } as unknown as Socket
+  }
+
+  private async startHermesReturn(
+    sessionId: string, profile: string, runProfile: string, start: (socket: Socket) => Promise<void>,
+  ) {
+    // Resolve the owner at dequeue time. A room member or the previous turn may
+    // belong to a different account, even when both can use the same Profile.
+    const session = getSession(sessionId)
+    const owner = session && studioSessionAccount(session)
+    const user = owner && findUserById(owner)
+    if (!session || !isHermesWorkerBackedSession(session) || !user || user.status !== 'active'
+      || profile !== (session.profile || 'default') || runProfile !== profile
+      || !this.canAccessProfile(user, profile) || !canAccessWorkflowSession(user, session)) {
+      throw new Error('Background delivery account or Profile is unavailable')
+    }
+    const { id, username, role } = user
+    const socket = this.detachedBackgroundSocket(sessionId, { id, username, role })
+    return withProviderAccount(id, () => start(socket), profile)
+  }
+
+  private releaseUnstartedReturn(sessionId: string, profile: string, delegationId: string, claimId: string, repeated: boolean) {
+    const release = async () => {
+      this.backgroundActivityGraceUntil = Math.max(this.backgroundActivityGraceUntil, Date.now() + 30_000)
+      try {
+        await this.backgroundBridge.releaseBackgroundNotification(sessionId, profile, delegationId, claimId)
+      } catch (err) {
+        logger.warn(err, '[chat-run-socket] failed to release background return %s', delegationId)
+      }
+    }
+    // Release requeues immediately. Back off persistent failures (e.g. a disabled
+    // account) without blocking the session queue or polling for other sessions.
+    if (!repeated || this.closing) return void release()
+    const timer = setTimeout(() => {
+      this.delayedBackgroundReleases.delete(timer)
+      void release()
+    }, 30_000)
+    timer.unref()
+    this.delayedBackgroundReleases.set(timer, release)
   }
 
   private async scheduleBackgroundNotification(notification: AgentBridgeBackgroundNotification) {
@@ -2323,7 +2474,7 @@ export class ChatRunSocket {
     state.isWorking = true
     state.profile = next.profile
     state.source = next.source
-    this.runQueuedItem(this.socketForBackgroundRun(sessionId), sessionId, next, next.profile)
+    this.runQueuedItem(this.detachedBackgroundSocket(sessionId), sessionId, next, next.profile)
   }
 
   private needsBackgroundPoll(): boolean {
@@ -2454,6 +2605,7 @@ export class ChatRunSocket {
       provider: sessionDetail?.provider || '',
       api_mode: sessionDetail?.api_mode || '',
       reasoning_effort: sessionDetail?.reasoning_effort || '',
+      permission_mode: sessionDetail?.permission_mode || '',
       push_enabled: Number(sessionDetail?.push_enabled || 0) !== 0,
       isWorking: state.isWorking,
       runStartedAt: state.runStartedAt,
@@ -2467,7 +2619,7 @@ export class ChatRunSocket {
       cacheWriteTokens: state.cacheWriteTokens,
       contextTokens: state.contextTokens,
       queueLength: state.queue?.length || 0,
-      queueMessages: this.serializeQueuedMessages(state.queue || []),
+      queueMessages: this.serializeQueuedMessages(state),
       queueInsertion: state.queueInsertion ? {
         generation: state.queueInsertion.generation,
         run_id: state.queueInsertion.runId,
@@ -2518,6 +2670,7 @@ export class ChatRunSocket {
       state.isWorking = true
       state.isAborting = state.isAborting === true
       state.runId = runId
+      state.bridgeBoundaryRunId = (status.boundary_interrupt as { supported?: boolean } | undefined)?.supported === true ? runId : undefined
       state.activeRunMarker = undefined
       state.profile = profile
       state.source = source === 'global_agent'
@@ -2603,14 +2756,61 @@ export class ChatRunSocket {
   }
 
   private queueInsertionRuntime(sessionId: string, state: SessionState, taskRun = false): QueueInsertionRuntime | null {
-    const storedAgent = String(getSession(sessionId)?.agent || '').trim()
-    const activeAgent = state.webhookAgent
-      || (storedAgent === 'ekko-agent' ? 'ekko' : storedAgent === 'claude' ? 'claude-code' : storedAgent === 'codex' ? 'codex' : storedAgent === 'pi' ? 'pi' : storedAgent === 'grok' ? 'grok' : (storedAgent === 'cursor' || (storedAgent === 'antigravity' || isNativeCodingAgent(storedAgent))) ? storedAgent : storedAgent === 'dsh' ? 'dsh' : storedAgent === 'opencode' ? 'opencode' : 'bridge')
-    if (activeAgent === 'ekko') return 'ekko'
-    if (activeAgent === 'claude-code' || activeAgent === 'codex' || activeAgent === 'pi' || activeAgent === 'grok' || (activeAgent === 'cursor' || (activeAgent === 'antigravity' || isNativeCodingAgent(activeAgent))) || (activeAgent === 'opencode' || activeAgent === 'dsh')) return activeAgent
-    if (activeAgent !== 'bridge') return null
+    if (state.pluginAgent && isPluginAgentId(state.pluginAgent.id)) {
+      return state.source === 'coding_agent' ? state.pluginAgent.id : null
+    }
+    const activeAgent = state.webhookAgent || String(getSession(sessionId)?.agent || '').trim()
+    if (activeAgent.startsWith('plugin:')) return null // No live plugin owns this turn.
+    if (activeAgent === 'ekko-agent') return 'ekko'
+    if (activeAgent === 'claude') return 'claude-code'
+    if (isAgentRuntime(activeAgent) && activeAgent !== 'hermes') return activeAgent
     if (state.source === 'coding_agent' || state.source === 'builtin_agent') return null
     return state.source === 'cli' || state.source === 'global_agent' || (taskRun && state.source === 'api_server') ? 'hermes' : null
+  }
+
+  /** Person keeps queue ownership even when the native adapter accepts an input mid-turn. */
+  taskSafeInsertion(input: PersonInsertionInput): PersonSafeInsertion | undefined {
+    const { sessionId, expectedRunId, expectedRunMarker, selection } = input
+    const state = this.sessionMap.get(sessionId)
+    if (!sessionId.startsWith('person-task-') || !state?.runId || !expectedRunId || state.queueInsertion) return
+    const runtime = this.queueInsertionRuntime(sessionId, state, true)
+    if (!runtime || runtime !== selection.runtime) return
+    const managerId = state.runId
+    const current = () => {
+      if (this.sessionMap.get(sessionId) !== state || state.runId !== managerId || state.queueInsertion) return false
+      if (runtime === 'hermes' || runtime === 'ekko' || isPluginAgentId(runtime)) return managerId === expectedRunId
+      return state.responseRun?.responseId === expectedRunId && (!expectedRunMarker || state.responseRun.runMarker === expectedRunMarker)
+    }
+    if (!current()) return
+    const item: QueuedRun = { queue_id: input.queueId, input: input.input, profile: selection.profile, model: selection.model, mode: selection.mode }
+    const runId = this.safeInsertRunId(state, item)
+    if (!runId) return
+    const steering = state.queueSteering
+    const control = (): QueueInsertionControl => ({
+      generation: randomUUID(), queueId: item.queue_id, runId: managerId, runtime,
+      phase: 'waiting_for_tool_batch', guarantee: 'strict', requestedAt: Date.now(),
+    })
+    if (steering) {
+      const text = this.steeringText(item, steering)
+      if (!text || steering.runId !== managerId || steering.agent !== runtime) return
+      return { runId, kind: 'steering', send: settle => {
+        if (!current() || state.queueSteering !== steering || this.safeInsertRunId(state, item) !== runId) return settle('rejected')
+        const operation = control()
+        state.queueInsertion = operation
+        this.sendSteering(sessionId, state, operation, item, steering, text, settle)
+      } }
+    }
+    const boundary = state.safeQueueInsertion
+    return { runId, kind: 'boundary', request: async () => {
+      if (!current() || this.safeInsertRunId(state, item) !== runId) return { status: 'run_mismatch' }
+      if (runtime === 'ekko') return state.ekkoBoundaryInterrupt?.(managerId) ?? { status: 'unsupported' }
+      if (runtime === 'hermes') return this.bridge.requestBoundaryInterrupt(sessionId, managerId, state.profile)
+      if (!boundary || boundary !== state.safeQueueInsertion || boundary.runId !== managerId) return { status: 'unsupported' }
+      const result = boundary.request()
+      // Pi checks the strict control before accepting the native tool-batch receipt.
+      if (runtime === 'pi' && result.status === 'accepted') state.queueInsertion = control()
+      return result
+    } }
   }
 
   /** Person owns the durable queue; this internal port only interrupts the fenced native turn. */
@@ -2618,7 +2818,7 @@ export class ChatRunSocket {
     const state = this.sessionMap.get(sessionId)
     if (!sessionId.startsWith('person-task-') || !state?.isWorking || state.isAborting) return { status: 'not_running' }
     const runtime = this.queueInsertionRuntime(sessionId, state, true)
-    if (!runtime) return { status: 'unsupported' }
+    if (!runtime || isPluginAgentId(runtime)) return { status: 'unsupported' }
     if (runtime !== 'hermes' && runtime !== 'ekko') {
       // Coding Agent run.started identifies a response/turn, whereas state.runId
       // identifies a manager that can survive several turns in this session.
@@ -2663,7 +2863,13 @@ export class ChatRunSocket {
     const control = state.queueInsertion
     if (!control) return
     state.queueInsertion = undefined
-    if (reason === 'queued_message_removed' && control.runtime === 'hermes' && control.runId) {
+    if (reason === 'queued_message_removed' && control.guarantee === 'strict' && control.runtime === 'ekko' && control.runId) {
+      state.cancelEkkoBoundaryInterrupt?.(control.runId)
+    }
+    if (control.guarantee === 'strict' && state.safeQueueInsertion?.runId === control.runId) {
+      state.safeQueueInsertion?.cancel?.()
+    }
+    if (reason === 'queued_message_removed' && control.guarantee === 'strict' && control.runtime === 'hermes' && control.runId) {
       const runId = control.runId
       const profile = state.profile
       void this.serializeHermesQueueInsertion(sessionId, () =>
@@ -2678,13 +2884,56 @@ export class ChatRunSocket {
       event: 'run.queued',
       session_id: sessionId,
       queue_length: state.queue.length,
-      queued_messages: this.serializeQueuedMessages(state.queue),
+      queued_messages: this.serializeQueuedMessages(state),
     })
   }
 
-  private async requestQueuedRunInsertion(sessionId: string, queueId: string) {
+  private steeringText(item: QueuedRun, steering: NonNullable<SessionState['queueSteering']>): string | undefined {
+    const { agent } = steering
+    if (!this.isQueueInsertionCandidate(item) || item.commandPassthrough || item.displayRole === 'command'
+      || (item.mode && steering.mode && item.mode !== steering.mode)
+      || (item.model && steering.model && item.model !== steering.model)
+      || (item.permissionMode && steering.permissionMode && item.permissionMode !== steering.permissionMode)
+      || item.oneShotModel || item.personDelivery || item.personStageDelivery || item.workflowId || item.groupRoomId
+      || item.sessionSource === 'group_chat' || item.sessionSource === 'workflow'
+      || (item.codingAgentId && item.codingAgentId !== agent) || (item.agentId && item.agentId !== agent)) return
+    const input = item.input
+    const text = typeof input === 'string' ? input
+      : Array.isArray(input) && input.every(block => block.type === 'text')
+        ? input.map(block => block.type === 'text' ? block.text : '').join('\n') : ''
+    if (text.trim() && !text.trimStart().startsWith('/')) return text
+  }
+
+  private safeInsertRunId(state: SessionState, item?: QueuedRun): string | undefined {
+    if (!state.isWorking || state.isAborting || !state.runId) return
+    if (state.source === 'workflow' || state.source === 'group_chat') return
+    if (state.queueSteering?.runId === state.runId) {
+      if (!item || this.steeringText(item, state.queueSteering)) return state.queueSteering.turnId
+      return
+    }
+    if (state.ekkoBoundaryInterrupt || state.bridgeBoundaryRunId === state.runId) return state.runId
+    if (state.safeQueueInsertion?.runId === state.runId) return state.safeQueueInsertion.turnId || state.runId
+  }
+
+  private refreshQueueCapability(sessionId: string) {
     const state = this.sessionMap.get(sessionId)
-    if (!state?.isWorking) return
+    if (state?.queue.length) this.emitQueuedRunSnapshot(sessionId, state)
+    if (sessionId.startsWith('person-task-')) {
+      for (const waiter of this.runWaiters.get(sessionId) || []) waiter('queue.boundary.ready', {})
+    }
+  }
+
+  private promoteQueuedMessage(sessionId: string, state: SessionState, queueId: string) {
+    const index = state.queue.findIndex(item => item.queue_id === queueId)
+    if (index <= 0) return
+    const [selected] = state.queue.splice(index, 1)
+    state.queue.unshift(selected)
+    this.emitQueuedRunSnapshot(sessionId, state)
+  }
+
+  private async requestQueuedRunInsertion(sessionId: string, queueId: string, mode?: 'safe' | 'immediate', expectedRunId?: string) {
+    const state = this.sessionMap.get(sessionId)
+    if (!state?.isWorking || state.isAborting) return
     const selectedIndex = state.queue.findIndex(item => item.queue_id === queueId && this.isQueueInsertionCandidate(item))
     if (selectedIndex < 0) return
 
@@ -2696,28 +2945,109 @@ export class ChatRunSocket {
     const runtime = this.queueInsertionRuntime(sessionId, state)
     if (!runtime) return
 
-    if (selectedIndex > 0) {
-      const [selected] = state.queue.splice(selectedIndex, 1)
-      state.queue.unshift(selected)
-      this.emitQueuedRunSnapshot(sessionId, state)
-    }
-
+    // Preserve the original behavior of mode-less clients and plugin session transports.
+    const strict = mode === 'safe' || (!mode && (runtime === 'hermes' || runtime === 'ekko'))
     const control: QueueInsertionControl = {
       generation: randomUUID(),
       queueId,
       runId: state.runId,
       runtime,
       phase: 'requesting',
-      guarantee: runtime === 'hermes' || runtime === 'ekko' ? 'strict' : 'immediate',
+      guarantee: strict ? 'strict' : 'immediate',
       requestedAt: Date.now(),
     }
+    if (mode === 'safe' && (!expectedRunId || expectedRunId !== this.safeInsertRunId(state, state.queue[selectedIndex]))) {
+      this.emitQueueInsertionUpdate(sessionId, control, 'cancelled', 'boundary_unavailable')
+      this.emitQueuedRunSnapshot(sessionId, state)
+      return
+    }
+    const steering = mode === 'safe' ? state.queueSteering : undefined
+    if (mode !== 'safe') this.promoteQueuedMessage(sessionId, state, queueId)
     state.queueInsertion = control
     this.emitQueueInsertionUpdate(sessionId, control)
     logger.info({ sessionId, queueId, runtime, runId: control.runId }, '[chat-run-socket] queue insertion requested')
 
-    if (control.runId) {
+    if (steering) {
+      return this.steerQueuedMessage(sessionId, state, control, state.queue[selectedIndex], steering)
+    }
+
+    // Plugin setup reserves a run ID before the original input is persisted.
+    // A request during setup is activated by run.started.
+    if (control.runId && (!isPluginAgentId(runtime) || state.pluginAgent?.interruptForQueueInsertion)) {
       await this.activateQueueInsertion(sessionId, control.generation)
     }
+  }
+
+  private async steerQueuedMessage(sessionId: string, state: SessionState, control: QueueInsertionControl,
+    item: QueuedRun, steering: NonNullable<SessionState['queueSteering']>) {
+    try {
+      if (item.authorize) await item.authorize()
+    } catch {
+      if (state.queueInsertion === control) this.clearQueueInsertion(sessionId, state, 'share_access_denied')
+      return
+    }
+    if (state.queueInsertion !== control || this.sessionMap.get(sessionId) !== state) return
+    const text = this.steeringText(item, steering)
+    if (!text || !state.queue.includes(item) || state.queueSteering !== steering
+      || this.safeInsertRunId(state, item) !== steering.turnId || steering.agent !== control.runtime) {
+      this.clearQueueInsertion(sessionId, state, 'boundary_unavailable')
+      return
+    }
+    this.sendSteering(sessionId, state, control, item, steering, text)
+  }
+
+  private sendSteering(sessionId: string, state: SessionState, control: QueueInsertionControl, item: QueuedRun,
+    steering: NonNullable<SessionState['queueSteering']>, text: string, taskReceipt?: (outcome: SteeringOutcome) => boolean) {
+    // Settle synchronously in the adapter, before subsequent response frames.
+    // An ambiguous transport failure must never cause an automatic second send.
+    const settle = (outcome: SteeringOutcome) => {
+      if (state.queueInsertion !== control || !control.endSteering || this.sessionMap.get(sessionId) !== state) return
+      control.endSteering = undefined
+      if (taskReceipt) {
+        state.queueInsertion = undefined
+        if (!taskReceipt(outcome) || outcome !== 'injected') return
+      } else if (outcome !== 'rejected') state.queue = state.queue.filter(entry => entry !== item)
+      if (outcome !== 'injected') {
+        this.clearQueueInsertion(sessionId, state, outcome === 'unknown' ? 'delivery_unconfirmed' : 'boundary_unavailable')
+        this.emitQueuedRunSnapshot(sessionId, state)
+        return
+      }
+      state.queueInsertion = undefined
+      try {
+        steering.beforeInsert?.()
+        const response = state.responseRun
+        if (response) {
+          flushResponseRunToDb(state, sessionId)
+          response.reasoningMessageId = undefined
+        }
+        const saved = persistRunMessages(state, {
+          sessionId, runMarker: response?.runMarker || control.runId, appendToState: true,
+          messages: [{ role: 'user', content: item.storageMessage ?? contentBlocksToString(item.displayInput ?? item.input) }],
+        })
+        if (taskReceipt) {
+          const room = this.nsp.to(`session:${sessionId}`)
+          room.emit('run.queued', { event: 'run.queued', session_id: sessionId, steered: true, queue_length: state.queue.length })
+          room.emit('run.peer_user_message', { event: 'run.peer_user_message', session_id: sessionId, message: { ...saved.messages[0], queued: false } })
+        }
+      } catch (err) {
+        logger.error({ err, sessionId, queueId: item.queue_id }, 'Failed to persist delivered steering input')
+      }
+      if (taskReceipt) return
+      control.phase = 'starting_queued_message'
+      this.emitQueueInsertionUpdate(sessionId, control)
+      this.nsp.to(`session:${sessionId}`).emit('run.queued', {
+        event: 'run.queued', session_id: sessionId, steered: true, dequeued_queue_id: item.queue_id,
+        queue_length: state.queue.length, queued_messages: this.serializeQueuedMessages(state),
+      })
+    }
+    control.phase = 'waiting_for_tool_batch'
+    let withdraw: void | (() => boolean)
+    control.endSteering = () => settle(withdraw?.() ? 'rejected' : 'unknown')
+    if (!taskReceipt) {
+      this.emitQueueInsertionUpdate(sessionId, control)
+      this.emitQueuedRunSnapshot(sessionId, state)
+    }
+    try { withdraw = steering.send(text, settle) } catch { settle('unknown') }
   }
 
   private async activateQueueInsertion(sessionId: string, generation: string) {
@@ -2748,10 +3078,25 @@ export class ChatRunSocket {
     if (!state || !control || control.generation !== generation || control.phase !== 'requesting' || !control.runId) return
 
     try {
-      if (control.runtime === 'claude-code' || control.runtime === 'codex' || control.runtime === 'pi' || control.runtime === 'grok' || (control.runtime === 'cursor' || (control.runtime === 'antigravity' || isNativeCodingAgent(control.runtime))) || (control.runtime === 'opencode' || control.runtime === 'dsh')) {
+      if (control.guarantee === 'immediate') {
         control.phase = 'stopping_current_turn'
         this.emitQueueInsertionUpdate(sessionId, control)
-        const result = await codingAgentRunManager.interruptForQueueInsertion(sessionId, control.runId)
+        if (isPluginAgentId(control.runtime)) {
+          // The plugin handler owns partial output, cleanup and the single dequeue.
+          if (state.pluginAgent?.id !== control.runtime || !state.pluginAgent.interruptForQueueInsertion?.(control.runId)) {
+            this.clearQueueInsertion(sessionId, state, 'not_running')
+          }
+          return
+        }
+        if (control.runtime === 'ekko') {
+          if (state.runId !== control.runId || !state.abortController || state.abortController.signal.aborted) {
+            this.clearQueueInsertion(sessionId, state, 'not_running')
+          } else state.abortController.abort()
+          return
+        }
+        const result = control.runtime === 'hermes'
+          ? await this.bridge.interruptForeground(sessionId, control.runId, state.profile)
+          : await codingAgentRunManager.interruptForQueueInsertion(sessionId, control.runId)
         if (result.status !== 'interrupted') {
           const currentState = this.sessionMap.get(sessionId)
           if (currentState?.queueInsertion?.generation === generation) {
@@ -2766,7 +3111,11 @@ export class ChatRunSocket {
             sessionId,
             expectedRunId: control.runId,
           })
-        : await this.bridge.requestBoundaryInterrupt(sessionId, control.runId, state.profile)
+        : control.runtime === 'hermes'
+          ? await this.bridge.requestBoundaryInterrupt(sessionId, control.runId, state.profile)
+          : state.safeQueueInsertion?.runId === control.runId
+            ? state.safeQueueInsertion.request()
+            : { status: 'unsupported' }
 
       const current = this.sessionMap.get(sessionId)?.queueInsertion
       if (!current || current.generation !== generation) {
@@ -2784,6 +3133,7 @@ export class ChatRunSocket {
         return
       }
 
+      this.promoteQueuedMessage(sessionId, state, current.queueId)
       current.phase = result.phase === 'tool_batch'
         ? 'waiting_for_tool_batch'
         : 'stopping_current_turn'
@@ -2806,10 +3156,12 @@ export class ChatRunSocket {
 
   private observeQueueInsertionRunEvent(sessionId: string, event: string, payload: any) {
     const state = this.sessionMap.get(sessionId)
+    if (event === 'run.started' && state && this.safeInsertRunId(state)) this.refreshQueueCapability(sessionId)
     const control = state?.queueInsertion
     if (!state || !control) return
 
     if (event === 'run.started') {
+      if (state.queueSteering && control.guarantee === 'strict') return
       const runId = typeof payload?.run_id === 'string' ? payload.run_id : ''
       if (!runId || control.phase !== 'requesting') return
       if (control.runId && control.runId !== runId) return
@@ -2820,6 +3172,7 @@ export class ChatRunSocket {
     }
 
     if (event !== 'run.completed' && event !== 'run.failed') return
+    if (control.endSteering) return control.endSteering()
     const runId = typeof payload?.run_id === 'string' ? payload.run_id : ''
     if (control.runId && runId && control.runId !== runId) return
     if (control.phase !== 'requesting') {
@@ -2832,14 +3185,16 @@ export class ChatRunSocket {
   }
 
   /** Reuse Ekko's queue and origin-context callback path for every Person worker. */
-  async deliverPersonResult(result: PersonResultDelivery) {
-    const { origin, user, executionId } = result
+  async deliverPersonResult(result: PersonResultDelivery & { claimId: string }) {
+    const { origin, user, executionId, claimId } = result
     if (!ownsPersonSession(user.id, getSession(origin.sessionId))) throw new Error('Session not found')
     const state = await this.sessionStateForBackground(origin.sessionId)
     if (!state || !ownsPersonSession(user.id, getSession(origin.sessionId))) throw new Error('Session not found')
     if (state.backgroundWakeStopped) throw new Error('Background reporting is paused until the next user message')
+    const personDelivery = {userId:user.id,executionId,claimId,acceptanceReturnId:origin.acceptanceReturnId}
+    if (!personDeliveryClaimIsCurrent(personDelivery) || state.activePersonDeliveryClaimId === claimId) return
     const queueId = personResultQueueId(executionId, origin.acceptanceReturnId)
-    if (state.queue.some(item => item.queue_id === queueId)) return
+    if (state.queue.some(item => item.personDelivery?.claimId === claimId)) return
     const session = getSession(origin.sessionId)!
     const { receipt, processing, input, messages } = personResultPrompt(result)
     state.queue.push({ queue_id: queueId, profile: session.profile || 'default', source: 'builtin_agent', codingAgentId: 'ekko-agent',
@@ -2847,8 +3202,8 @@ export class ChatRunSocket {
       input,
       backgroundDelegationId: queueId, autonomous: true,
       backgroundContinuationContext: { runtime: 'ekko', version: 1, subagentId: queueId, originRunId: origin.runId,
-        originStep: 0, messages, memoryPolicy: 'disabled' },
-      personDelivery: { userId: user.id, executionId,acceptanceReturnId:origin.acceptanceReturnId },
+        originStep: 0, messages, memoryPolicy: 'disabled', personDelivery },
+      personDelivery,
     })
     if (!state.isWorking) this.dequeueNextQueuedRun(this.socketForBackgroundRun(origin.sessionId), origin.sessionId)
   }
@@ -2876,6 +3231,13 @@ export class ChatRunSocket {
     const state = this.sessionMap.get(sessionId)
     if (!state?.queue.length) return false
 
+    state.queueInsertion?.endSteering?.()
+    if (!state.queue.length) return false
+    // The Hermes worker can finish before its acknowledgement arrives.
+    // Honor the selected message even if the terminal poll wins that race.
+    if (state.queueInsertion?.phase === 'requesting' && state.queueInsertion.runtime === 'hermes') {
+      this.promoteQueuedMessage(sessionId, state, state.queueInsertion.queueId)
+    }
     const next = state.queue.shift()!
     if (state.queueInsertion) {
       state.queueInsertion.phase = 'starting_queued_message'
@@ -2892,9 +3254,12 @@ export class ChatRunSocket {
       session_id: sessionId,
       queue_length: state.queue.length,
       dequeued_queue_id: next.queue_id,
-      queued_messages: this.serializeQueuedMessages(state.queue),
+      queued_messages: this.serializeQueuedMessages(state),
     })
-    this.runQueuedItem(socket, sessionId, next, fallbackProfile)
+    // A client may have joined and queued input during an offline callback.
+    const origin = socket.id === `background-run-${sessionId}` && next.originSocketId
+      ? this.nsp.sockets.get(next.originSocketId) : undefined
+    this.runQueuedItem(origin || socket, sessionId, next, fallbackProfile)
     return true
   }
 
@@ -2917,17 +3282,19 @@ export class ChatRunSocket {
       }
     }
     if (next.personDelivery) {
-      const { userId, executionId } = next.personDelivery
+      const { userId, executionId, claimId } = next.personDelivery
       try {
         const user = personUser(userId)
-        if (!ownsPersonSession(userId, getSession(sessionId)) || !personDeliveryCurrent(userId, executionId,next.personDelivery.acceptanceReturnId || '')) throw new Error('Background result is no longer current')
+        if (!ownsPersonSession(userId, getSession(sessionId)) || !personDeliveryClaimIsCurrent(next.personDelivery)) throw new Error('Background result is no longer current')
+        const state = this.sessionMap.get(sessionId)
+        if (state) state.activePersonDeliveryClaimId = claimId
         // Never inherit the identity of a disconnected or unrelated draining socket.
         socket = { id: `person-result-${executionId}`, connected: false, data: { user }, join: () => {},
           emit: (event: string, payload: any) => this.nsp.to(`session:${sessionId}`).emit(event, payload),
           to: (room: string) => ({ emit: (event: string, payload: any) => this.nsp.to(room).emit(event, payload) }),
         } as unknown as Socket
       } catch (error) {
-        finishPersonDelivery(userId, executionId, false, String(error),next.personDelivery.acceptanceReturnId)
+        retryPersonDelivery(next.personDelivery,String(error))
         const state = this.sessionMap.get(sessionId)
         if (state) state.isWorking = false
         this.dequeueNextQueuedRun(socket, sessionId, fallbackProfile)
@@ -2955,17 +3322,16 @@ export class ChatRunSocket {
       ? backgroundContinuationContext.profile
       : next.profile || fallbackProfile
     let deliverySettled = false
-    const execution = this.executeRun(socket, {
+    let deliveryError = 'Result reporting interrupted'
+    const start = (client: Socket) => this.executeRun(client, {
       onEvent: next.personStageDelivery ? (event:string,payload:any) => {
         if (event !== 'run.completed' && event !== 'run.failed') return
         deliverySettled = true
         finishPersonStageDelivery(next.personStageDelivery!.userId,next.personStageDelivery!.deliveryId,event === 'run.completed',String(payload?.error || ''))
       } : next.personDelivery ? (event: string, payload: any) => {
         if (event !== 'run.completed' && event !== 'run.failed') return
-        if (!payload.waiting_for_tasks) payload.person_task_return = savePersonTaskReturn(next.personDelivery!.userId, next.personDelivery!.executionId,
-          sessionId, payload.message_id || payload.run_usage?.assistantMessageId)
+        if (event === 'run.failed') retryPersonDelivery(next.personDelivery!,String(payload?.error || 'Result reporting failed'))
         deliverySettled = true
-        finishPersonDelivery(next.personDelivery!.userId, next.personDelivery!.executionId, event === 'run.completed', String(payload?.error || ''),next.personDelivery!.acceptanceReturnId)
       } : undefined,
       input: next.input,
       display_input: next.displayInput,
@@ -3000,20 +3366,61 @@ export class ChatRunSocket {
       one_shot_model: next.oneShotModel,
       allow_command_passthrough: next.commandPassthrough,
       reasoning_effort: next.reasoningEffort,
+      permission_mode: next.permissionMode,
       background_delegation_id: next.backgroundDelegationId,
       background_claim_id: next.backgroundClaimId,
       autonomous: next.autonomous,
     }, runProfile, skipUserMessage, backgroundContinuationContext, next.pushTargetId)
-    void execution.catch(error => {
+    const { backgroundDelegationId, backgroundClaimId } = next
+    if (backgroundDelegationId && backgroundClaimId) {
+      if (!state) return this.releaseUnstartedReturn(sessionId, next.profile, backgroundDelegationId, backgroundClaimId, false)
+      state.startingBackgroundClaimId = backgroundClaimId
+      const startedAt = state.runStartedAt
+      void this.startHermesReturn(sessionId, next.profile, runProfile, client => {
+        socket = client
+        return start(client)
+      }).catch(error => {
+        // Once Bridge takes over, it alone settles the claim and advances the queue.
+        if (state.startingBackgroundClaimId !== backgroundClaimId) return
+        logger.warn(error, '[chat-run-socket] failed to start background return %s', backgroundDelegationId)
+        const delegation = state.backgroundDelegations?.[backgroundDelegationId]
+        this.releaseUnstartedReturn(sessionId, next.profile, backgroundDelegationId, backgroundClaimId, !!delegation?.admissionFailed)
+        if (this.sessionMap.get(sessionId) !== state || state.runStartedAt !== startedAt
+          || !state.isWorking || state.runId || state.abortController || state.isAborting) return
+        state.isWorking = false
+        state.profile = undefined
+        state.activeRunMarker = undefined
+        if (delegation) {
+          delegation.status = 'failed'
+          delegation.admissionFailed = true
+          delegation.updatedAt = Date.now()
+        }
+        this.emitExternalEvent(sessionId, 'run.failed', {
+          event: 'run.failed', queue_id: next.queue_id, delegation_id: backgroundDelegationId, autonomous: true,
+          error: 'Background result could not be delivered', queue_remaining: state.queue.length,
+          background_pending: this.backgroundPendingCount(state, sessionId),
+        })
+        this.dequeueNextQueuedRun(socket, sessionId, fallbackProfile)
+      }).finally(() => {
+        if (state.startingBackgroundClaimId === backgroundClaimId) state.startingBackgroundClaimId = undefined
+      })
+      return
+    }
+    void start(socket).catch(error => {
       if (!next.personDelivery && !next.personStageDelivery) { logger.warn(error, 'Queued run failed'); return }
+      deliveryError = String(error)
       const state = this.sessionMap.get(sessionId)
       if (state) state.isWorking = false
       this.dequeueNextQueuedRun(socket, sessionId, fallbackProfile)
     }).finally(() => {
       if (next.personStageDelivery && !deliverySettled) finishPersonStageDelivery(next.personStageDelivery.userId,next.personStageDelivery.deliveryId,false,'Stage reporting interrupted')
-      if (next.personDelivery && !deliverySettled) {
-        if (this.sessionMap.get(sessionId)?.backgroundWakeStopped) cancelPersonDelivery(next.personDelivery.userId, next.personDelivery.executionId,next.personDelivery.acceptanceReturnId)
-        else finishPersonDelivery(next.personDelivery.userId, next.personDelivery.executionId, false, 'Result reporting interrupted',next.personDelivery.acceptanceReturnId)
+      if (next.personDelivery) {
+        const state = this.sessionMap.get(sessionId)
+        if (state?.activePersonDeliveryClaimId === next.personDelivery.claimId) state.activePersonDeliveryClaimId = undefined
+        if (!deliverySettled) {
+          if (state?.backgroundWakeStopped) cancelPersonDelivery(next.personDelivery)
+          else retryPersonDelivery(next.personDelivery,deliveryError)
+        }
       }
     })
   }
@@ -3040,6 +3447,7 @@ export class ChatRunSocket {
       source?: string
       session_source?: 'global_agent' | 'workflow' | 'group_chat'
       memory_input?: string | ContentBlock[]
+      skill_routing_text?: string
       memory_messages?: EkkoAgentRunSocketData['memory_messages']
       memory_write_policy?: 'automatic' | 'explicit-only'
       memory_origin?: EkkoAgentRunSocketData['memory_origin']
@@ -3060,6 +3468,7 @@ export class ChatRunSocket {
       mcp_servers?: Record<string, unknown>
       profile?: string
       reasoning_effort?: string
+      permission_mode?: string
       /** Hermes Agent creation policy used by internal orchestration callers. */
       background_delegation_enabled?: boolean
       context_compression_enabled?: boolean
@@ -3331,6 +3740,7 @@ export class ChatRunSocket {
   }
 
   emitExternalEvent(sessionId: string, event: string, payload: any) {
+    if (event === 'queue.boundary.ready') return this.refreshQueueCapability(sessionId)
     this.finishTaskPlanRun(sessionId, event, payload)
     const tagged = { ...payload, session_id: sessionId }
     const profile = this.resolvePetEventProfile(sessionId, tagged)
@@ -3367,6 +3777,9 @@ export class ChatRunSocket {
   markExternalRunCompleted(sessionId: string, event: string) {
     const state = this.sessionMap.get(sessionId)
     if (!state) return
+    state.queueInsertion?.endSteering?.()
+    if (sessionId.startsWith('person-task-')) state.queueInsertion = undefined
+    state.queueSteering = undefined
     state.isWorking = false
     state.abortController = undefined
     state.runId = undefined
@@ -3507,6 +3920,7 @@ export class ChatRunSocket {
   }
 
   private socketForQueuedRun(sessionId: string, next?: QueuedRun): Socket | null {
+    if (next?.backgroundClaimId) return this.detachedBackgroundSocket(sessionId)
     if (next?.personDelivery || next?.personStageDelivery) return this.socketForBackgroundRun(sessionId)
     if (next?.originSocketId) {
       const origin = this.nsp.sockets.get(next.originSocketId)
@@ -3679,10 +4093,80 @@ export class ChatRunSocket {
     this.emitPendingInteraction(profile, event, tagged)
     const display = personDisplayEvent(sessionId, event, tagged)
     if (display === null) return
-    this.nsp.to(`session:${sessionId}`).emit(event, display)
-    if (!this.nsp.adapter.rooms.get(`session:${sessionId}`)?.size && socket.connected) {
+    const room = `session:${sessionId}`
+    this.nsp.to(room).emit(event, display)
+    // A new connection can submit before it rejoins a room that still has viewers.
+    if (socket.connected && !this.nsp.adapter.rooms.get(room)?.has(socket.id)) {
       socket.emit(event, display)
     }
+  }
+
+  private answerPublishedInteraction(socket: Socket, sessionId: string, kind: 'approval' | 'clarify', id: string, value: string): boolean {
+    const approval = kind === 'approval'
+    const label = approval ? 'Approval' : 'Clarification'
+    let result: { handled: boolean; resolved: boolean; stale?: boolean; choice?: string } =
+      respondAgentInteraction(sessionId, id, kind, value)
+    let error = result.stale ? `${label} is no longer pending.` : `${label} could not be applied.`
+    if (!result.handled && !approval) result = this.clarificationRuns.respond(sessionId, id, value)
+    if (!result.handled) {
+      result = approval ? respondToEkkoToolApproval(sessionId, id, value) : respondToEkkoClarification(sessionId, id, value)
+      if (!result.handled) return false
+      if (!approval && result.resolved) this.clearClarifyEventState(sessionId, id)
+      error = `${label} does not belong to this session.`
+    }
+
+    // These brokers already publish successful resolutions to the session and its inbox.
+    // A replacement connection can submit before it receives either broadcast.
+    if (result.resolved) {
+      if (socket.rooms.has(`session:${sessionId}`)) return true
+      const inbox = this.pendingInteractionRoom(this.resolvePetEventProfile(sessionId, {}), sessionId)
+      if (inbox && socket.rooms.has(inbox)) return true
+    }
+    const event = `${kind}.resolved`
+    socket.emit(event, {
+      event, session_id: sessionId, resolved: result.resolved,
+      ...(approval ? { approval_id: id, choice: result.choice ?? value } : { clarify_id: id }),
+      ...(!result.resolved && { error }),
+      ...(result.stale && { stale: true }),
+    })
+    return true
+  }
+
+  private pendingInboxEvents(user: AuthenticatedUser, profile?: string) {
+    const events: Record<string, unknown>[] = []
+    for (const [sid, state] of this.sessionMap) {
+      if (!state.isWorking || isPrivatePersonSession(sid)) continue
+      const session = getSession(sid)
+      const runProfile = state.profile || session?.profile || 'default'
+      const sessionProfile = session?.profile || runProfile
+      if ((state.source || session?.source) === 'group_chat' || (profile && runProfile !== profile)
+        || (session && !canAccessWorkflowSession(user, session))
+        || !this.canAccessProfile(user, sessionProfile) || (sessionProfile !== runProfile && !this.canAccessProfile(user, runProfile))) continue
+      for (const { event, data } of this.pendingChatInteractions.snapshot(state)) {
+        events.push({ ...data, event, session_id: sid, profile: sessionProfile, session_source: session?.source })
+      }
+    }
+    // BOT requests follow the owner across profiles. Idle worker questions survive a host restart.
+    for (const sid of personSessionIds(user.id)) {
+      const session = getSession(sid)
+      if (!session || !ownsPersonSession(user.id, session) || session.is_archived) continue
+      if (!this.isSessionRunning(sid)) {
+        const durable = personChatInteraction(user.id, sid)
+        if (durable) events.push({ ...durable.data, profile: session.profile || 'default' })
+        continue
+      }
+      for (const { event, data } of personDisplayEvents(sid, buildResumeEvents(pendingChatEkkoInteractions(sid)))) {
+        if (data.remaining_timeout_ms === 0) continue
+        events.push({ ...data, event, session_id: sid, profile: session.profile || 'default' })
+      }
+    }
+    return events
+  }
+
+  private pendingInteractionRoom(profile: string, sessionId: string): string | undefined {
+    if (isPrivatePersonSession(sessionId)) return undefined
+    const source = sessionId ? this.sessionMap.get(sessionId)?.source || getSession(sessionId)?.source : undefined
+    return source === 'group_chat' ? undefined : `pending-interactions:${profile}`
   }
 
   private emitPendingInteraction(profile: string, event: string, payload: any) {
@@ -3702,12 +4186,15 @@ export class ChatRunSocket {
       const data = interaction ? { ...display, event: name }
         : { event: name, session_id: session!.id, run_id: payload.run_id, notification_id: notice!.id,
           timestamp: Date.now(), output: foregroundNotificationPreview(notice!.kind, session, preview).content }
+      if (interaction) this.accountInbox.publish({ ...display, event, profile: session!.profile || profile }, user => user.id === userId)
       // Reuse the authenticated chat transports and their existing notification handlers.
       for (const namespace of ['/chat-run', '/global-agent']) {
         this.io.of(namespace).to(personNotificationRoom(userId)).emit(name, data)
       }
       return
     }
+    const state = this.sessionMap.get(payload?.session_id)
+    if (state) this.pendingChatInteractions.observe(state, event, payload)
     this.emitSessionActivity(profile, event, payload)
     if (event !== 'approval.requested' && event !== 'approval.resolved'
       && event !== 'clarify.requested' && event !== 'clarify.resolved'
@@ -3715,12 +4202,26 @@ export class ChatRunSocket {
       && event !== 'calendar.requested' && event !== 'calendar.resolved'
       && event !== 'reminder.requested' && event !== 'reminder.resolved'
       && event !== 'health.requested' && event !== 'health.resolved') return
-    const sessionId = typeof payload?.session_id === 'string' ? payload.session_id : ''
-    const source = sessionId
-      ? this.sessionMap.get(sessionId)?.source || getSession(sessionId)?.source
-      : undefined
-    if (source === 'group_chat') return
-    this.nsp.to(`pending-interactions:${profile}`).emit(event, payload)
+    const inbox = this.pendingInteractionRoom(profile, payload?.session_id || '')
+    if (!inbox) return
+    if (!event.startsWith('approval.') && !event.startsWith('clarify.')) {
+      this.nsp.to(inbox).emit(event, payload)
+      return
+    }
+    const session = getSession(payload.session_id)
+    const sessionProfile = session?.profile || profile
+    if (sessionProfile === profile && session?.source !== 'workflow') {
+      this.nsp.to(inbox).emit(event, payload)
+    } else {
+      // A run can execute on a different Profile from the session that owns its reply.
+      for (const id of this.nsp.adapter.rooms.get(inbox) || []) {
+        const recipient = this.nsp.sockets.get(id)
+        if (recipient?.data.user && this.canAccessProfile(recipient.data.user, sessionProfile)
+          && (!session || canAccessWorkflowSession(recipient.data.user, session))) recipient.emit(event, payload)
+      }
+    }
+    this.accountInbox.publish({ ...payload, event, profile: sessionProfile, session_source: session?.source }, user =>
+      (!session || canAccessWorkflowSession(user, session)) && this.canAccessProfile(user, sessionProfile) && (sessionProfile === profile || this.canAccessProfile(user, profile)))
   }
 
   private emitSessionActivity(profile: string, event: string, payload: any) {
@@ -3754,17 +4255,32 @@ export class ChatRunSocket {
       { state: { session_id: sessionId, status, timestamp: Date.now(), started_at: state?.runStartedAt,
         reset_progress: event === 'run.started' } }))
 
-    this.nsp.to(isPrivatePersonSession(sessionId) ? `session:${sessionId}` : [`pending-interactions:${profile}`, `session:${sessionId}`]).emit('session.activity', {
-      event: 'session.activity',
-      session_id: sessionId,
-      status,
-      timestamp: Date.now(),
-    })
+    const activity = { event: 'session.activity', session_id: sessionId, status, timestamp: Date.now() }
+    if (source === 'workflow') {
+      const session = getSession(sessionId)
+      if (!session) return
+      const recipients = new Set([
+        ...this.nsp.adapter.rooms.get(`pending-interactions:${profile}`) || [],
+        ...this.nsp.adapter.rooms.get(`session:${sessionId}`) || [],
+      ])
+      for (const id of recipients) {
+        const recipient = this.nsp.sockets.get(id)
+        const user = recipient?.data.user
+        if (user && this.canAccessProfile(user, profile) && canAccessWorkflowSession(user, session)) {
+          recipient?.emit('session.activity', activity)
+        }
+      }
+      return
+    }
+    this.nsp.to(isPrivatePersonSession(sessionId) ? `session:${sessionId}` : [`pending-interactions:${profile}`, `session:${sessionId}`]).emit('session.activity', activity)
   }
 
-  private serializeQueuedMessages(queue: QueuedRun[]) {
-    return queue.filter(item => item.displayInput !== null).map(item => ({
+  private serializeQueuedMessages(state: SessionState) {
+    return (state.queue || []).filter(item => item.displayInput !== null).map(item => ({
       id: item.queue_id,
+      ...(this.isQueueInsertionCandidate(item) ? { safe_insert_run_id: this.safeInsertRunId(state, item) } : {}),
+      ...(state.queueInsertion?.endSteering && !state.queueInsertion.withdrawSteering
+        && item.queue_id === state.queueInsertion.queueId ? { steering_pending: true } : {}),
       role: item.displayRole || (typeof item.displayInput === 'string' && item.displayInput.trim().startsWith('/') ? 'command' : 'user'),
       content: contentBlocksToString(item.displayInput ?? item.input),
       timestamp: Math.floor(Date.now() / 1000),
@@ -3804,6 +4320,11 @@ export class ChatRunSocket {
       this.finishMobileHealthRequest(requestId, { status: 'error', error: { code: 'health_failed' } })
     }
     const releaseClaims: Array<Promise<unknown>> = []
+    for (const [timer, release] of this.delayedBackgroundReleases) {
+      clearTimeout(timer)
+      releaseClaims.push(release())
+    }
+    this.delayedBackgroundReleases.clear()
     for (const [sessionId, state] of this.sessionMap.entries()) {
       if (state.abortController) {
         try {
@@ -3851,3 +4372,4 @@ export class ChatRunSocket {
   }
 }
 import { handlePluginCommand } from '../services/plugins/command'
+import { transformMessageBeforeSend } from '../services/plugins/integration'

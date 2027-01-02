@@ -69,7 +69,7 @@ const filesStore = useFilesStore()
 const toolPanelStore = useToolPanelStore()
 const speech = useGlobalSpeech()
 const voiceSettings = useVoiceSettings()
-const previewUrl = ref<string | null>(null)
+const previewImage = ref<{ url: string; name: string } | null>(null)
 const activeAgentInfo = computed(() => props.agents.find(a =>
     !a.historical && (
         a.id === props.message.senderAgentRecordId
@@ -154,7 +154,16 @@ const thinkingExpanded = computed(() => {
     if (thinkingOverride.value !== null) return thinkingOverride.value
     return false
 })
-const assistantBody = computed(() => parsedThinking.value.body || props.message.content || '')
+const assistantBody = computed(() => {
+    const { role, finish_reason, content } = props.message
+    if (role === 'assistant' && finish_reason === 'error') {
+        // The code and English fallback travel together in persisted room messages.
+        if (content?.startsWith('Error: [PROFILE_FORBIDDEN] ')) return t('groupChat.profileForbidden')
+        if (content?.startsWith('Error: [PROFILE_NOT_FOUND] ')) return t('groupChat.profileNotFound')
+        if (content?.startsWith('Error: [PROFILE_DIRECTORY_UNREADABLE] ')) return t('groupChat.profileDirectoryUnreadable')
+    }
+    return parsedThinking.value.body || content || ''
+})
 function resolveGroupImageUrl(path: string): string {
     return getGroupChatAttachmentUrl({
         roomId: props.message.roomId || groupChatStore.currentRoomId || '',
@@ -776,7 +785,7 @@ onBeforeUnmount(() => {
                             video: message.role === 'user' && isVideo(att.type, att.name),
                         }"
                     >
-                        <img v-if="isImage(att.type)" :src="att.url" :alt="att.name" class="msg-attachment-thumb" @click="previewUrl = att.url" />
+                        <img v-if="isImage(att.type)" :src="att.url" :alt="att.name" class="msg-attachment-thumb" @click="previewImage = { url: att.url, name: att.name }" />
                         <template v-else-if="message.role === 'user' && isVideo(att.type, att.name)">
                             <video
                                 class="msg-attachment-video"
@@ -889,10 +898,10 @@ onBeforeUnmount(() => {
         </div>
     </div>
     <ImagePreviewOverlay
-        v-if="previewUrl"
-        :src="previewUrl"
-        alt=""
-        @close="previewUrl = null"
+        v-if="previewImage"
+        :src="previewImage.url"
+        :alt="previewImage.name"
+        @close="previewImage = null"
     />
 </template>
 

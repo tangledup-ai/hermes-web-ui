@@ -17,10 +17,16 @@ require manual protocol selection. These defaults do not probe endpoint support
 or guarantee cache hits; use a fixed provider mode or a manual selection when a
 relay requires another protocol.
 
-Switching models recomputes the automatic protocol. Select the current model
-again to open the shared protocol dialog and override it; cancelling leaves the
-saved selection unchanged. This applies to scoped single chats and BOT main
-conversations and execution agents. Native Global mode retains CLI configuration.
+Switching models recomputes the automatic protocol. Scoped single chats and BOT
+main conversations retain their protocol confirmation rules. BOT execution-agent
+settings inherit a known model or provider protocol without confirmation, and
+reselecting the same model preserves its saved protocol and reasoning effort.
+Saved presets have no protocol provenance, so every valid saved protocol is
+treated as an explicit choice. Without a valid saved choice, unknown or unsupported
+metadata, or a selection event that disagrees with the catalog, requires confirmation;
+cancelling leaves the saved selection unchanged. A per-model map is authoritative:
+missing or null entries do not inherit the provider default. Native Global mode
+retains CLI configuration.
 
 ## Native model directory
 
@@ -33,8 +39,8 @@ Query parameters:
 
 | Parameter | Meaning |
 | --- | --- |
-| `agent` | Optional Coding Agent ID, such as `codex` or `claude-code`. Omit to discover all agents. Unknown IDs return HTTP 400. |
-| `refresh` | `true` bypasses the result cache; `false` is the default. Concurrent requests for the same agent still share an in-flight discovery. |
+| `agent` | Optional Coding Agent ID, such as `codex` or `claude-code`. Omit to read all directories. Unknown IDs return HTTP 400. |
+| `refresh` | `true` requests live discovery. The default `false` reads Studio's saved directory and discovers missing lists. Concurrent refreshes share a discovery. |
 
 For example, `GET /api/coding-agents/models?agent=codex&refresh=true` returns:
 
@@ -59,6 +65,10 @@ The array preserves the agent registry order. Each entry has its own status:
 other agents' results. An empty list is not evidence that the account is logged
 out; `auth_required` means the native command explicitly rejected authentication.
 An older CLI that does not expose the required protocol returns `unsupported`.
+If a refresh fails or returns no models and Studio has a previous directory,
+the response keeps `status: ready`, `cached: true`, the saved models and their
+original `checkedAt`. The optional `refreshStatus` reports the failure or `empty`.
+Without a saved directory, the response reports the discovery status directly.
 
 `scope` distinguishes an account's `available` directory, the native
 `configured` directory, and a shipped `builtin` directory. Neither a configured
@@ -131,12 +141,44 @@ resolution, Windows command shims and ZCode desktop resources. Runtime scratch
 directories are created under the Studio data home and removed after discovery.
 
 At most three discoveries run concurrently. Each child process has a 20-second
-total deadline and a 4 MiB output limit; cleanup kills its process tree. Successful
-results cache for 60 seconds, failures for 5 seconds, with a bounded in-memory
-cache. Native home/environment changes use different cache identities. Refresh
-after editing credentials or model files to bypass the TTL. No credentials,
+total deadline and a 4 MiB output limit. Cleanup kills its process tree.
+Studio saves the picker directory under `coding-agent/model-catalog` in its
+state directory, keyed by the native runtime and CLI home/configuration paths.
+It survives restarts and has no time limit. Explicit refresh atomically replaces
+the file only when the nonempty list or its public metadata changes. Refresh
+after changing login or configuration in the same CLI home.
+
+Runtime and preset checks never use the file. Live discovery retains its
+bounded in-memory cache for 60 seconds on success or empty results and 5 seconds
+on failure, scoped to the native environment and known local file metadata.
+Neither the saved directory nor the response includes credentials,
 account objects, raw native configuration, CLI diagnostics, prompts or upstream
-provider error bodies are returned by the endpoint.
+provider error bodies.
+
+### Bot preset saves
+
+The settings form sends all presets. The server checks access, installation
+and mode even for unchanged entries. For an existing ID whose global runtime,
+profile, provider, model and effort still match the stored selection, it skips
+model discovery. A fully native default needs no model lookup. New or changed
+choices are validated concurrently before a single revision-checked write.
+
+For CLI-backed agents and global plugins, a save can use a successful server
+catalog less than 15 minutes old if a refresh times out or is still pending
+one second after it started. The catalog must confirm the visible model (or
+native default for an effort-only choice) and the requested effort. Timeouts
+never renew that age. Completed results, including removals and authentication
+errors, supersede earlier results. Built-in catalogs are separated by runtime,
+CLI environment and known local auth/config metadata. Plugin snapshots belong
+to one registration, user and profile. External account changes can remain
+invisible until a refresh completes. ZCode reads local configuration directly.
+
+A browser cache cannot authorize a save. Without confirmation, validation
+allows one retry after a fast timeout within a five-second discovery budget.
+If still unverified, the API returns HTTP 409 with `PERSON_NATIVE_MODEL_TIMEOUT`
+and writes nothing. The picker can finish its probe and the user can retry or
+choose the native default. Manual refresh, execution and provider-scoped model
+checks do not use this fallback.
 
 The client API helper is `fetchCodingAgentModels({ agent?, refresh? })` in
 `packages/client/src/api/coding-agents.ts`.
@@ -150,10 +192,9 @@ the native CLI; an explicit selection applies to this conversation. Choices are
 remembered per agent, separately from scoped-mode settings. Discovery failures
 leave the native default available, and the picker offers a refresh action.
 
-Successful client discoveries are cached per server, Studio account and agent,
-including local storage for page reloads (up to 24 hours). Reopening shows the
-cached directory immediately and revalidates it in the background. Concurrent
-consumers share one request, and failed refreshes retain the last usable list.
+Desktop, Web and App read the same directory when the picker opens. They share
+in-flight reads and keep visible controls populated during a refresh. No native
+directory is restored from client storage. Plugin catalogs remain Profile-scoped.
 Discovery does not block starting a conversation with native defaults or a
 remembered selection. The picker uses one loading indicator on its refresh button.
 
@@ -175,10 +216,13 @@ thinking. ACP thought-level choices describe its current model and are attached
 only to that model. Without advertised choices, Studio cannot offer a validated
 effort selector; this does not establish that the model cannot reason. Some
 agents fix their effort internally or do not expose it through discovery.
-The new-chat draft allows effort selection before starting. Created and restored
-global Coding Agent single chats display effort as read-only, even after native
-discovery succeeds. Refreshing native capabilities never clears their saved
-effort. Subsequent global messages retain the selected effort and native model ID.
+The new-chat draft allows model and effort selection before starting. Created and
+restored global Coding Agent single chats also allow switching native models
+(including reverting to the Agent default) and supported reasoning efforts
+mid-conversation while preserving the native session ID, unless a plugin Agent
+explicitly sets `features.modelSwitching: false`. Refreshing native capabilities
+never clears a saved effort. Subsequent global messages apply the updated native
+model ID and reasoning effort.
 Scoped Coding Agent single chats allow effort changes using the selected model's
 supported levels, and subsequent messages use the updated effort.
 

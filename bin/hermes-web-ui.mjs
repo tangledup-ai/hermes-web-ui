@@ -4,7 +4,8 @@ import { resolve, dirname, join, delimiter } from 'path'
 import { fileURLToPath } from 'url'
 import { readFileSync, writeFileSync, unlinkSync, mkdirSync, openSync, chmodSync, statSync, existsSync, realpathSync } from 'fs'
 import { randomBytes, scryptSync } from 'crypto'
-import { homedir } from 'os'
+
+import { resolveStudioHome } from './studio-home.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const __filename = fileURLToPath(import.meta.url)
@@ -14,8 +15,7 @@ const pkg = JSON.parse(readFileSync(resolve(pkgDir, 'package.json'), 'utf-8'))
 const VERSION = pkg.version
 const PACKAGE_NAME = pkg.name
 const CLI_NAME = PACKAGE_NAME === 'ekko-studio' ? 'ekko-studio-web' : 'hermes-web-ui'
-const configuredWebUiHome = process.env.HERMES_WEB_UI_HOME?.trim() || process.env.HERMES_WEBUI_STATE_DIR?.trim()
-const WEB_UI_HOME = configuredWebUiHome ? resolve(configuredWebUiHome) : resolve(homedir(), '.hermes-web-ui')
+const WEB_UI_HOME = resolveStudioHome()
 const PID_DIR = WEB_UI_HOME
 const PID_FILE = join(PID_DIR, 'server.pid')
 const LOG_FILE = join(PID_DIR, 'server.log')
@@ -305,37 +305,6 @@ function killListeningPids(port, pids = getListeningPids(port)) {
   } catch {}
 }
 
-function stopPreviewRuntimeFromCli() {
-  const previewPorts = [
-    PREVIEW_BACKEND_PORT,
-    PREVIEW_FRONTEND_PORT,
-    ...(process.platform === 'win32' ? [PREVIEW_AGENT_BRIDGE_PORT] : []),
-  ]
-  const pids = [...new Set(previewPorts.flatMap(port => getListeningPids(port)))]
-  if (!pids.length) return 0
-
-  console.log(`  ⏹ Stopping preview runtime (PID(s): ${pids.join(' ')})...`)
-  for (const pid of pids) {
-    try {
-      if (process.platform === 'win32') {
-        execFileSync('taskkill.exe', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
-      } else {
-        execSync(`kill -TERM -${pid}`, { stdio: 'ignore' })
-      }
-    } catch {
-      try {
-        if (process.platform === 'win32') {
-          execFileSync('taskkill.exe', ['/PID', String(pid), '/F'], { stdio: 'ignore', windowsHide: true })
-        } else {
-          execSync(`kill -9 ${pid}`, { stdio: 'ignore' })
-        }
-      } catch {}
-    }
-  }
-
-  return pids.length
-}
-
 function recoverPidFromPort() {
   const port = getPortFromArgs() ?? DEFAULT_PORT
   for (const pid of getListeningPids(port)) {
@@ -422,7 +391,14 @@ function startDaemon(port) {
 
   const logStream = openSync(LOG_FILE, 'a')
   const windowsShell = process.platform === 'win32' ? getWindowsShell() : null
-  const serverEnv = { ...process.env, NODE_ENV: 'production', PORT: String(port), AUTH_TOKEN: token }
+  const serverEnv = {
+    ...process.env,
+    NODE_ENV: 'production',
+    PORT: String(port),
+    AUTH_TOKEN: token,
+    HERMES_WEB_UI_HOME: WEB_UI_HOME,
+    HERMES_WEBUI_STATE_DIR: WEB_UI_HOME,
+  }
   if (windowsShell) {
     serverEnv.SHELL = serverEnv.SHELL?.trim() || windowsShell
     serverEnv.ComSpec = serverEnv.ComSpec?.trim() || windowsShell
@@ -502,7 +478,6 @@ function startDaemon(port) {
 
 function stopDaemon(options = {}) {
   const { restart = false } = options
-  const stoppedPreviewPids = stopPreviewRuntimeFromCli()
   let pidFromFile = readPidFile()
   let cleanedStalePid = false
   if (pidFromFile && !isRunning(pidFromFile)) {
@@ -515,10 +490,6 @@ function stopDaemon(options = {}) {
   const pid = pidFromFile ?? recoverPidFromPort()
   if (!pid) {
     if (cleanedStalePid) return
-    if (stoppedPreviewPids) {
-      console.log(`  ✓ hermes-web-ui preview stopped`)
-      return
-    }
     console.log('  ✗ hermes-web-ui is not running')
     process.exit(1)
   }
@@ -733,6 +704,8 @@ Options:
         ...process.env,
         NODE_ENV: 'production',
         PORT: String(port),
+        HERMES_WEB_UI_HOME: WEB_UI_HOME,
+        HERMES_WEBUI_STATE_DIR: WEB_UI_HOME,
       }
       if (windowsShell) {
         serverEnv.SHELL = serverEnv.SHELL?.trim() || windowsShell

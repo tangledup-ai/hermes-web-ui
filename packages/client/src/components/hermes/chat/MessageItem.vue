@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { vPageNode } from '@/plugins/page-nodes'
 import RunUsageCard from "./RunUsageCard.vue";
 import PersonTaskReturnCard from '../person/PersonTaskReturnCard.vue';
 import {
@@ -201,8 +202,7 @@ function getContentFileUrl(file: DisplayContentFile): string {
 
 const toolExpanded = ref(false);
 const expandedWorkspaceChangeIds = ref(new Set<string>());
-const previewUrl = ref<string | null>(null);
-const selectedToolChangeFileId = ref<number | null>(null);
+const previewImage = ref<{ url: string; name: string } | null>(null);
 
 const chatStore = useChatStore();
 const filesStore = useFilesStore();
@@ -647,15 +647,25 @@ function handleToolLineClick() {
   if (hasInlineToolDetails.value) toolExpanded.value = !toolExpanded.value;
 }
 
+function startReview(change: WorkspaceRunChangeSummary) {
+  const viewed = toolPanelStore.reviewFor(change)?.viewed;
+  const file = change.files.find(f => !viewed?.has(f.id)) || change.files[0];
+  if (file) void openAssistantWorkspaceChangeFile(file, change);
+}
+
 async function openAssistantWorkspaceChangeFile(
   file: { id: string | number; path: string; additions: number; deletions: number },
   change: WorkspaceRunChangeSummary,
 ): Promise<void> {
   const storedFile = change.files.find(candidate => String(candidate.id) === String(file.id));
   if (!storedFile) return;
-  selectedToolChangeFileId.value = storedFile.id;
+  if (filesStore.hasUnsavedChanges) {
+    toast.warning(t("files.unsavedChanges"));
+    return;
+  }
+  if (filesStore.editingFile) filesStore.closeEditor();
   filesStore.closePreview();
-  await toolPanelStore.openWorkspaceDiff(storedFile, change.workspace || "");
+  await toolPanelStore.openWorkspaceDiff(storedFile, change);
 }
 
 // 语音播放相关
@@ -886,6 +896,7 @@ onBeforeUnmount(() => {
     <template v-else-if="message.role === 'tool'">
       <div
         class="tool-line"
+        v-page-node="() => ({ kind: 'tool', key: message.id, text: [message.toolName, message.toolStatus].filter(Boolean).join(' · ') })"
         :class="{ expandable: hasInlineToolDetails || isSubagentTool, 'subagent-entry': isSubagentTool }"
         :role="isSubagentTool ? 'button' : undefined"
         :tabindex="isSubagentTool ? 0 : undefined"
@@ -975,7 +986,8 @@ onBeforeUnmount(() => {
           class="tool-details-expand"
         >
           <div class="tool-details" @click="handleToolDetailClick">
-            <div v-if="!hideReasoning && message.reasoning?.trim()" class="tool-detail-section">
+            <div v-if="!hideReasoning && message.reasoning?.trim()" class="tool-detail-section"
+              v-page-node="() => ({ kind: 'reasoning', key: message.id, text: message.reasoning })">
               <div class="tool-detail-label">{{ t("chat.thinkingLabel") }}</div>
               <div class="tool-detail-reasoning">
                 <MarkdownRenderer :content="message.reasoning" />
@@ -1042,7 +1054,7 @@ onBeforeUnmount(() => {
                     :src="att.url"
                     :alt="att.name"
                     class="msg-attachment-thumb"
-                    @click="previewUrl = att.url"
+                    @click="previewImage = { url: att.url, name: att.name }"
                   />
                 </template>
                 <template v-else-if="message.role === 'user' && isVideo(att.type, att.name) && att.url">
@@ -1091,6 +1103,7 @@ onBeforeUnmount(() => {
             <div
               v-if="!hideReasoning && hasThinking"
               class="thinking-block"
+              v-page-node="() => ({ kind: 'reasoning', key: message.id, text: thinkingFullText })"
               :class="{ expanded: thinkingExpanded }"
             >
               <div class="thinking-header" @click="toggleThinking">
@@ -1154,7 +1167,7 @@ onBeforeUnmount(() => {
                         :src="getContentFileUrl(file)"
                         :alt="file.name"
                         class="msg-attachment-thumb"
-                        @click="previewUrl = getContentFileUrl(file)"
+                        @click="previewImage = { url: getContentFileUrl(file), name: file.name }"
                       />
                     </template>
                     <template v-else-if="file.type === 'video'">
@@ -1216,7 +1229,10 @@ onBeforeUnmount(() => {
               :additions="change.additions || 0"
               :deletions="change.deletions || 0"
               :expanded="isWorkspaceChangeExpanded(change.change_id)"
-              :selected-file-id="selectedToolChangeFileId"
+              :selected-file-id="toolPanelStore.workspaceDiff?.file.id"
+              :reviewed="toolPanelStore.reviewFor(change)?.viewed"
+              :reviewable="change.session_id === chatStore.activeSessionId"
+              @review="startReview(change)"
               :title="t('chat.changesThisTurn')"
               @toggle="toggleWorkspaceChange(change.change_id)"
               @select="file => openAssistantWorkspaceChangeFile(file, change)"
@@ -1308,10 +1324,10 @@ onBeforeUnmount(() => {
     </template>
   </div>
   <ImagePreviewOverlay
-    v-if="previewUrl"
-    :src="previewUrl"
-    alt=""
-    @close="previewUrl = null"
+    v-if="previewImage"
+    :src="previewImage.url"
+    :alt="previewImage.name"
+    @close="previewImage = null"
   />
 </template>
 

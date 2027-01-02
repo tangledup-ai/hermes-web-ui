@@ -13,6 +13,7 @@ async function setup(page: Page, failOnce = false) {
   const task: any = { id: 'fixture-task', session_id: 'person-main-fixture', title: '查询厦门天气', summary: '查询厦门天气', status: 'open', revision: 1, requirements_revision: 0, execution_id: 'old', execution_state: 'running', running: true, selection_json: '{"runtime":"codex"}', completion_evidence: '', updated_at: 1 }
   const executions: any[] = [{ id: 'old', session_id: sessionId, state: 'running', created_at: 1, requirements_revision: 0 }]
   let pending: any[] = []
+  let insertion: { queueId: string; safe: boolean; phase: string } | undefined
   const session = () => ({ id: sessionId, title: task.title, profile: 'default', source: 'coding_agent', agent: 'codex', agent_mode: 'scoped', workspace: '/fixture', model: 'fixture-model', started_at: 1, last_active: 1 })
   const publish = (event: string, data: any = {}) => channels.forEach(send => send(event, { event, session_id: sessionId, ...data }))
   const update = () => publish('person.updated', { session_id: 'person-main-fixture' })
@@ -85,7 +86,14 @@ async function setup(page: Page, failOnce = false) {
         return route.fulfill({ json: { task, execution, pending } })
       }
       const execution = executions.find(e => e.id === (u.searchParams.get('execution_id') || task.execution_id))
-      return route.fulfill({ json: { task, execution, executions, session: session(), pending, canInsert: task.redirect_state !== 'waiting', canRemove: true, protectedQueueId: task.redirect_state === 'waiting' ? 'next' : '' } })
+      const safeInsertRunIds = !insertion && pending[0]?.id === 'append-1' ? { 'append-1': 'turn-1' } : {}
+      return route.fulfill({ json: { task, execution, executions, session: session(), pending, insertion, safeInsertRunIds, canInsert: task.redirect_state !== 'waiting', canRemove: true, protectedQueueId: task.redirect_state === 'waiting' ? 'next' : '' } })
+    }
+    if (u.pathname === '/api/studio/person/tasks/fixture-task/queue/insert') {
+      const body = request.postDataJSON()
+      requests.push({ path: u.pathname, body })
+      insertion = { queueId: body.safe_queue_id, safe: true, phase: 'waiting_for_tool_batch' }
+      return route.fulfill({ json: { insertion } })
     }
     let json: any = {}
     if (u.pathname === '/api/auth/me') json = { user: { id: 1, username: 'fixture', role: 'super_admin' } }
@@ -112,7 +120,7 @@ test('appends every manual task-detail message while preserving the running task
   const texts = ['还要注明数据来源', '哦不查贵阳的吧', '先停下来，不要继续查了']
   for (const [index, text] of texts.entries()) {
     await page.locator('textarea').fill(text)
-    await page.getByRole('button', { name: 'Send', exact: true }).click()
+    await page.getByRole('button', { name: '发送', exact: true }).click()
     await expect.poll(() => requests.length).toBe(index + 1)
     await expect(page.locator('textarea')).toHaveValue('')
   }
@@ -139,11 +147,30 @@ test('appends every manual task-detail message while preserving the running task
   expect(errors).toEqual([])
 })
 
+test('task details offer safe insertion for eligible messages and show the waiting state', async ({ page }) => {
+  const { requests, errors } = await setup(page)
+  for (const text of ['补充数据来源', '再核对时间']) {
+    await page.locator('textarea').fill(text)
+    await page.getByRole('button', { name: '发送', exact: true }).click()
+    await expect(page.locator('textarea')).toHaveValue('')
+  }
+  const panel = page.locator('.task-chat-queue')
+  await expect(panel.locator('.queue-safe')).toHaveCount(1)
+  await expect(panel.locator('.queue-insert:not(.queue-safe)')).toHaveCount(2)
+  await panel.getByRole('button', { name: '安全插入，等待当前工具全部完成' }).click()
+  await expect(panel.locator('.queue-safe.queue-insert--active')).toBeDisabled()
+  await expect(panel).toContainText('正在等待当前工具执行完成')
+  expect(requests).toHaveLength(3)
+  expect(requests[2].body).toMatchObject({ safe_queue_id: 'append-1', expected_run_id: 'turn-1', expected_execution_id: 'old', expected_revision: 3 })
+  expect(requests[2].body).not.toHaveProperty('queue_id')
+  expect(errors).toEqual([])
+})
+
 test('keeps the original corrective draft when a stale request is rejected', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   const { requests, errors } = await setup(page, true)
   await page.locator('textarea').fill('哦不查贵阳的吧')
-  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await page.getByRole('button', { name: '发送', exact: true }).click()
   await expect.poll(() => requests.length).toBe(1)
   await expect(page.locator('textarea')).toHaveValue('哦不查贵阳的吧')
   await expect(page.locator('textarea')).toHaveAttribute('data-original-composer', 'true')

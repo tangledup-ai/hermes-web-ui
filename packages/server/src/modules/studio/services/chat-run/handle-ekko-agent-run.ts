@@ -1,3 +1,4 @@
+import { withSocketProviderAccount } from '../../public/provider-account'
 import { createPersonDisplayStream } from './person-display'
 import { emitEkkoAbortCompletion } from './ekko-abort-completion'
 import { studioModelReasoningEffort } from '../../public/model-reasoning-effort'
@@ -7,12 +8,15 @@ import { finishPersonStageTurn, waitPersonStageTurn } from '../person/stage-flow
 import { startPersonStageRun, stageDecisionEvent } from '../../repositories/person-stage-confirmations'
 import type { PersonStageContext } from '../../contracts/person-stage'
 import { createPersonChatAgent } from '../person/chat-agent'
+import { persistPersonDeliveryReply } from '../person/delivery'
+import { personTaskWaitState } from '../person/task-wait'
 import { requirePersonWorkspace } from '../person/workspace'
 import { studioSessionAccount } from '../../contracts/runs/usage'
 import { completeRunUsage } from '../../repositories/run-usage-store'
 import { studioMcpUsageGuidelines } from '../../public/runs/prompt'
 import { leaseEkkoMcpServers } from './ekko-mcp-lease'
 import { studioMcpCapabilities } from '../../public/runs/mcp-capabilities'
+import { builtinAgentPermissionModes, resolveEffectiveAgentPermissionMode } from '../../contracts/agents/permission-mode'
 import { saveTaskPlan } from '../../repositories/task-plan-store'
 import { getSessionTasks, updateSessionTasks } from '../session-tasks'
 import type { SessionTasksUpdate } from '../../contracts/session-task'
@@ -89,6 +93,8 @@ export interface EkkoAgentRunSocketData {
   session_source?: 'global_agent' | 'workflow' | 'group_chat'
   group_room_id?: string
   memory_input?: string | ContentBlock[]
+  /** Task-only text used for automatic skill routing when the input merges injected context. */
+  skill_routing_text?: string
   memory_messages?: Array<{
     id?: string
     role: 'user' | 'assistant'
@@ -125,6 +131,7 @@ export interface EkkoAgentRunSocketData {
   peerExcludeSocketId?: string
   queue_id?: string
   reasoning_effort?: string
+  permission_mode?: string
   push_enabled?: boolean
   background_delegation_enabled?: boolean
   background_delegation_id?: string
@@ -427,7 +434,7 @@ function createProviderModelClient(
   }
 }
 
-export async function handleEkkoAgentRun(
+async function handleEkkoAgentRunImpl(
   nsp: ReturnType<Server['of']>,
   socket: Socket,
   data: EkkoAgentRunSocketData,
@@ -508,13 +515,17 @@ export async function handleEkkoAgentRun(
   const personReturn = backgroundContinuationContext?.runtime === 'ekko'
     && backgroundContinuationContext.subagentId === data.background_delegation_id
     ? parsePersonResultQueueId(data.background_delegation_id) : undefined
+  const personDelivery = personReturn && isPersonSession(sessionId) && backgroundContinuationContext?.runtime === 'ekko'
+    ? backgroundContinuationContext.personDelivery : undefined
   const personStageDeliveryId = isPersonSession(sessionId) && backgroundContinuationContext?.runtime === 'ekko'
     && backgroundContinuationContext.subagentId === data.background_delegation_id && data.background_delegation_id?.startsWith('person-stage:')
     ? data.background_delegation_id.slice('person-stage:'.length) : undefined
   const agent = isPersonSession(sessionId) ? personStageDeliveryId
     ? await createPersonChatAgent(Number(authenticatedUserId),sessionId,undefined,personStageDeliveryId)
-    : await createPersonChatAgent(Number(authenticatedUserId), sessionId, personReturn) : getGlobalEkkoAgent(profile)
+    : await createPersonChatAgent(Number(authenticatedUserId), sessionId, personDelivery || personReturn) : getGlobalEkkoAgent(profile)
   const personStageContext = 'personStageContext' in agent ? agent.personStageContext as PersonStageContext : undefined
+  state.cancelEkkoBoundaryInterrupt = 'cancelBoundaryInterrupt' in agent
+    ? expectedRunId => agent.cancelBoundaryInterrupt(sessionId, expectedRunId) : undefined
   state.ekkoBoundaryInterrupt = agent.requestBoundaryInterrupt
     ? (expectedRunId: string) => agent.requestBoundaryInterrupt({ sessionId, expectedRunId }) : undefined
   const workspace = isPersonSession(sessionId) ? agent.sessionWorkspaceDirectory(sessionId) : selectWorkspace(
@@ -546,6 +557,13 @@ export async function handleEkkoAgentRun(
       : data.session_source === 'workflow' || data.source === 'workflow'
         ? 'workflow'
         : 'builtin_agent'
+  const permissionMode = resolveEffectiveAgentPermissionMode({
+    requested: data.permission_mode,
+    stored: storedSession?.permission_mode,
+    source: sessionSource,
+    supportedModes: builtinAgentPermissionModes('ekko-agent'),
+    isBot: isPersonSession(sessionId) || Boolean(storedSession?.bot_type),
+  })
   const projectDisplayEvent = createPersonDisplayStream(sessionId)
   const emit = (event: string, payload: any) => {
     const tagged = { ...payload, session_id: sessionId }
@@ -577,6 +595,7 @@ export async function handleEkkoAgentRun(
       source: sessionSource,
       agent: 'ekko-agent',
       agent_mode: 'scoped',
+      permission_mode: permissionMode,
       user_id: authenticatedUserId,
       model: modelConfig.model,
       provider: modelConfig.provider,
@@ -1366,6 +1385,9 @@ export async function handleEkkoAgentRun(
         if (automaticChoice === 'once' || automaticChoice === 'session' || automaticChoice === 'always') {
           return Promise.resolve(!abortController.signal.aborted && request.choices.includes(automaticChoice) ? automaticChoice : 'deny')
         }
+        if (permissionMode === 'full_access') {
+          return Promise.resolve(!abortController.signal.aborted && request.choices.includes('once') ? 'once' : 'deny')
+        }
         return waitForEkkoToolApproval(request, {
           sessionId,
           runId: runId || turnId,
@@ -1432,6 +1454,7 @@ export async function handleEkkoAgentRun(
       user_id: authenticatedUserId,
       profile,
     }
+    const skillRoutingText = typeof data.skill_routing_text === 'string' ? data.skill_routing_text : undefined
     const callbackContext = data.background_delegation_id
       && backgroundContinuationContext?.runtime === 'ekko'
       && backgroundContinuationContext.subagentId === data.background_delegation_id
@@ -1470,6 +1493,7 @@ export async function handleEkkoAgentRun(
             },
             toolContext,
             metadata,
+            skillRoutingText,
             backgroundDelegationEnabled: data.background_delegation_enabled !== false,
           }).then((estimate: any) => {
             state.ekkoContext = { fixedContextTokens: estimate.contextTokens }
@@ -1557,6 +1581,7 @@ export async function handleEkkoAgentRun(
       },
       toolContext,
       metadata,
+      skillRoutingText,
       ...(callbackContext
         ? {
             contextKey: `${sessionId}:background-callback:${callbackContext.subagentId}`,
@@ -1624,6 +1649,12 @@ export async function handleEkkoAgentRun(
     const hadToolActivity = result.steps.some((step: any) => step.type === 'tool')
     const boundaryInterrupted = result.output.finishReason === 'boundary_interrupt'
     const waitingForTasks = result.output.finishReason === 'waiting_for_tasks'
+    if (personDelivery) {
+      abortController.signal.throwIfAborted()
+      if (boundaryInterrupted || result.output.finishReason === 'max_steps' || !result.output.content?.trim()) {
+        throw new Error('The task result reply was interrupted or incomplete')
+      }
+    }
     if (!boundaryInterrupted && !assistantText.trim() && !assistantReasoning.trim() && !hadToolActivity) {
       const error = 'Model provider returned an empty response after streaming and non-streaming attempts.'
       logger.warn({
@@ -1655,12 +1686,13 @@ export async function handleEkkoAgentRun(
       })
       return
     }
+    let personTaskReturn: ReturnType<typeof persistPersonDeliveryReply>['receipt']
     if (assistantText.trim() || assistantReasoning.trim()) {
       const reasoningDetails = serializeAgentReasoningDetails(result.output.reasoning)
-      const { ids: [assistantId] } = persistRunMessages(state, {
+      const writeReply = () => persistRunMessages(state, {
         sessionId,
         runMarker: persistedRunMarker,
-        appendToState: true,
+        appendToState: !personDelivery,
         messages: [{
           role: 'assistant',
           content: assistantText,
@@ -1671,7 +1703,22 @@ export async function handleEkkoAgentRun(
           reasoning_content: assistantReasoning || null,
         }],
       })
-      if (assistantId != null) assistantMessageId = String(assistantId)
+      if (personDelivery) {
+        const waitFor = waitingForTasks
+          ? personTaskWaitState(personDelivery.userId,sessionId,personDelivery.executionId,personStageContext).map(target => target.executionId)
+          : undefined
+        const {reply,receipt} = persistPersonDeliveryReply(personDelivery,sessionId,() => {
+          const {ids,messages} = writeReply()
+          return {messageId:ids[0],messages}
+        },waitFor)
+        if (!reply) throw new Error('The task result still needs its acceptance decision')
+        state.messages.push(...reply.messages)
+        assistantMessageId = String(reply.messageId)
+        personTaskReturn = receipt
+      } else {
+        const {ids:[assistantId]} = writeReply()
+        if (assistantId != null) assistantMessageId = String(assistantId)
+      }
     }
     if (!usageInput && !usageOutput) {
       const usage = estimateUsageTokensFromMessages([
@@ -1710,6 +1757,7 @@ export async function handleEkkoAgentRun(
       event: 'run.completed',
       run_id: runId || result.runId,
       message_id: assistantMessageId || undefined,
+      ...(personTaskReturn ? { person_task_return: personTaskReturn } : {}),
       output: assistantText,
       context: result.context,
       ...(result.output.finishReason === 'max_steps' ? { stop_reason: 'max_steps' } : {}),
@@ -1739,6 +1787,15 @@ export async function handleEkkoAgentRun(
       try { interruptedUsage = finalizeInterruptedUsage() }
       catch (usageError) { logger.warn({ err: usageError, sessionId }, '[run-usage] interrupted Ekko usage failed') }
       const workspaceRunChange = completeWorkspaceRunDiff()
+      if (!state.isAborting && state.abortController === abortController && state.queueInsertion?.guarantee === 'immediate') {
+        emit('run.failed', {
+          event: 'run.failed', run_id: runId, queue_id: data.queue_id,
+          interrupted: true, stop_reason: 'queue_insertion', interruption_mode: 'immediate',
+          error: 'Interrupted to insert a queued message', queue_remaining: state.queue.length,
+          background_pending: ekkoBackgroundPendingCount(state, sessionId, data.background_delegation_id),
+          workspace_run_change: workspaceRunChange, run_usage: interruptedUsage,
+        })
+      }
       if (personStageContext) emitEkkoAbortCompletion(state,abortController,emit,{
         run_id:runId,queue_id:data.queue_id,autonomous:data.autonomous === true,
         delegation_id:data.background_delegation_id,
@@ -1776,6 +1833,7 @@ export async function handleEkkoAgentRun(
     releaseIdleMcp()
     if (state.abortController === abortController) {
       state.ekkoBoundaryInterrupt = undefined
+      state.cancelEkkoBoundaryInterrupt = undefined
       state.isWorking = false
       state.isAborting = false
       state.runId = undefined
@@ -1795,3 +1853,5 @@ function isAbortError(error: unknown): boolean {
   return error instanceof Error && (error.name === 'AbortError' || error.message === 'Run aborted.')
 }
 import { pluginRunHooks } from '../plugins/integration'
+
+export const handleEkkoAgentRun = withSocketProviderAccount(handleEkkoAgentRunImpl)

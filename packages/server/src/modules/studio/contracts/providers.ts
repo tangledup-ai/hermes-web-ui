@@ -3,6 +3,7 @@
  * Synced from hermes-agent hermes_cli/models.py _PROVIDER_MODELS.
  */
 
+
 export const RETIRED_PROVIDER_MESSAGE = 'OpenCode Free is no longer supported. Use OpenCode Zen or OpenCode Go with an API key.'
 
 export function isRetiredProvider(provider: string): boolean {
@@ -229,7 +230,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     base_url: 'https://api.minimax.io/anthropic/v1',
     api_mode: 'anthropic_messages',
     catalog_api_mode: 'anthropic_messages',
-    models: ['MiniMax-M3.1-Flash', 'MiniMax-M3'],
+    models: ['MiniMax-M3.1-Flash', 'MiniMax-M4', 'MiniMax-M3'],
   },
   {
     label: 'MiniMax Coding Plan (OAuth)',
@@ -247,7 +248,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     base_url: 'https://api.minimaxi.com/anthropic/v1',
     api_mode: 'anthropic_messages',
     catalog_api_mode: 'anthropic_messages',
-    models: ['MiniMax-M3.1-Flash', 'MiniMax-M3'],
+    models: ['MiniMax-M3.1-Flash', 'MiniMax-M4', 'MiniMax-M3'],
   },
   {
     label: 'Alibaba Cloud',
@@ -344,10 +345,10 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     models: [
       'zai-org/GLM-5.1-FP8',
       'deepseek-ai/DeepSeek-V3.2',
-      'moonshotai/Kimi-K2.5',
+      'moonshotai/kimi-k3',
       'google/gemini-3.1-flash-lite-preview',
       'anthropic/claude-sonnet-4.6',
-      'openai/gpt-5.4',
+      'openai/gpt-5.5',
     ],
   },
   {

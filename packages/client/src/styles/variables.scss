@@ -3,6 +3,14 @@
 // ─── CSS Custom Properties ─────────────────────────────────────
 
 :root {
+  // Fixed ink and paper pairs for the illustrated agent identities.
+  --agent-quant: #224bd2;
+  --agent-hermes: #88512c;
+  --agent-codex: #6540ce;
+  --agent-claude: #af4b32;
+  --agent-midnight: #0a133a;
+  --text-on-agent-ink: #fff;
+
   --font-size-base: 14px;
   --radius-sm: 10px;
   --radius-md: 16px;
@@ -18,11 +26,13 @@
   --bg-card: #ffffff;
   --bg-card-rgb: 255, 255, 255;
   --bg-card-hover: #f2f6ff;
+  --bg-hover: rgba(var(--text-primary-rgb), 0.06);
   --bg-input: #ffffff;
   --bg-sidebar-surface: #edf3ff;
   --bg-sidebar-surface-rgb: 237, 243, 255;
   --bg-main-surface: #fcfdff;
   --bg-main-surface-rgb: 252, 253, 255;
+  --bg-composer: #ffffff;
 
   // Custom backgrounds: frame, contextual sidebar, then the foreground page.
   --glass-chrome-bg: rgba(var(--bg-primary-rgb), 0.6);
@@ -47,6 +57,12 @@
   --input-border-color: rgba(var(--accent-primary-rgb), 0.18);
   --input-border-hover-color: rgba(var(--accent-primary-rgb), 0.32);
   --input-border-focus-color: var(--accent-primary);
+  --composer-border-color: rgba(var(--accent-primary-rgb), 0.14);
+  --composer-border-hover-color: rgba(var(--accent-primary-rgb), 0.26);
+  --composer-border-focus-color: rgba(var(--accent-primary-rgb), 0.42);
+  --composer-shadow: 0 4px 20px rgba(0, 0, 0, 0.06), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --composer-shadow-focus: 0 8px 28px rgba(0, 0, 0, 0.09), 0 0 0 3px rgba(var(--accent-primary-rgb), 0.08);
+  --overlay-shadow: 0 10px 28px rgba(0, 0, 0, 0.14);
 
   // Status
   --success: #2e7d32;
@@ -100,6 +116,8 @@
   --bg-sidebar-surface-rgb: 16, 28, 52;
   --bg-main-surface: #0d1528;
   --bg-main-surface-rgb: 13, 21, 40;
+  --bg-hover: rgba(var(--text-primary-rgb), 0.08);
+  --bg-composer: #242424;
 
   --glass-chrome-bg: rgba(var(--bg-primary-rgb), 0.9);
   --glass-content-bg: rgba(var(--bg-card-rgb), 0.82);
@@ -107,6 +125,12 @@
   // Borders
   --border-color: #314566;
   --border-light: #253859;
+  --composer-border-color: rgba(var(--text-primary-rgb), 0.12);
+  --composer-border-hover-color: rgba(var(--text-primary-rgb), 0.22);
+  --composer-border-focus-color: rgba(var(--accent-primary-rgb), 0.38);
+  --composer-shadow: 0 6px 24px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --composer-shadow-focus: 0 10px 30px rgba(0, 0, 0, 0.38), 0 0 0 3px rgba(var(--accent-primary-rgb), 0.11), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --overlay-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
 
   // Accent
   --accent-primary: #81cbff;
@@ -166,6 +190,11 @@
   --font-ui: 'Comic Neue', 'ZCOOL KuaiLe', 'Zen Maru Gothic', 'Gaegu', cursive, sans-serif;
   --comic-border-width: 2.5px;
   --comic-shadow: 3px 3px 0px rgba(0, 0, 0, 0.15);
+  --composer-border-color: var(--border-color);
+  --composer-border-hover-color: var(--border-color);
+  --composer-border-focus-color: var(--accent-primary);
+  --composer-shadow: var(--comic-shadow);
+  --composer-shadow-focus: var(--comic-shadow);
 }
 
 .dark.comic {

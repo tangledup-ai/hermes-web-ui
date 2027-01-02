@@ -1,7 +1,8 @@
-import { cp, mkdir, readdir, readFile, stat, symlink, writeFile, rm } from 'node:fs/promises'
+import { cp, lstat, mkdir, readdir, readFile, realpath, stat, symlink, writeFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { writeManagedPromptFile } from '../prompt-file'
 import { linkAntigravityNativeKeychain } from './native-keychain'
+import { prepareAntigravityHook } from './queue-hook'
 import { mergePluginMcpServers } from '../../../studio/public/plugin-mcp'
 
 /** A copy is a private run snapshot when the OS cannot create a link. Never
@@ -41,11 +42,21 @@ export async function prepareAntigravityRuntime(input: {
   rootDir: string
   systemPrompt: string
   managedMcp: Record<string, unknown>
+  permissionMode?: string
+  enableQueueHook?: boolean
   externalModel?: { baseUrl: string; token: string }
 }): Promise<{ env: Record<string, string>; files: Array<{ key: string; path: string; absolutePath: string }>; promptFile: string }> {
   const source = join(input.home, '.gemini')
   const shadow = join(input.rootDir, '.gemini')
-  await mkdir(shadow, { recursive: true })
+  await mkdir(input.rootDir, { recursive: true })
+  const nativeHome = await realpath(input.home).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error
+  })
+  if (nativeHome === await realpath(input.rootDir)) throw new Error('Antigravity requires an isolated runtime home')
+  for (const dir of [shadow, join(shadow, 'config'), join(shadow, 'antigravity-cli')]) {
+    await mkdir(dir, { recursive: true })
+    if ((await lstat(dir)).isSymbolicLink()) throw new Error('Antigravity runtime configuration requires a private directory')
+  }
   if (!input.externalModel) await linkAntigravityNativeKeychain(input.home, input.rootDir)
   // Remove only the obsolete Studio-owned hook in generated runtime state.
   // Otherwise a reused session can keep prompting after the policy changes.
@@ -68,13 +79,14 @@ export async function prepareAntigravityRuntime(input: {
     await shareNativeEntry(join(source, entry.name), join(shadow, entry.name), entry.isDirectory())
   }
   for (const directory of ['config', 'antigravity-cli']) {
-    await mkdir(join(shadow, directory), { recursive: true })
     for (const entry of await readdir(join(source, directory), { withFileTypes: true }).catch(() => [])) {
       if (input.externalModel && directory === 'antigravity-cli') continue
+      if (directory === 'config' && entry.name === 'hooks.json') continue
       if (entry.name === 'mcp_config.json' || entry.name === 'settings.json' || entry.name === 'AGENTS.md' || entry.name === 'skills') continue
       await shareNativeEntry(join(source, directory, entry.name), join(shadow, directory, entry.name), entry.isDirectory())
     }
   }
+  const steering = await prepareAntigravityHook(source, input.rootDir, input.enableQueueHook)
   const settings = await readFile(join(source, 'antigravity-cli', 'settings.json'), 'utf8').catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT') throw error
     return ANTIGRAVITY_DEFAULT_SETTINGS
@@ -110,7 +122,7 @@ export async function prepareAntigravityRuntime(input: {
   // Only grant Studio's injected MCP servers, not shell/file tools. Existing
   // deny rules are preserved and remain authoritative.
   const permissions = runtimeSettings.permissions || {}
-  runtimeSettings.permissions = { ...permissions, allow: [...new Set([
+  if (input.permissionMode !== 'ask') runtimeSettings.permissions = { ...permissions, allow: [...new Set([
     ...(Array.isArray(permissions.allow) ? permissions.allow : []),
     ...Object.entries(managedMcp).filter(([name, value]) => mergedMcp[name] === value && !value.disabled).map(([name]) => `mcp(${name}/*)`),
   ])] }
@@ -122,6 +134,7 @@ export async function prepareAntigravityRuntime(input: {
       ...(input.externalModel ? { GEMINI_API_KEY: input.externalModel.token, GOOGLE_GEMINI_BASE_URL: input.externalModel.baseUrl } : {}) },
     promptFile,
     files: [
+      ...(steering ? [{ key: 'agy-steering', path: '.gemini/config/hooks.json', absolutePath: join(shadow, 'config', 'hooks.json') }] : []),
       { key: 'settings', path: '.gemini/antigravity-cli/settings.json', absolutePath: settingsPath },
       { key: 'mcp', path: '.gemini/config/mcp_config.json', absolutePath: mcpPath },
       { key: 'prompt', path: '.gemini/config/AGENTS.md', absolutePath: promptFile },

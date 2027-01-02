@@ -1,5 +1,5 @@
 import { personUpdated } from './person-updates'
-import { requirePersonSession } from './person-session-store'
+import { requirePersonSession, requireProjectPeer } from './person-session-store'
 import { recordPersonOutcome, PERSON_TASK_RUNNING_SQL, PERSON_TASK_ACTIVITY_SQL } from './person-presence-store'
 import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
@@ -55,7 +55,9 @@ export function personSettings(userId: number, sessionId?: string): { settings: 
   const workspace = !sessionId ? shared.workspace
     : Object.hasOwn(local, 'workspace') ? String(local.workspace ?? '')
       : session?.workspace || shared.workspace || join(getWebUiHome(), 'person', String(userId), 'workspace')
-  return { settings: { ...shared, workspace, model: local.model ?? null, reasoningEffort: local.reasoningEffort ?? '' }, revision: row?.revision || 0 }
+  const defaultAgentId = sessionId && typeof local.defaultAgentId === 'string' && local.defaultAgentId.trim()
+    ? local.defaultAgentId.trim() : null
+  return { settings: { ...shared, workspace, model: local.model ?? null, reasoningEffort: local.reasoningEffort ?? '', defaultAgentId }, revision: row?.revision || 0 }
 }
 export function savePersonSettings(userId: number, settings: PersonSettings, revision: number, workspace?: string, sessionId?: string) {
   return personTransaction(() => savePersonSettingsInTransaction(userId, settings, revision, workspace, sessionId))
@@ -64,10 +66,21 @@ export function savePersonSettings(userId: number, settings: PersonSettings, rev
 export function savePersonSettingsInTransaction(userId: number, settings: PersonSettings, revision: number, workspace?: string, sessionId?: string) {
   const account = personSettings(userId)
   if (account.revision !== revision) throw personError('Settings changed; reload and retry', 409)
+  const validAgentIds = new Set(settings.agents.map(agent => agent.id))
+  const defaultAgentId = settings.defaultAgentId && validAgentIds.has(settings.defaultAgentId) ? settings.defaultAgentId : null
   if (sessionId) {
     requirePersonSession(userId, sessionId)
     personDb().prepare('INSERT INTO person_conversation_settings VALUES (?,?,?) ON CONFLICT(session_id) DO UPDATE SET settings_json=excluded.settings_json')
-      .run(sessionId, userId, JSON.stringify({ model: settings.model, reasoningEffort: settings.reasoningEffort, workspace: settings.workspace }))
+      .run(sessionId, userId, JSON.stringify({ model: settings.model, reasoningEffort: settings.reasoningEffort, workspace: settings.workspace, defaultAgentId }))
+  }
+  const conversations = personDb().prepare('SELECT session_id, settings_json FROM person_conversation_settings WHERE owner_user_id=?').all(userId) as { session_id: string; settings_json: string }[]
+  for (const conversation of conversations) {
+    if (conversation.session_id === sessionId) continue
+    const local = JSON.parse(String(conversation.settings_json || '{}'))
+    if (typeof local.defaultAgentId === 'string' && local.defaultAgentId && !validAgentIds.has(local.defaultAgentId)) {
+      personDb().prepare('UPDATE person_conversation_settings SET settings_json=? WHERE session_id=? AND owner_user_id=?')
+        .run(JSON.stringify({ ...local, defaultAgentId: null }), conversation.session_id, userId)
+    }
   }
   personDb().prepare('INSERT INTO person_accounts VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET settings_json=excluded.settings_json,revision=excluded.revision')
     .run(userId, JSON.stringify(sharedPersonSettings(sessionId ? { ...settings, workspace: account.settings.workspace } : settings)), revision + 1)
@@ -81,8 +94,8 @@ export function savePersonSettingsInTransaction(userId: number, settings: Person
 }
 const executionOrder = "CASE WHEN state IN ('finished','failed','interrupted') THEN 2 WHEN state='pending' THEN 1 ELSE 0 END,created_at DESC,rowid DESC"
 export const taskExecutionJoin = `LEFT JOIN person_executions selected_execution ON selected_execution.id=COALESCE((
-  SELECT id FROM person_executions e WHERE e.owner_user_id=t.owner_user_id AND e.task_id=t.id AND e.requirements_revision=t.requirements_revision ORDER BY ${executionOrder} LIMIT 1),(
-  SELECT id FROM person_executions e WHERE e.owner_user_id=t.owner_user_id AND e.task_id=t.id ORDER BY ${executionOrder} LIMIT 1))`
+  SELECT id FROM person_executions e WHERE e.owner_user_id=t.owner_user_id AND e.task_id=t.id AND e.insertion_phase!='injected' AND e.requirements_revision=t.requirements_revision ORDER BY ${executionOrder} LIMIT 1),(
+  SELECT id FROM person_executions e WHERE e.owner_user_id=t.owner_user_id AND e.task_id=t.id AND e.insertion_phase!='injected' ORDER BY ${executionOrder} LIMIT 1))`
 const taskExecutionColumns = `
   json_extract(t.requirements_json, '$.creator_session_id') AS creator_session_id,
   (SELECT title FROM sessions s WHERE s.id=t.session_id) AS session_title,
@@ -101,11 +114,14 @@ export function getPersonTask(userId: number, id: string): PersonTask {
   if (!task) throw personError('Task not found', 404)
   return task
 }
-export function listPersonTasks(userId: number, search = '', offset = 0, options: { status?: string; order?: string; limit?: number; sessionId?: string; activeOnly?: boolean } = {}): PersonTask[] {
+export function listPersonTasks(userId: number, search = '', offset = 0, options: { status?: string; order?: string; limit?: number; sessionId?: string; projectId?: string | null; activeOnly?: boolean } = {}): PersonTask[] {
   const filters = ['t.owner_user_id=?', 't.bot_id=?']
-  const params: (string | number)[] = [userId, `person:${userId}`]
+  const params: (string | number | null)[] = [userId, `person:${userId}`]
   if (search) { filters.push('(instr(lower(t.title),lower(?))>0 OR instr(lower(t.summary),lower(?))>0)'); params.push(search, search) }
   if (options.sessionId) { filters.push('t.session_id=?'); params.push(options.sessionId) }
+  if (options.projectId !== undefined) {
+    filters.push('t.session_id IN (SELECT id FROM sessions WHERE project_id IS ?)'); params.push(options.projectId)
+  }
   if (options.status) { filters.push('t.status=?'); params.push(options.status) }
   if (options.activeOnly) filters.push(`(${PERSON_TASK_ACTIVITY_SQL})`)
   return personDb().prepare(`SELECT t.*, ${taskExecutionColumns}
@@ -127,7 +143,9 @@ export function updatePersonTask(userId: number, id: string, revision: number, r
   return getPersonTask(userId, id)
 }
 export function enqueuePersonExecution(task: PersonTask, occurrence: string | null = null, input?: import('../contracts/runs/session').ContentBlock[], followup = false, resumeSessionId?: string, deferredRedirect = false): PersonExecution {
-  if (JSON.parse(task.requirements_json).flow?.stopped) throw personError('Flow is stopped', 409)
+  const requirements = JSON.parse(task.requirements_json)
+  if (requirements.acceptance?.reviewer_session_id) requireProjectPeer(task.owner_user_id, task.session_id, requirements.acceptance.reviewer_session_id)
+  if (requirements.flow?.stopped) throw personError('Flow is stopped', 409)
   requirePersonSession(task.owner_user_id, task.session_id)
   if (task.status !== 'open') throw personError('Task must be open', 409)
   const redirect = personDb().prepare("SELECT state FROM person_task_redirects WHERE task_id=? AND state IN ('waiting','cancelling')").get(task.id)
@@ -136,7 +154,7 @@ export function enqueuePersonExecution(task: PersonTask, occurrence: string | nu
   const previousAcceptance = task.execution_id ? personDb().prepare('SELECT * FROM person_acceptance WHERE execution_id=?').get(task.execution_id) : undefined
   if (previousAcceptance?.orchestration === 'bot_tasks' && !['passed','failed','blocked','interrupted'].includes(String(previousAcceptance.state))
     && !(followup && previousAcceptance.state === 'repair_required')) throw personError('Finish or stop the current acceptance before starting more development; use verify for pending acceptance',409)
-  const priorInputs = JSON.parse(task.requirements_json).acceptance?.enabled ? personDb().prepare("SELECT input_json FROM person_executions WHERE task_id=? AND requirements_revision=? AND input_json!='' AND (state!='interrupted' OR EXISTS(SELECT 1 FROM person_acceptance a WHERE a.execution_id=person_executions.id AND a.deadline>0)) ORDER BY rowid").all(task.id,task.requirements_revision).map(row => JSON.parse(String(row.input_json))) : []
+  const priorInputs = requirements.acceptance?.enabled ? personDb().prepare("SELECT input_json FROM person_executions WHERE task_id=? AND requirements_revision=? AND input_json!='' AND (state!='interrupted' OR EXISTS(SELECT 1 FROM person_acceptance a WHERE a.execution_id=person_executions.id AND a.deadline!=0)) ORDER BY rowid").all(task.id,task.requirements_revision).map(row => JSON.parse(String(row.input_json))) : []
   if (JSON.stringify(priorInputs).length > 200_000) throw personError('Acceptance follow-up history is too large; consolidate requirements with an explicit task update',409)
   const id = randomUUID(); const now = Date.now()
   const active = personDb().prepare("SELECT id FROM person_executions WHERE task_id=? AND state IN ('pending','queued','starting','stopping','running','waiting_person','waiting_user','waiting_approval')").get(task.id)
@@ -158,7 +176,6 @@ export function enqueuePersonExecution(task: PersonTask, occurrence: string | nu
   } else if (!resumed) throw personError('Execution conversation is unavailable or its requirements changed', 409)
   personDb().prepare(`INSERT INTO person_executions(id,task_id,owner_user_id,requirements_revision,state,session_id,selection_json,created_at,updated_at,occurrence_id,input_json,workspace)
     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(id, task.id, task.owner_user_id, task.requirements_revision, active || deferredRedirect ? 'pending' : 'queued', sessionId, task.selection_json, now, now, occurrence, input ? JSON.stringify(input) : '', workspace)
-  const requirements = JSON.parse(task.requirements_json)
   if (requirements.acceptance?.enabled) {
     const carry = followup && previousAcceptance?.orchestration === 'bot_tasks' && previousAcceptance.state === 'repair_required'
     personDb().prepare('INSERT INTO person_acceptance(execution_id,task_id,state,snapshot_json,updated_at,orchestration,cycle_id,attempt,deadline) VALUES (?,?,?,?,?,?,?,?,?)')
@@ -172,7 +189,7 @@ export function enqueuePersonExecution(task: PersonTask, occurrence: string | nu
 }
 /** Pending turns are durable but never compete with the active runtime lease. */
 export function promotePersonFollowups() {
-  personDb().prepare(`UPDATE person_executions SET state='queued',updated_at=? WHERE id IN (
+  personDb().prepare(`UPDATE person_executions SET state='queued',auto_insert_for='',updated_at=? WHERE id IN (
     SELECT e.id FROM person_executions e JOIN session_tasks t ON t.id=e.task_id
     WHERE e.state='pending' AND t.status='open' AND e.requirements_revision=t.requirements_revision
     AND NOT EXISTS(SELECT 1 FROM person_task_redirects r WHERE r.task_id=t.id AND r.state IN ('waiting','cancelling'))
@@ -192,13 +209,13 @@ export function getPersonExecution(userId: number, id: string): PersonExecution 
 }
 export function taskPersonExecutions(userId: number, taskId: string): PersonExecution[] {
   getPersonTask(userId, taskId)
-  return personDb().prepare('SELECT * FROM person_executions WHERE owner_user_id=? AND task_id=? ORDER BY created_at DESC,rowid DESC LIMIT 20').all(userId, taskId) as unknown as PersonExecution[]
+  return personDb().prepare("SELECT * FROM person_executions WHERE owner_user_id=? AND task_id=? AND insertion_phase!='injected' ORDER BY created_at DESC,rowid DESC LIMIT 20").all(userId, taskId) as unknown as PersonExecution[]
 }
 export function taskPersonConversations(userId: number, taskId: string) {
   getPersonTask(userId, taskId)
   return personDb().prepare(`SELECT id,session_id,state,created_at,occurrence_id FROM person_executions e
     WHERE owner_user_id=? AND task_id=? AND rowid=(SELECT rowid FROM person_executions latest
-      WHERE latest.session_id=e.session_id AND latest.owner_user_id=e.owner_user_id AND latest.task_id=e.task_id ORDER BY created_at DESC,rowid DESC LIMIT 1)
+      WHERE latest.session_id=e.session_id AND latest.owner_user_id=e.owner_user_id AND latest.task_id=e.task_id AND latest.insertion_phase!='injected' ORDER BY created_at DESC,rowid DESC LIMIT 1)
     ORDER BY created_at DESC,rowid DESC LIMIT 20`).all(userId,taskId) as unknown as Pick<PersonExecution,'id'|'session_id'|'state'|'created_at'|'occurrence_id'>[]
 }
 export function setPersonExecution(run: PersonExecution, state: PersonRunState, extra: { output?: string; error?: string } = {}): boolean {
@@ -211,12 +228,14 @@ export function setPersonExecution(run: PersonExecution, state: PersonRunState, 
 }
 export function personEvent(run: PersonExecution, kind: string, payload: unknown) {
   const json = JSON.stringify(payload, (key, value) => /token|secret|authorization|api[_-]?key/i.test(key) ? '[redacted]' : value) || '{}'
-  const bounded = json.length <= 32000 ? json : JSON.stringify({ truncated: true, preview: 'Event too large; inspect the task artifact' })
-  personDb().prepare('INSERT INTO person_events(owner_user_id,execution_id,kind,payload,created_at) VALUES (?,?,?,?,?)').run(run.owner_user_id, run.id, kind, bounded, Date.now())
+  // Bound the transport preview, not the only persisted copy of the evidence.
+  personDb().prepare('INSERT INTO person_events(owner_user_id,execution_id,kind,payload,created_at) VALUES (?,?,?,?,?)').run(run.owner_user_id, run.id, kind, json, Date.now())
 }
 export function personEvents(userId: number, execution: string, after = 0) {
   getPersonExecution(userId, execution)
-  return personDb().prepare('SELECT * FROM person_events WHERE owner_user_id=? AND execution_id=? AND id>? ORDER BY id LIMIT 30').all(userId, execution, after)
+  return personDb().prepare(`SELECT id,owner_user_id,execution_id,kind,created_at,
+    CASE WHEN length(payload)>32000 THEN '{"truncated":true,"preview":"Event too large; inspect the task artifact"}'
+    ELSE payload END AS payload FROM person_events WHERE owner_user_id=? AND execution_id=? AND id>? ORDER BY id LIMIT 30`).all(userId, execution, after)
 }
 export function addPersonInteraction(userId: number, run: PersonExecution, nativeId: string, question: string, choices: string[], kind: 'question' | 'approval' = 'question'): PersonInteraction {
   const db = personDb(); const id = randomUUID()
@@ -225,8 +244,9 @@ export function addPersonInteraction(userId: number, run: PersonExecution, nativ
   personUpdated(userId)
   return db.prepare('SELECT * FROM person_interactions WHERE execution_id=? AND native_id=?').get(run.id, nativeId) as unknown as PersonInteraction
 }
-export function personInteractions(userId: number): PersonInteraction[] {
-  return personDb().prepare("SELECT * FROM person_interactions WHERE owner_user_id=? AND state='pending' ORDER BY created_at LIMIT 30").all(userId) as unknown as PersonInteraction[]
+export function personInteractions(userId: number, projectId?: string | null): PersonInteraction[] {
+  const scope = projectId === undefined ? '' : ' AND task_id IN (SELECT t.id FROM session_tasks t JOIN sessions s ON s.id=t.session_id WHERE s.project_id IS ?)'
+  return personDb().prepare(`SELECT * FROM person_interactions WHERE owner_user_id=? AND state='pending' ${scope} ORDER BY created_at LIMIT 30`).all(userId, ...(projectId === undefined ? [] : [projectId])) as unknown as PersonInteraction[]
 }
 export function answerPersonInteraction(userId: number, id: string, revision: number, answer: string, actor: 'user' | 'person'): PersonInteraction {
   const db = personDb()
@@ -238,13 +258,13 @@ export function answerPersonInteraction(userId: number, id: string, revision: nu
   personUpdated(userId)
   return { ...question, answer, answered_by: actor, revision: revision + 1, state: 'answered' }
 }
-export function listPersonSchedules(userId: number, sessionId = ''): PersonSchedule[] {
+export function listPersonSchedules(userId: number, sessionId = '', projectId?: string | null): PersonSchedule[] {
   return personDb().prepare(`SELECT p.*, s.title AS session_title, s.bot_type,
     t.title AS task_title, COALESCE(CASE WHEN json_valid(t.requirements_json) THEN json_extract(t.requirements_json, '$.goal') END, t.summary) AS task_goal
     FROM person_schedules p
     LEFT JOIN sessions s ON s.id=p.session_id AND CAST(s.studio_user_id AS TEXT)=CAST(p.owner_user_id AS TEXT)
     LEFT JOIN session_tasks t ON t.id=p.task_id AND t.owner_user_id=p.owner_user_id AND t.session_id=p.session_id
-    WHERE p.owner_user_id=? AND (?='' OR p.session_id=?) ORDER BY p.created_at DESC, p.id DESC`).all(userId, sessionId, sessionId) as unknown as PersonSchedule[]
+    WHERE p.owner_user_id=? AND (?='' OR p.session_id=?) ${projectId === undefined ? '' : 'AND s.project_id IS ?'} ORDER BY p.created_at DESC, p.id DESC`).all(userId, sessionId, sessionId, ...(projectId === undefined ? [] : [projectId])) as unknown as PersonSchedule[]
 }
 
 /** Existing goals with recorded account ownership can be assigned to Person without making a duplicate. */

@@ -1,12 +1,13 @@
-import type { AgentMode, AgentScopedModel, AgentStatus, PluginIdentity } from '../../contracts/plugins'
+import type { AgentMode, AgentPermissionMode, AgentScopedModel, AgentStatus, PluginIdentity } from '../../contracts/plugins'
 import type { PluginAgentRuntime } from '../plugins/agent-runtime'
 import { isPluginAgentId } from '../plugins/agent-runtime'
 import { PluginError } from '../plugins/errors'
 
 export { isPluginAgentId } from '../plugins/agent-runtime'
 export interface AgentDescriptor {
+  installGuideUrl?: string
   id: string; name: string; vendor: string; description: string; icon: string; origin: 'builtin' | 'plugin'; pluginId?: string
-  modes: AgentMode[]; surfaces: string[]; actions: { settings: boolean; checkUpdate: boolean; upgrade: boolean; remove?: boolean; autoUpdate?: boolean }
+  modes: AgentMode[]; permissionModes: AgentPermissionMode[]; modelSwitching?: boolean; surfaces: string[]; actions: { settings: boolean; checkUpdate: boolean; upgrade: boolean; remove?: boolean; autoUpdate?: boolean; account?: boolean; quota?: boolean; login?: boolean }
 }
 export interface BuiltinAgentServices {
   list(): AgentDescriptor[]
@@ -40,8 +41,8 @@ function core(id: string) {
   if (!builtin || !builtin.list().some(agent => agent.id === id)) throw new PluginError('Unknown Agent', 'AGENT_NOT_FOUND', 404)
   return builtin
 }
-export async function agentStatus(id: string, identity: PluginIdentity): Promise<AgentStatus> {
-  return isPluginAgentId(id) ? pluginAgent(id).status(identity) : core(id).status(id)
+export async function agentStatus(id: string, identity: PluginIdentity, signal?: AbortSignal): Promise<AgentStatus> {
+  return isPluginAgentId(id) ? pluginAgent(id).status(identity, signal) : core(id).status(id)
 }
 export async function agentModels(id: string, identity: PluginIdentity, refresh = false) {
   return isPluginAgentId(id) ? pluginAgent(id).models(identity, refresh) : core(id).models(id, refresh)
@@ -61,6 +62,21 @@ export async function agentRemove(id: string, identity: PluginIdentity, input: {
   if (!services.remove) throw new PluginError('Agent removal is unavailable', 'AGENT_UNSUPPORTED', 400)
   return services.remove(id, input)
 }
+export async function pluginAgentTelemetry(id: string, identity: PluginIdentity, refresh: boolean | 'after-login' = false, signal?: AbortSignal) {
+  return pluginAgent(id).telemetry(identity, refresh, signal)
+}
+export async function pluginAgentStartLogin(id: string, identity: PluginIdentity) {
+  return pluginAgent(id).startLogin(identity)
+}
+export async function pluginAgentPollLogin(id: string, identity: PluginIdentity, sessionId: string) {
+  return pluginAgent(id).pollLogin(identity, sessionId)
+}
+export async function pluginAgentSubmitLoginInput(id: string, identity: PluginIdentity, sessionId: string, value: string) {
+  return pluginAgent(id).submitLoginInput(identity, sessionId, value)
+}
+export async function pluginAgentCancelLogin(id: string, identity: PluginIdentity, sessionId: string) {
+  return pluginAgent(id).cancelLogin(identity, sessionId)
+}
 export async function builtinAgentUpdatePolicy(id: string, enabled?: unknown, write = false) {
   const services = core(id)
   const operation = write ? services.setUpdatePolicy : services.updatePolicy
@@ -74,5 +90,9 @@ export function scopedAgentModel(input: Parameters<BuiltinAgentServices['scopedM
 
 export function pluginAgentMode(id: string, mode: AgentMode): boolean { return !!agentDescriptor(id)?.modes.includes(mode) }
 export function pluginAgentIsGlobalOnly(id: unknown): boolean { return isPluginAgentId(id) && pluginAgentMode(id, 'global') && !pluginAgentMode(id, 'scoped') }
+export function agentSupportsSessionModelSwitching(id: unknown): boolean {
+  if (!isPluginAgentId(id)) return true
+  return agentDescriptor(id)?.modelSwitching !== false
+}
 export async function closePluginAgentSession(sessionId: string) { await Promise.allSettled(plugins().map(agent => agent.closeSession(sessionId))) }
 export function pluginAgentMcpServers(profile: string, tokenFile: string) { return builtin?.mcpServers?.(profile, tokenFile) || {} }

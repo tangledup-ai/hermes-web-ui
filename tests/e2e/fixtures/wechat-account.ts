@@ -14,7 +14,7 @@ const router = createRouter({
   routes: [
     { path: '/', name: 'login', component: LoginView },
     { path: '/hermes/settings', component: WeChatAccountSettings },
-    { path: '/person', component: { render: () => h('h1', 'Signed in') } },
+    { path: '/home', alias: '/person', component: { render: () => h('h1', 'Signed in') } },
   ],
 })
 const app = createApp({

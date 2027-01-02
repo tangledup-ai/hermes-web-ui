@@ -5,7 +5,7 @@ import { securityHeaders } from '../../packages/server/src/modules/studio/middle
 test('manages a plugin Agent, updates dynamic choices, and edits its own isolated settings page', async ({ page }, testInfo) => {
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message))
   let version = '1.0.0', prefix = 'Echo'
-  const plugin = { manifest: { id: 'custom-agent', name: 'Custom Agent Example', version: '1.0.0', apiVersion: 1, client: 'client.mjs', capabilities: ['agents', 'ui'], views: [{ id: 'settings', title: 'Settings', slot: 'settings' }] }, config: {}, status: 'active', enabled: true, tools: [], commands: [], actions: [] }
+  const plugin = { manifest: { id: 'custom-agent', name: 'Custom Agent Example', version: '1.0.0', apiVersion: 1, client: 'client.mjs', permissions: ['agents', 'ui'], views: [{ id: 'settings', title: 'Settings', slot: 'settings' }] }, config: {}, status: 'active', enabled: true, tools: [], commands: [], actions: [] }
   await page.route(url => url.pathname.startsWith('/api/'), async route => {
     const path = decodeURIComponent(new URL(route.request().url()).pathname)
     if (path === '/api/auth/me') return route.fulfill({ json: { user: { id: 1, username: 'Tester', role: 'super_admin' } } })
@@ -27,10 +27,11 @@ test('manages a plugin Agent, updates dynamic choices, and edits its own isolate
   const card = page.getByTestId('agent-card-plugin:custom-agent/assistant')
   await expect(card).toContainText('Example Team')
   await expect(page.getByLabel('Agent picker').locator('option[value="plugin:custom-agent/assistant"]')).toHaveText('Custom Agent')
-  await card.getByRole('button', { name: '检查更新', exact: true }).click()
+  await card.getByRole('button', { name: '更多', exact: true }).click()
+  await page.getByRole('menuitem', { name: '检查更新', exact: true }).click()
   await card.getByRole('button', { name: /2\.0\.0/ }).click()
   await expect(card).toContainText('2.0.0')
-  await expect(card.getByRole('button', { name: '检查更新', exact: true })).toBeEnabled()
+  await expect(card.getByRole('button', { name: '更多', exact: true })).toBeEnabled()
   await expect(page.locator('.n-message')).toHaveCount(0)
   await page.screenshot({ path: testInfo.outputPath('plugin-agent-manager-light.png') })
   await page.evaluate(async () => { await (window as any).agentFixture.theme(true); (window as any).agentFixture.appearance({ brightness: 'dark', appearance: { global: { opacity: 0.7 }, regions: { card: { opacity: 0, blur: 4, radius: 12 } } } }) })

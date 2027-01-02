@@ -2,6 +2,7 @@ import type { Context } from 'koa'
 import { runMcpCredentials } from '../services/auth/run-mcp-credentials'
 import type { ApiRequest, PluginIdentity } from '../contracts/plugins'
 import { resolvePluginIdentity, pluginAdministrationIdentity, getPluginManager, getPluginDevelopment, ensureBuiltinPlugins } from '../services/plugins/host'
+import { pageName } from '../services/plugins/page-script'
 import { PluginError } from '../services/plugins/errors'
 import { identifier, json } from '../services/plugins/schema'
 import { mergeSecrets, publicConfig } from '../services/plugins/policy'
@@ -64,6 +65,21 @@ export const update = (ctx: Context) => respond(ctx, async () => {
   return { ok: true }
 })
 export const client = (ctx: Context) => respond(ctx, async () => ({ source: await getPluginManager().client(identity(ctx), ctx.params.id) }))
+function pageIdentity(ctx: Context) {
+  ctx.set('Cache-Control', 'no-store')
+  const who = identity(ctx)
+  if (who.surface !== 'ui' || ctx.state.agentRunCredential || ctx.state.serverTokenAuth || ctx.state.modelGateway || runMcpCredentials.recognizes(ctx.get('authorization').replace(/^Bearer\s+/i, '')))
+    throw new PluginError('Page scripts require an interactive login', 'PLUGIN_FORBIDDEN', 403)
+  return who
+}
+export const pageScripts = (ctx: Context) => respond(ctx, () => {
+  pageIdentity(ctx)
+  return { scripts: getPluginManager().pageScripts(pageName(ctx.query.page)) }
+})
+export const pageBundle = (ctx: Context) => respond(ctx, () => {
+  const who = pageIdentity(ctx), input = body(ctx)
+  return getPluginManager().pageScript(who, identifier(ctx.params.id)).read(pageName(input.page), input.instance)
+})
 export const logs = (ctx: Context) => respond(ctx, () => ({ entries: getPluginManager().logs(management(ctx), ctx.params.id) }))
 export const events = (ctx: Context) => respond(ctx, () => getPluginManager().poll(identity(ctx), Number(ctx.query.cursor) || 0, typeof ctx.query.pluginId === 'string' ? ctx.query.pluginId : undefined))
 export const invoke = (ctx: Context) => respond(ctx, async () => {
@@ -87,7 +103,12 @@ export const storage = (ctx: Context) => respond(ctx, async () => {
   const who = identity(ctx), input = body(ctx), runtime = getPluginManager().runtime(who, ctx.params.id)
   runtime.require('storage.client')
   if (input.namespace !== undefined && (!Array.isArray(input.namespace) || input.namespace.length > 16 || input.namespace.some((part: unknown) => typeof part !== 'string' || !part || part.length > 256))) throw new PluginError('Invalid storage namespace')
-  const store = runtime.runContext(who, runtime.effects.controller.signal).storage.namespace(...(input.namespace || []))
+  const scope = input.scope || 'plugin'
+  if (!['plugin', 'user', 'profile', 'session'].includes(scope)) throw new PluginError('Invalid storage scope')
+  const state = runtime.runContext(who, runtime.effects.controller.signal).state
+  const selected = state[scope as 'plugin' | 'user' | 'profile' | 'session']
+  if (!selected) throw new PluginError('Storage scope is unavailable')
+  const store = selected.namespace(...(input.namespace || []))
   switch (input.action) {
     case 'get': { const value = await store.get(input.key); return { present: value !== undefined, value: value ?? null } }
     case 'set': await store.set(input.key, json(input.value)); return { ok: true }
@@ -110,4 +131,15 @@ export const developmentStart = (ctx: Context) => respond(ctx, async () => {
 export const developmentUnlink = (ctx: Context) => respond(ctx, async () => {
   await getPluginDevelopment().unlink(management(ctx), identifier(ctx.params.id), Number(ctx.query.revision))
   return { ok: true }
+})
+
+export const browser = (ctx: Context) => respond(ctx, async () => {
+  const who = identity(ctx), input = body(ctx), runtime = getPluginManager().runtime(who, ctx.params.id)
+  const controller = new AbortController()
+  const close = () => { if (!ctx.res.writableEnded) controller.abort() }
+  ctx.res.once('close', close)
+  try {
+    const signal = AbortSignal.any([runtime.effects.controller.signal, controller.signal])
+    return await runtime.browserRequest(who, signal, input.method, input.params || {})
+  } finally { ctx.res.off('close', close) }
 })

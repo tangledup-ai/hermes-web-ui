@@ -1,3 +1,4 @@
+import type { HermesRuntimeAvailability } from '../../../../shared/hermes-runtime'
 import { request, getBaseUrlValue, getApiKey } from '../client'
 
 export interface HermesProfile {
@@ -31,7 +32,7 @@ export interface ProfileAvatar {
 
 export interface ProfileRuntimeStatus {
   profile: string
-  bridge: {
+  bridge: Partial<HermesRuntimeAvailability> & {
     running: boolean
     profile: string
     mode?: string

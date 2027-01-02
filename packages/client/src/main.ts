@@ -1,9 +1,12 @@
+import { setNavigationAdminCheck } from '@/utils/navigation-entries'
+import { isStoredSuperAdmin } from '@/api/client'
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import router from './router'
 import { i18nReady } from './i18n'
 import App from './App.vue'
 import './styles/global.scss'
+import { onAuthInvalidated } from '@/api/auth-invalidation'
 import { desktopBridge } from '@/utils/desktop-bridge'
 import { useTheme } from '@/composables/useTheme'
 import { BUILTIN_PLUGINS, installClientPlugins } from '@/plugins'
@@ -27,6 +30,7 @@ const isDark = savedBrightness === 'dark' || (savedBrightness === 'system' && pr
 // Resolve style
 const isComic = themeStyle === 'comic'
 const bridge = desktopBridge()
+onAuthInvalidated(() => { void bridge?.studioNetwork?.resetTerminals?.().catch(() => {}) })
 const isDesktopShell = bridge?.isDesktop === true
 const isDesktopPetWindow = bridge?.windowKind === 'pet' || window.location.hash.startsWith('#/desktop-pet')
 
@@ -63,6 +67,7 @@ async function mountApp(): Promise<void> {
   }
   app.use(createPinia())
   app.use(i18n)
+  setNavigationAdminCheck(isStoredSuperAdmin)
   await installClientPlugins(app, router, i18n, BUILTIN_PLUGINS)
   app.use(router)
   await router.isReady().catch(() => undefined)

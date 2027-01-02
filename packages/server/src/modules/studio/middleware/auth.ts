@@ -1,3 +1,5 @@
+import { gatewayProtocol, gatewayToken } from '../public/model-gateway-adapters'
+import { authenticateInternalModelCredential } from '../public/provider-account'
 import { ownedPersonTaskSession } from '../services/person/task-chat'
 import { isPersonSession, isPrivatePersonSession, ownsPersonSession } from '../contracts/person-session'
 import { getSession } from '../repositories/session-store'
@@ -10,6 +12,7 @@ import { MODEL_API_KEY_PREFIX, findModelApiKey, touchModelApiKey } from '../serv
 import { ModelApiError, modelApiErrorBody } from '../services/model-api/errors'
 import {
   findUserById,
+  getDefaultProfileForUser,
   getUserActiveProfile,
   listUserProfiles,
   touchUserLogin,
@@ -47,6 +50,7 @@ interface JwtPayload {
   username: string
   role: UserRole
   type: 'access' | 'app_access'
+  purpose?: 'interactive' | 'model_run'
   app_device_code?: string
   app_connection_type?: AppConnectionType
   app_token_id?: string
@@ -60,9 +64,13 @@ declare module 'koa' {
   interface DefaultState {
     user?: AuthenticatedUser
     profile?: RequestProfile
+    interactiveLogin?: boolean
+    legacyAccountLogin?: boolean
+    agentRunCredential?: boolean
     serverTokenAuth?: boolean
     freshWeChatAuth?: boolean
     modelApiKey?: { id: string; models: string[] }
+    modelGateway?: { userId: number; profile: string; sessionId?: string }
   }
 }
 
@@ -141,6 +149,7 @@ function allowsServerTokenPath(path: string): boolean {
 }
 
 function isLoopbackRequest(ctx: Context): boolean {
+  if (ctx.get('x-studio-private-network') === '1') return false
   const ip = String(ctx.ip || ctx.request.ip || '').trim()
   const remote = String(ctx.req.socket.remoteAddress || '').trim()
   const values = [ip, remote].map(value => value.startsWith('::ffff:') ? value.slice(7) : value)
@@ -172,6 +181,7 @@ export function signUserJwt(
   secret: string,
   now = Date.now(),
   expiresSeconds = DEFAULT_EXPIRES_SECONDS,
+  purpose: 'interactive' | 'model_run' = 'interactive',
   authMethod?: 'wechat',
 ): string {
   const iat = Math.floor(now / 1000)
@@ -180,6 +190,7 @@ export function signUserJwt(
     username: user.username,
     role: user.role,
     type: 'access',
+    purpose,
     ...(authMethod ? { auth_method: authMethod } : {}),
     aud: JWT_AUDIENCE,
     iat,
@@ -258,7 +269,7 @@ export async function issueUserJwt(user: Pick<UserRecord, 'id' | 'username' | 'r
 
 export async function issueWeChatUserJwt(user: Pick<UserRecord, 'id' | 'username' | 'role'>): Promise<string> {
   const secret = await getJwtSecret()
-  return signUserJwt(user, secret, Date.now(), getUserJwtExpiresSeconds(), 'wechat')
+  return signUserJwt(user, secret, Date.now(), getUserJwtExpiresSeconds(), 'interactive', 'wechat')
 }
 
 export async function issueAppJwt(
@@ -272,7 +283,7 @@ export async function issueAppJwt(
 
 export async function issueModelRunJwt(user: Pick<UserRecord, 'id' | 'username' | 'role'>): Promise<string> {
   const secret = await getJwtSecret()
-  return signUserJwt(user, secret, Date.now(), getModelRunJwtExpiresSeconds())
+  return signUserJwt(user, secret, Date.now(), getModelRunJwtExpiresSeconds(), 'model_run')
 }
 
 export function toAuthenticatedUser(user: Pick<UserRecord, 'id' | 'username' | 'role'>): AuthenticatedUser {
@@ -309,11 +320,15 @@ export async function inspectAppUserToken(token: string): Promise<AppUserTokenIn
   }
 }
 
-export async function authenticateUserToken(token: string): Promise<AuthenticatedUser | null> {
+function isInteractiveLogin(payload: JwtPayload): boolean {
+  return payload.type === 'app_access' || payload.purpose === 'interactive'
+}
+
+export async function authenticateUserToken(token: string, interactiveOnly = false): Promise<AuthenticatedUser | null> {
   const secret = await getJwtSecret()
 
   const payload = token ? verifyUserJwt(token, secret) : null
-  if (!payload) return null
+  if (!payload || (interactiveOnly && !isInteractiveLogin(payload))) return null
 
   if (payload.type === 'app_access' && !isAppConnectionTokenActive(
     payload.app_device_code || '',
@@ -338,7 +353,7 @@ function isAccountModelApiPath(path: string | undefined): boolean {
   return path === '/api/studio/person' || !!path?.startsWith('/api/studio/person/')
     || path === '/api/studio/models/cloud-link' || !!path?.startsWith('/api/studio/models/cloud-link/')
     || path === '/api/studio/models/api-keys' || !!path?.startsWith('/api/studio/models/api-keys/')
-    || path === '/api/ekko-studio/models/v1/models' || path === '/api/ekko-studio/models/v1/responses'
+    || path === '/api/ekko-studio/models/v1/models' || !!gatewayProtocol(path || '')
 }
 
 /** Only session identifiers carry ownership; search text and file paths do not. */
@@ -386,15 +401,32 @@ export async function requireUserJwt(ctx: Context, next: Next): Promise<void> {
   if (!workerRefs.length && !personRefs.length && await handleSessionShareHttp(ctx, next)) return
 
   const secret = await getJwtSecret()
-  const token = requestToken(ctx)
+  const token = ctx.path.startsWith('/api/ekko-studio/models/') ? gatewayToken(ctx) || requestToken(ctx) : requestToken(ctx)
+  if (token.startsWith('studio_model_')) {
+    const allowed = (ctx.method === 'POST' && !!gatewayProtocol(ctx.path)) || (ctx.method === 'GET' && ctx.path === '/api/ekko-studio/models/v1/models')
+    const credential = allowed ? await authenticateInternalModelCredential(token) : null
+    const owner = credential ? findUserById(credential.userId) : null
+    if (!credential || !owner || owner.status !== 'active') { ctx.status = 401; ctx.body = { error: 'Invalid internal model credential' }; return }
+    ctx.state.user = toAuthenticatedUser(owner)
+    const requestedProfile = ctx.get('x-studio-profile')
+    const profile = (credential.sessionId ? credential.profile : requestedProfile) || credential.profile || getDefaultProfileForUser(owner.id)
+    if ((credential.sessionId && requestedProfile && requestedProfile !== profile)
+      || ((requestedProfile || credential.sessionId) && owner.role !== 'super_admin' && !userCanAccessProfile(owner.id, profile))) {
+      ctx.status = 403; ctx.body = { error: 'Profile is not available for this user' }; return
+    }
+    ctx.state.modelGateway = { userId: owner.id, profile, ...(credential.sessionId && { sessionId: credential.sessionId }) }
+    ctx.state.profile = { name: profile }
+    await next()
+    return
+  }
   if (token.startsWith(MODEL_API_KEY_PREFIX)) {
     try {
       // Keys never authenticate UI, management, proxy or WebSocket endpoints.
       if (!(ctx.method === 'GET' && ctx.path === '/api/ekko-studio/models/v1/models')
-        && !(ctx.method === 'POST' && ctx.path === '/api/ekko-studio/models/v1/responses')) {
+        && !(ctx.method === 'POST' && !!gatewayProtocol(ctx.path))) {
         throw new ModelApiError('This key only permits Model API requests.', 403)
       }
-      if (ctx.get('authorization') !== `Bearer ${token}`) throw new ModelApiError('Send the API key in the Authorization header.', 401)
+      if (gatewayToken(ctx) !== token) throw new ModelApiError('Send the API key in the Authorization header.', 401)
       const key = findModelApiKey(token)
       if (!key) throw new ModelApiError('Invalid or revoked API key.', 401)
       const user = findUserById(key.userId)
@@ -451,6 +483,7 @@ export async function requireUserJwt(ctx: Context, next: Next): Promise<void> {
       return
     }
     ctx.state.profile = { name: binding.profile }
+    ctx.state.agentRunCredential = true
     ctx.state.runMcpAuthenticated = true
     await next()
     return
@@ -495,6 +528,10 @@ export async function requireUserJwt(ctx: Context, next: Next): Promise<void> {
   }
   if (personRefs.length) ctx.state.personSession = getSession(personRefs[0])
   ctx.state.user = toAuthenticatedUser(user)
+  // Legacy access JWTs cannot distinguish a browser login from a model run.
+  ctx.state.interactiveLogin = isInteractiveLogin(payload)
+  ctx.state.legacyAccountLogin = payload.type === 'access' && payload.purpose === undefined
+  ctx.state.agentRunCredential = payload.purpose === 'model_run'
   const now = Math.floor(Date.now() / 1000)
   ctx.state.freshWeChatAuth = payload.type === 'access' && payload.auth_method === 'wechat'
     && payload.iat <= now && now - payload.iat <= 10 * 60
@@ -509,6 +546,26 @@ export async function requireSuperAdmin(ctx: Context, next: Next): Promise<void>
     return
   }
   await next()
+}
+
+export async function requireAgentAccountLogin(ctx: Context, next: Next): Promise<void> {
+  if (ctx.state.user && !ctx.state.sessionShare && !ctx.state.agentRunCredential) {
+    if (ctx.state.interactiveLogin) return next()
+    // Older browser and model credentials have the same shape. The local
+    // desktop can attest to its current session without sending its secret.
+    if (ctx.state.legacyAccountLogin && process.env.HERMES_DESKTOP === 'true' && isLoopbackRequest(ctx)) {
+      const [minute, proof] = ctx.get('x-studio-agent-login').split('.')
+      const now = Math.floor(Date.now() / 60_000)
+      if ((minute === String(now) || minute === String(now - 1)) && proof) {
+        const secret = await getToken()
+        if (secret && safeEqual(proof, sign(`studio-agent-login:${minute}:${requestToken(ctx)}`, secret))) return next()
+      }
+    }
+  }
+  ctx.status = 403
+  ctx.body = ctx.state.legacyAccountLogin
+    ? { error: 'Sign in to Studio once to update this older session, then open the agent again.', code: 'AGENT_LOGIN_LEGACY_SESSION' }
+    : { error: 'Sign in to Studio to manage shared agent accounts.', code: 'AGENT_FORBIDDEN' }
 }
 
 export async function requireAdmin(ctx: Context, next: Next): Promise<void> {

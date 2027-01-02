@@ -80,7 +80,7 @@ async function setup(page: Page, fullShell = false, widths = { agent: 480, tools
     else if (u.pathname === '/api/studio/person') {
       const session = sessions.find(s => s.id === u.searchParams.get('session_id'))
       const ownTasks = tasks.filter(t => t.session_id === session?.id)
-      json = { session: session || null, settings: { model: { profile: 'default', provider: 'fixture', model: 'test-model' }, agents: [], workspace: session?.workspace || '', timezone: 'Asia/Shanghai', maxSteps: 12, maxConcurrentTasks: 6, taskTimeoutMinutes: 60, compressionThreshold: null }, revision: 0, busy: false, history_revision: 0, can_clear: false, inherits_global_model: true, reasoning_efforts: [], compression: { enabled: false, threshold: .8, globalThreshold: .8 }, contextTokens: 16000, tasks: ownTasks, active_tasks: ownTasks, active_agent_task_count: ownTasks.length, schedules: [], memories: [], interactions: [], flows: [] }
+      json = { projects: [{id:'design',name:'设计'}], session: session || null, settings: { model: { profile: 'default', provider: 'fixture', model: 'test-model' }, agents: [], workspace: session?.workspace || '', timezone: 'Asia/Shanghai', maxSteps: 12, maxConcurrentTasks: 6, taskTimeoutMinutes: 60, compressionThreshold: null }, revision: 0, busy: false, history_revision: 0, can_clear: false, inherits_global_model: true, reasoning_efforts: [], compression: { enabled: false, threshold: .8, globalThreshold: .8 }, contextTokens: 16000, tasks: ownTasks, active_tasks: ownTasks, active_agent_task_count: ownTasks.length, schedules: [], memories: [], interactions: [], flows: [] }
     } else if (/\/person\/tasks\/[^/]+\/chat$/.test(u.pathname)) {
       const task = tasks.find(t => u.pathname.includes('/' + t.id + '/'))!
       if (request.method() === 'POST') posts.push({ path: u.pathname, body: request.postDataJSON() })
@@ -120,6 +120,72 @@ async function evidence(page: Page, name: string, data?: unknown) {
 const rects = (page: Page) => page.locator('.person-task-chat, .person-tools-panel').evaluateAll(elements => elements.map(el => {
   const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }
 }))
+
+test('keeps a Bot video clickable and playing while the reply streams and receives its saved ID', async ({ page }) => {
+  const { errors } = await setup(page)
+  const requests: string[] = []
+  await page.route('**/api/studio/files/download?**', route => {
+    requests.push(new URL(route.request().url()).searchParams.get('path')!)
+    return route.fulfill({ path: 'tests/e2e/fixtures/plugin-video.mp4', contentType: 'video/mp4' })
+  })
+  await page.evaluate(() => {
+    const session = (window as any).personWorkspaceFixture.chat.activeSession
+    session.messages = [{
+      id: 'live', role: 'assistant', isStreaming: true, timestamp: 1,
+      content: '# 第一版\n\n**[试玩](/game/index.html)**　｜　**[▶ 实机演示](</游戏/首版 演示.mp4>)**\n\n后续说明',
+    }]
+  })
+  const video = page.locator('.markdown-video')
+  const caption = page.getByRole('button', { name: /实机演示/ })
+  await expect(caption).toBeVisible()
+  await video.evaluate((el: HTMLVideoElement) => { el.loop = true })
+  await caption.hover()
+  await page.mouse.down()
+  await page.evaluate(() => { (window as any).personWorkspaceFixture.chat.activeSession.messages[0].content += '还在输出' })
+  await page.mouse.up()
+  await expect.poll(() => video.evaluate((el: HTMLVideoElement) => el.currentTime)).toBeGreaterThan(0)
+  await page.evaluate(() => {
+    const { chat, alignWorkspaceChangeAssistantMessage } = (window as any).personWorkspaceFixture
+    const messages = chat.activeSession.messages
+    messages[0].content += '\n\n## 完成'
+    messages[0].isStreaming = false
+    alignWorkspaceChangeAssistantMessage(messages, { assistant_message_id: '42' }, 'live')
+  })
+  await expect(page.locator('[data-message-id="42"] video')).toBeVisible()
+  await expect(video).toHaveJSProperty('paused', false)
+  expect(requests).toEqual(['/游戏/首版 演示.mp4'])
+  await caption.click()
+  await expect(video).toHaveJSProperty('paused', true)
+  expect(errors).toEqual([])
+})
+
+test('retries a failed Bot video in place and keeps a resend independent of the history player', async ({ page }) => {
+  const { errors } = await setup(page)
+  let attempts = 0
+  await page.route('**/api/studio/files/download?**', route => {
+    if (++attempts === 1) return route.fulfill({ status: 404 })
+    return route.fulfill({ path: 'tests/e2e/fixtures/plugin-video.mp4', contentType: 'video/mp4' })
+  })
+  await page.evaluate(() => {
+    const session = (window as any).personWorkspaceFixture.chat.activeSession
+    session.loadedMessageCount = 301 // Exercise the virtualized history path as well.
+    session.messages = [{ id: '1', role: 'assistant', content: '[首发](/demo.mp4)', timestamp: 1 }]
+  })
+  const history = page.locator('#message-1 video')
+  await page.getByRole('button', { name: /首发.*重试/ }).click()
+  await expect.poll(() => history.evaluate((el: HTMLVideoElement) => el.currentTime)).toBeGreaterThan(0)
+  await expect(page.locator('.markdown-video-retry')).toBeHidden()
+  expect(attempts).toBe(2)
+  await history.evaluate((el: HTMLVideoElement) => el.pause())
+  await page.evaluate(() => {
+    const session = (window as any).personWorkspaceFixture.chat.activeSession
+    session.messages.push({ id: '2', role: 'assistant', content: '[重发](/demo.mp4)', timestamp: 2 })
+  })
+  await page.getByRole('button', { name: '重发' }).click()
+  await expect.poll(() => page.locator('#message-2 video').evaluate((el: HTMLVideoElement) => el.currentTime)).toBeGreaterThan(0)
+  await expect(history).toHaveJSProperty('paused', true)
+  expect(errors).toEqual([])
+})
 
 test('retains panel elements, geometry and browser tab across Agent and Bot switches; restores each Bot selection', async ({ page }) => {
   await page.setViewportSize({ width: 2048, height: 1152 })
@@ -227,6 +293,163 @@ test('does not treat a failed or stale Bot snapshot as confirmation of no tasks'
   expect(state.errors).toEqual([])
 })
 
+test('collapses Bot projects independently and restores the sidebar preference after reload', async ({ page }) => {
+  const { sessions } = await setup(page)
+  const rows = [
+    { title: '产品助手', project_id: 'portal', project_name: '客户门户', bot_type: 'xiaohe' },
+    { title: '接口助手', project_id: 'portal', project_name: '客户门户', bot_type: 'zhezhe' },
+    { title: '设计助手', project_id: 'website', project_name: '官网改版', bot_type: 'yingying' },
+    { title: '日常助手', project_id: null, project_name: null, bot_type: 'xingxing' },
+  ]
+  rows.forEach((row, i) => Object.assign(sessions[i], row, { last_active: 100 - i }))
+  await page.reload()
+  const sidebar = page.locator('.person-sidebar')
+  const group = (name: string) => sidebar.getByRole('button', { name, exact: true })
+  const row = (title: string) => sidebar.locator('.session-item').filter({ hasText: title })
+  await expect(group('未归属')).toHaveAttribute('aria-expanded', 'true')
+  await group('客户门户').press('Enter')
+  await expect(row('产品助手')).toBeHidden()
+  await expect(row('接口助手')).toBeHidden()
+  await expect(page.locator('.person-title')).toHaveText('产品助手')
+  await expect(row('日常助手')).toBeVisible()
+  await group('客户门户').press('Space')
+  await expect(row('接口助手')).toBeVisible()
+  await group('官网改版').click()
+  await page.reload()
+  await expect(group('官网改版')).toHaveAttribute('aria-expanded', 'false')
+  await expect(row('设计助手')).toBeHidden()
+  await expect(row('接口助手')).toBeVisible()
+  await evidence(page, 'bot-projects-collapsed')
+  await group('未归属').click()
+  await expect(row('日常助手')).toBeHidden()
+  await group('未归属').click()
+  await row('日常助手').click()
+  await expect(page.locator('.person-title')).toHaveText('日常助手')
+})
+
+test('moves a Bot from its context menu and expands the destination project', async ({ page }) => {
+  const { sessions } = await setup(page)
+  Object.assign(sessions[1], { project_id: 'design', project_name: '设计' })
+  await page.reload()
+  const sidebar = page.locator('.person-sidebar')
+  const destination = sidebar.getByRole('button', { name: '设计', exact: true })
+  await destination.click()
+  await expect(destination).toHaveAttribute('aria-expanded', 'false')
+  const writes: unknown[] = []
+  await page.route('**/person/conversations/person-main-a/project', route => {
+    expect(route.request().method()).toBe('PUT')
+    const body = route.request().postDataJSON()
+    writes.push(body)
+    Object.assign(sessions[0], { project_id: body.project_id, project_name: '设计' })
+    return route.fulfill({ json: sessions[0] })
+  })
+  const row = sidebar.locator('.session-item').filter({ hasText: '日常助手' })
+  await row.click({ button: 'right' })
+  await page.getByText('移动到项目…', { exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('radio', { name: '未归属' })).toBeChecked()
+  await dialog.getByText('设计', { exact: true }).click()
+  await expect(dialog.getByText(/历史对话/)).toBeVisible()
+  await dialog.getByRole('button', { name: '移动到「设计」' }).click()
+  await expect(dialog).toBeHidden()
+  await expect(destination).toHaveAttribute('aria-expanded', 'true')
+  expect(writes).toEqual([{ project_id: 'design', expected_project_id: null }])
+  await destination.click()
+  await expect(row).toBeHidden()
+})
+
+test('deletes all project Bots after confirmation and selects a surviving conversation', async ({ page }) => {
+  const { sessions } = await setup(page)
+  const projects = [{ id: 'design', name: '设计' }]
+  Object.assign(sessions[1], { project_id: 'design', project_name: '设计' })
+  let blockDelete = true
+  await page.route(url => url.pathname === '/api/studio/person/conversations', route => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    return route.fulfill({ json: { sessions, next_offset: null, projects, project_delete_mode: 'cascade' } })
+  })
+  await page.route('**/api/studio/person/projects', route => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    const created = { id: 'empty-proj', name: route.request().postDataJSON().name }
+    projects.push(created)
+    return route.fulfill({ json: created })
+  })
+  await page.route('**/api/studio/person/projects/*', route => {
+    const id = decodeURIComponent(new URL(route.request().url()).pathname.split('/').pop()!)
+    if (route.request().method() === 'PUT') {
+      const name = route.request().postDataJSON().name
+      if (projects.some(p => p.id !== id && p.name.toLowerCase() === name.toLowerCase())) {
+        return route.fulfill({ status: 409, json: { code: 'PERSON_PROJECT_NAME_EXISTS', error: 'A project with this name already exists' } })
+      }
+      const target = projects.find(p => p.id === id)!
+      target.name = name
+      for (const s of sessions) if (s.project_id === id) s.project_name = name
+      return route.fulfill({ json: target })
+    }
+    if (route.request().method() === 'DELETE') {
+      expect(route.request().postDataJSON()).toEqual({ delete_bots: true })
+      if (blockDelete) {
+        blockDelete = false
+        return route.fulfill({ status: 409, json: { error: 'Finish or stop active Bot work before deleting this project' } })
+      }
+      const idx = projects.findIndex(p => p.id === id)
+      if (idx >= 0) projects.splice(idx, 1)
+      const deleted = sessions.filter(s => s.project_id === id)
+      for (const bot of deleted) sessions.splice(sessions.indexOf(bot), 1)
+      return route.fulfill({ json: { deleted: true, id, deleted_session_ids: deleted.map(s => s.id), deleted_tasks: 1 } })
+    }
+    return route.fallback()
+  })
+  await page.reload()
+  const sidebar = page.locator('.person-sidebar')
+  await expect(page.locator('.person-compose')).toBeVisible()
+  await sidebar.getByRole('button', { name: '会话列表操作' }).click()
+  await expect(page.getByText('新建项目', { exact: true })).toBeVisible()
+  await page.waitForTimeout(150)
+  await evidence(page, 'studio-list-more-menu')
+  await page.getByText('新建项目', { exact: true }).click()
+  const createDialog = page.getByRole('dialog')
+  await createDialog.getByRole('textbox', { name: '项目名称' }).fill('临时项目')
+  await createDialog.getByRole('button', { name: '创建', exact: true }).click()
+  await expect(createDialog).toBeHidden()
+  await expect(sidebar.getByRole('button', { name: '临时项目', exact: true })).toBeVisible()
+
+  const emptyRow = sidebar.locator('.person-project-row').filter({ hasText: '临时项目' })
+  await sidebar.getByRole('button', { name: '未归属', exact: true }).click()
+  await emptyRow.locator('.person-project-menu-button').click()
+  await expect(page.getByText('重命名项目', { exact: true })).toBeVisible()
+  await page.waitForTimeout(150)
+  await evidence(page, 'studio-project-menu')
+  await page.getByText('重命名项目', { exact: true }).click()
+  const renameDialog = page.getByRole('dialog')
+  await renameDialog.getByRole('textbox', { name: '项目名称' }).fill('设计')
+  await renameDialog.getByRole('button', { name: '确定', exact: true }).click()
+  await expect(renameDialog.getByText('已存在同名项目。')).toBeVisible()
+  await renameDialog.getByRole('textbox', { name: '项目名称' }).fill('研发项目')
+  await renameDialog.getByRole('button', { name: '确定', exact: true }).click()
+  await expect(renameDialog).toBeHidden()
+  await expect(sidebar.getByRole('button', { name: '研发项目', exact: true })).toBeVisible()
+
+  const designRow = sidebar.locator('.person-project-row').filter({ hasText: '设计' })
+  await sidebar.locator('.session-item').filter({ hasText: '研发 Bot' }).click()
+  await expect(page.locator('.person-title')).toHaveText('研发 Bot')
+  await designRow.locator('.person-project-menu-button').click()
+  await page.getByText('删除项目', { exact: true }).click()
+  const deleteDialog = page.getByRole('dialog')
+  await expect(deleteDialog.getByText(/确定删除「设计」吗？.*所有 Bot.*任务.*记忆.*无法恢复/)).toBeVisible()
+  await page.waitForTimeout(200)
+  await evidence(page, 'studio-project-delete-modal')
+  await deleteDialog.getByRole('button', { name: '删除', exact: true }).click()
+  await expect(deleteDialog.getByText(/请先完成或停止该项目中正在进行的 Bot 工作/)).toBeVisible()
+  await expect(page.locator('.person-title')).toHaveText('研发 Bot')
+  await deleteDialog.getByRole('button', { name: '删除', exact: true }).click()
+  await expect(deleteDialog).toBeHidden()
+  await expect(sidebar.getByRole('button', { name: '设计', exact: true })).toHaveCount(0)
+  await expect(sidebar.locator('.session-item').filter({ hasText: '研发 Bot' })).toHaveCount(0)
+  await expect(page.locator('.person-title')).toHaveText('日常助手')
+  await expect(sidebar.getByRole('button', { name: '未归属', exact: true })).toHaveAttribute('aria-expanded', 'false')
+  await expect(sidebar.getByRole('button', { name: '研发项目', exact: true })).toBeVisible()
+})
+
 test('pins Person conversations ahead of newer unpinned conversations and persists the pin state', async ({ page }) => {
   const state = await setup(page, true)
   state.sessions[0].title = 'Older Bot'
@@ -284,7 +507,7 @@ test('rejects late Agent reads, refreshes files and sends only to the current Ag
   await tools(page)
   await expect(page.locator('.person-tools-panel')).toContainText('a2-only.txt')
   await page.locator('.person-task-chat textarea').fill('只发送给当前 Agent')
-  await page.locator('.person-task-chat').getByRole('button', { name: 'Send', exact: true }).click()
+  await page.locator('.person-task-chat').getByRole('button', { name: '发送', exact: true }).click()
   await expect.poll(() => state.posts.length).toBe(1)
   expect(state.posts[0].path).toContain('/tasks/a2/chat')
   await chooseTask(page, state.tasks[0].title)

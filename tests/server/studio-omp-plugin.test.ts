@@ -1,17 +1,21 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdtemp, rm, mkdir, cp, chmod, readFile, writeFile, access } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 import { PluginManager } from '../../packages/server/src/modules/studio/services/plugins/manager'
 import { createServer } from 'node:http'
 
+describe.skipIf(!process.env.STUDIO_TEST_OMP_DIR)('independent OMP plugin integration', () => {
 const cleanup: Array<() => Promise<void>> = [], who = { userId: 1, profile: 'work' }
-afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close(); vi.unstubAllGlobals() })
+afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close(); vi.unstubAllGlobals(); vi.unstubAllEnvs() })
 async function setup(executable?: string) {
   const home = await mkdtemp(join(tmpdir(), 'studio-omp-')); cleanup.push(() => rm(home, { recursive: true, force: true }))
+  vi.stubEnv('PI_CODING_AGENT_DIR', join(home, 'native'))
+  vi.stubEnv('OMP_PROFILE', '')
+  vi.stubEnv('PI_PROFILE', '')
   if (!executable) { executable = join(home, 'omp'); await cp(resolve('tests/fixtures/omp-rpc.mjs'), executable); await chmod(executable, 0o700) }
   const manager = new PluginManager(home, { authorize() {}, api: async () => null, emit() {}, log() {} }); cleanup.push(() => manager.close())
-  await manager.install(who, 'builtin:omp', 0); await manager.update(who, 'omp', manager.store.read().revision, { enabled: true })
+  await manager.install(who, resolve(process.env.STUDIO_TEST_OMP_DIR!), 0); await manager.update(who, 'omp', manager.store.read().revision, { enabled: true })
   const runtime = manager.runtime(who, 'omp'), agent = manager.registeredAgents()[0]
   const settings = { executable, defaultModel: 'custom/test-model', models: { providers: { custom: { api: 'openai-completions', baseUrl: 'http://127.0.0.1:19999/v1', apiKey: 'private-key', models: [{ id: 'test-model', name: 'Test', input: ['text', 'image'], contextWindow: 64000, maxTokens: 8192 }] } } }, config: {} }
   await runtime.invoke('rpc', 'save-settings', settings, who)
@@ -110,6 +114,48 @@ it('removes scoped credentials if an attachment fails before engine startup', as
   await expect(readFile(join(f.input.paths.runtimeDir, 'turns/run-1/models.yml'))).rejects.toMatchObject({ code: 'ENOENT' })
 })
 
+it.skipIf(!process.env.STUDIO_TEST_OMP_BINARY).each(['ask', 'full_access'] as const)('delivers a user aside after the OMP tool batch inside the same prompt (%s)', async permissionMode => {
+  const f = await setup(process.env.STUDIO_TEST_OMP_BINARY)
+  const file = join(f.input.paths.workspaceDir, 'batch.txt')
+  await writeFile(file, 'tool completed')
+  const requests: any[] = [], receipt = vi.fn(), release = vi.fn()
+  const server = createServer(async (request, response) => {
+    let raw = ''
+    for await (const chunk of request) raw += chunk
+    // Recent OMP versions probe provider capabilities before the user turn.
+    if (!raw || raw.includes('What is 17 times 23?')) { response.writeHead(404); response.end(); return }
+    requests.push(JSON.parse(raw).messages)
+    response.setHeader('Content-Type', 'text/event-stream')
+    const first = requests.length === 1
+    const delta = first ? { tool_calls: [{ index: 0, id: 'read-id', type: 'function',
+      function: { name: 'read', arguments: JSON.stringify({ path: file }) } }] } : { content: 'done' }
+    for (const [data, finish] of [[{ role: 'assistant', ...delta }, null], [{}, first ? 'tool_calls' : 'stop']]) {
+      response.write('data: ' + JSON.stringify({ id: 'fixture-' + requests.length, object: 'chat.completion.chunk', model: 'test-model',
+        choices: [{ index: 0, delta: data, finish_reason: finish }] }) + '\n\n')
+    }
+    response.end('data: [DONE]\n\n')
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  cleanup.push(() => new Promise<void>(resolve => server.close(() => resolve())))
+  f.settings.models.providers.custom.baseUrl = `http://127.0.0.1:${(server.address() as any).port}/v1`
+  await f.runtime.invoke('rpc', 'save-settings', f.settings, who)
+  // Identical text still needs a receipt for the second user message.
+  const extra = permissionMode === 'ask' ? 'hello' : 'extra instruction 318'
+  const registerSteering = vi.fn((send: any) => {
+    send(extra, (status: string) => receipt(status, f.events.some(event => event.type === 'tool.completed')))
+    return release
+  })
+  await f.agent.execute({ ...f.input, permissionMode, queueInsertion: { registerToolBoundary: () => () => false, registerSteering } })
+  expect(registerSteering).toHaveBeenCalledOnce()
+  expect(receipt.mock.calls).toEqual([['injected', true]])
+  expect(release).toHaveBeenCalledOnce()
+  expect(requests).toHaveLength(2)
+  expect(JSON.stringify(requests[0])).not.toContain('extra instruction 318')
+  expect(JSON.stringify(requests[1])).toContain('tool completed')
+  expect(JSON.stringify(requests[1]).split(extra).length - JSON.stringify(requests[0]).split(extra).length).toBe(1)
+  expect(f.events.some(event => event.type === 'tool.completed')).toBe(true)
+}, 60000)
+
 it.skipIf(!process.env.STUDIO_TEST_OMP_BINARY)('runs the real OMP binary with a model stream, image/file tools and native session resume', async () => {
   const f = await setup(process.env.STUDIO_TEST_OMP_BINARY)
   const file = join(f.input.paths.workspaceDir, 'proof.txt')
@@ -118,6 +164,8 @@ it.skipIf(!process.env.STUDIO_TEST_OMP_BINARY)('runs the real OMP binary with a 
   const authorization: Array<string | undefined> = []
   const upstream = createServer(async (request, response) => {
     let raw = ''; for await (const chunk of request) raw += chunk
+    // Recent OMP versions probe provider capabilities before the user turn.
+    if (!raw || raw.includes('What is 17 times 23?')) { response.writeHead(404); response.end(); return }
     const body = JSON.parse(raw); calls.push(body)
     authorization.push(request.headers.authorization)
     response.setHeader('Content-Type', 'text/event-stream')
@@ -154,3 +202,4 @@ it.skipIf(!process.env.STUDIO_TEST_OMP_BINARY)('runs the real OMP binary with a 
   expect(authorization[3]).toBe('Bearer scoped-fixture-token')
   expect(authorization.slice(0, 3)).toEqual(Array(3).fill('Bearer private-key'))
 }, 60000)
+})

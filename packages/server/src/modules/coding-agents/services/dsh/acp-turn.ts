@@ -1,3 +1,4 @@
+import { offerAcpSteering, type OfferSteering } from '../../../studio/contracts/agents/acp-steering'
 import type { ChildProcess } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { StringDecoder } from 'node:string_decoder'
@@ -27,11 +28,13 @@ export class DshAcpTurn {
   private committed = new Map<string, StreamedText>()
 
   constructor(private child: ChildProcess, private callbacks: {
+    offerSteering?: OfferSteering
     update(update: any): void
     session(id: string): void
     config(options: any[]): void
     usage?(event: any): void
     permissionRequired?: boolean
+    requestPermission?: (request: { toolCall?: any; options: any[] }) => Promise<string | null>
   }) {
     child.stdout?.on('data', (chunk: Buffer) => {
       try {
@@ -95,9 +98,25 @@ export class DshAcpTurn {
       } else if (message.method === DSH_STREAM_METHOD && message.params?.sessionId === this.sessionId) {
         this.receiveStream(message.params.frame)
       } else if (message.id !== undefined) {
-        if (message.method === 'session/request_permission' && message.params?.sessionId === this.sessionId) {
-          const kind = this.callbacks.permissionRequired ? 'reject_once' : 'allow_once'
-          const option = message.params.options?.find((entry: any) => entry.kind === kind)
+        if (message.method === 'session/request_permission' && this.sessionId && message.params?.sessionId === this.sessionId) {
+          const options = Array.isArray(message.params.options) ? message.params.options : []
+          if (this.callbacks.requestPermission) {
+            const requestId = message.id
+            void this.callbacks.requestPermission({ toolCall: message.params.toolCall, options })
+              .then(optionId => {
+                if (this.closed) return
+                const valid = typeof optionId === 'string' && options.some((entry: any) => entry?.optionId === optionId)
+                this.write({ id: requestId, result: { outcome: valid ? { outcome: 'selected', optionId } : { outcome: 'cancelled' } } })
+              })
+              .catch(() => {
+                if (!this.closed) this.write({ id: requestId, result: { outcome: { outcome: 'cancelled' } } })
+              })
+            return
+          }
+          const preferredKinds = this.callbacks.permissionRequired
+            ? ['reject_once', 'reject_always']
+            : ['allow_once', 'allow_always']
+          const option = preferredKinds.map(kind => options.find((entry: any) => entry?.kind === kind)).find(Boolean)
           this.write({ id: message.id, result: { outcome: option
             ? { outcome: 'selected', optionId: option.optionId }
             : { outcome: 'cancelled' } } })
@@ -109,7 +128,7 @@ export class DshAcpTurn {
     if (!pending) return
     this.pending.delete(message.id)
     if (pending.timer) clearTimeout(pending.timer)
-    if (message.error) pending.reject(new Error(`DSH ACP: ${message.error.message || 'request failed'}`))
+    if (message.error) pending.reject(Object.assign(new Error(`DSH ACP: ${message.error.message || 'request failed'}`), { code: message.error.code }))
     else pending.resolve(message.result)
   }
 
@@ -174,8 +193,21 @@ export class DshAcpTurn {
     this.callbacks.session(this.sessionId)
     let options = session.configOptions || []
     if (input.modelValue) {
+      let resolvedModelValue = input.modelValue
+      if (!resolvedModelValue.startsWith('[')) {
+        const modelOptions: any[] = options.find((option: any) => option.id === 'model')?.options || []
+        const flat = modelOptions.flatMap((entry: any) => Array.isArray(entry?.options) ? entry.options : [entry])
+        const matched = flat.find((entry: any) => {
+          if (entry?.value === resolvedModelValue) return true
+          try {
+            const parsed = JSON.parse(String(entry?.value || ''))
+            return Array.isArray(parsed) && parsed[1] === resolvedModelValue
+          } catch { return false }
+        })
+        if (typeof matched?.value === 'string' && matched.value) resolvedModelValue = matched.value
+      }
       const configured = await this.request('session/set_config_option', {
-        sessionId: this.sessionId, configId: 'model', value: input.modelValue,
+        sessionId: this.sessionId, configId: 'model', value: resolvedModelValue,
       })
       options = configured.configOptions || options
     }
@@ -191,7 +223,10 @@ export class DshAcpTurn {
     for (const image of input.images) prompt.push({
       type: 'image', mimeType: image.mediaType || 'image/png', data: readFileSync(image.path).toString('base64'),
     })
-    const result = await this.request('session/prompt', { sessionId: this.sessionId, prompt }, 0)
+    const active = this.request('session/prompt', { sessionId: this.sessionId, prompt }, 0)
+    const release = offerAcpSteering(initialized, this.sessionId,
+      (method, params) => this.request(method, params, 0), this.callbacks.offerSteering)
+    const result = await active.finally(() => release?.())
     // Explicit close flushes persistence before EOF; the manager owns exit escalation.
     await this.request('session/close', { sessionId: this.sessionId }, 10_000)
     this.child.stdin?.end()

@@ -1,12 +1,13 @@
 import { test, expect } from '@playwright/test'
 import { resolve } from 'node:path'
+import { mockSavedNavigation } from './fixtures/navigation-settings'
 
-test('manages a plugin and runs an isolated frontend through authenticated API and RPC', async ({ page }, testInfo) => {
+test('manages a plugin and runs a trusted same-origin frontend through authenticated API and RPC', async ({ page }, testInfo) => {
   let revision = 0, installed = false, enabled = false, version = '1.0.0', previousVersion: string | undefined
   let config: Record<string, unknown> = { title: 'My notes' }
   const calls: any[] = [], stored = new Map<string, unknown>()
   let notified = false
-  const plugin = () => ({ manifest: { id: 'notes', name: 'Notebook', version, apiVersion: 1, client: 'client.mjs', server: 'server.mjs', capabilities: ['ui', 'api.read', 'api.write', 'tools', 'storage.client'],
+  const plugin = () => ({ manifest: { id: 'notes', name: 'Notebook', version, apiVersion: 1, client: 'client.mjs', server: 'server.mjs', permissions: ['ui', 'api.read', 'api.write', 'tools', 'storage.client'],
     views: [{ id: 'home', title: 'Notebook', slot: 'page' }], navigation: { main: [{ viewId: 'home', icon: 'book' }] }, configSchema: { type: 'object', properties: { title: { type: 'string', title: 'Notebook title' }, token: { type: 'string', secret: true, title: 'Token' }, items: { type: 'array', title: 'Items', items: { type: 'string' } } } } },
     source: '/tmp/notes', installedAt: 0, enabled, status: enabled ? 'active' : 'disabled', previousVersion, config, tools: [], commands: [], actions: [] })
   await page.route(url => url.pathname.startsWith('/api/'), async route => {
@@ -15,14 +16,14 @@ test('manages a plugin and runs an isolated frontend through authenticated API a
     if (!url.pathname.startsWith('/api/studio/plugins')) return route.fulfill({ json: {} })
     calls.push({ path: url.pathname, method: req.method(), body, profile: req.headers()['x-hermes-profile'], token: req.headers().authorization })
     if (url.pathname.endsWith('/client')) return route.fulfill({ json: { source: `export async function mount(root,ctx){
-      let isolated=false;try{parent.localStorage.getItem('hermes_api_key')}catch{isolated=true}
-      const store=ctx.storage.namespace('projects').namespace('demo');
+      const hostAccess=parent.document.querySelector('.plugin-workspace')!==null && parent.localStorage.getItem('hermes_api_key')!==null;
+      const store=ctx.state.plugin.namespace('projects').namespace('demo');
       await store.set('note', 'from browser'); const stored=await store.get('note'); const keys=await store.keys(); await store.delete('note'); const missing=await store.get('note');
-      const data=await ctx.api.studio.sessions.list(); root.textContent='sessions='+data.sessions.length+' isolated='+isolated+' profile='+ctx.identity.profile+' storage='+stored+' keys='+keys.join(',')+' missing='+(missing===undefined);
+      const data=await ctx.host.sessions.list(); root.textContent='sessions='+data.sessions.length+' hostAccess='+hostAccess+' profile='+ctx.identity.profile+' storage='+stored+' keys='+keys.join(',')+' missing='+(missing===undefined);
       let eventCount=0;const onRun=()=>{eventCount++;root.dataset.runEvents=String(eventCount)};ctx.events.on('chat.*',onRun);ctx.events.on('chat.run.started',onRun);
-      const controls=document.createElement('button');controls.textContent='Run SDK controls';controls.onclick=async()=>{await ctx.api.studio.sessions.create({title:'SDK'});await ctx.api.studio.sessions.run('s1','hello');await ctx.api.studio.sessions.stop('s1');await ctx.api.studio.groupChats.send('room','hello');await ctx.api.studio.groupChats.stop('room','Writer');await ctx.api.studio.workflows.stop('flow','run');root.dataset.controls='done'};root.append(controls);
-      const button=document.createElement('button');button.textContent='Save note';button.onclick=async()=>{ const value=await ctx.rpc('save',{text:'hello'});root.append(document.createTextNode(' saved='+value)) };root.append(button);
-      ctx.onDispose(()=>{root.textContent='disposed'})
+      const controls=document.createElement('button');controls.textContent='Run SDK controls';controls.onclick=async()=>{await ctx.host.sessions.create({title:'SDK'});await ctx.host.sessions.run('s1','hello');await ctx.host.sessions.stop('s1');await ctx.host.groupChats.send('room','hello');await ctx.host.groupChats.stop('room','Writer');await ctx.host.workflows.stop('flow','run');root.dataset.controls='done'};root.append(controls);
+      const button=document.createElement('button');button.textContent='Save note';button.onclick=async()=>{ const value=await ctx.rpc.call('save',{text:'hello'});root.append(document.createTextNode(' saved='+value)) };root.append(button);
+      ctx.lifecycle.add(()=>{root.textContent='disposed'})
     }` } })
     if (url.pathname.endsWith('/storage')) {
       expect(body.namespace).toEqual(['projects', 'demo'])
@@ -48,22 +49,31 @@ test('manages a plugin and runs an isolated frontend through authenticated API a
   })
   const entry = '/@fs/' + resolve('tests/e2e/fixtures/studio-plugins.ts').replaceAll('\\', '/').replace(/^\//, '')
   await page.route('**/__studio_plugins__', route => route.fulfill({ contentType: 'text/html', body: `<div id="app"></div><script type="module" src="${entry}"></script>` }))
+  await mockSavedNavigation(page, [])
   await page.goto('/__studio_plugins__')
   await expect(page.getByText('尚未安装 Studio 插件')).toBeVisible()
   await page.getByRole('button', { name: '安装插件', exact: true }).click()
   const install = page.getByRole('button', { name: '安装', exact: true })
   await expect(install).toBeDisabled()
-  await page.getByRole('textbox', { name: '绝对目录、package@version 或 github:owner/repo#commit' }).fill('/tmp/notes')
+  await page.locator('.plugin-install-modal').getByRole('textbox').fill('/tmp/notes')
   await page.getByRole('checkbox').check(); await install.click()
   await page.getByRole('button', { name: '启用', exact: true }).click()
+  await page.locator('.n-dialog').getByRole('button', { name: '启用', exact: true }).click()
   await expect(page.locator('.plugin-card')).toHaveCount(1)
   await expect(page.locator('iframe')).toHaveCount(0)
+  await expect(page.locator('.studio-navigation-rail').getByRole('link', { name: 'Notebook', exact: true })).toHaveCount(0)
+  await page.locator('.page-sidebar-account-btn').click()
+  await page.getByRole('button', { name: '导航栏设置', exact: true }).click()
+  const navigation = page.locator('.navigation-settings-modal')
+  await navigation.getByRole('button', { name: '添加Notebook', exact: true }).click()
+  await expect(navigation.locator('.navigation-settings-footer')).toContainText('所有更改已保存')
+  await page.keyboard.press('Escape')
   await expect(page.locator('.studio-navigation-rail').getByRole('link', { name: 'Notebook', exact: true })).toBeVisible()
   await page.getByRole('button', { name: '打开', exact: true }).click()
   const frame = page.frameLocator('iframe')
-  await expect(frame.locator('#root')).toContainText('sessions=1 isolated=true profile=default storage=from browser keys=note missing=true')
-  // Exercise the frame's real button handler without depending on pointer routing into its sandbox.
-  await frame.getByRole('button', { name: 'Save note' }).press('Enter')
+  await expect(frame.locator('#root')).toContainText('sessions=1 hostAccess=true profile=default storage=from browser keys=note missing=true')
+  await expect(page.locator('iframe')).not.toHaveAttribute('sandbox')
+  await frame.getByRole('button', { name: 'Save note' }).click()
   await expect(frame.locator('#root')).toContainText('saved=hello')
   await expect(frame.locator('#root')).toHaveAttribute('data-run-events', '1')
   await frame.getByRole('button', { name: 'Run SDK controls' }).press('Enter')
@@ -111,7 +121,7 @@ test('manages a plugin and runs an isolated frontend through authenticated API a
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.getByRole('button', { name: '禁用', exact: true }).click()
   await expect(page.locator('iframe')).toHaveCount(0)
-  await expect(page.locator('.studio-navigation-rail__plugins a')).toHaveCount(0)
+  await expect(page.locator('.studio-navigation-rail__plugin')).toHaveCount(0)
   await page.getByRole('dialog').getByRole('button', { name: '卸载', exact: true }).click()
   await page.getByRole('button', { name: '确定', exact: true }).click()
   await expect(page.getByText('尚未安装 Studio 插件')).toBeVisible()

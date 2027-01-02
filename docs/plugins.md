@@ -1,58 +1,44 @@
 # Studio 插件与 ctx SDK
 
+当前为 SDK v1，清单使用 apiVersion: 1 和 permissions，Agent 使用 agentApiVersion: 1 和 features。
+逐字段契约见 [字段手册](../packages/plugin-sdk/docs/FIELD_REFERENCE.md)，
+业务输入与返回见 [宿主业务参数](../packages/plugin-sdk/docs/HOST_API.md)，两者随独立项目一起创建。
+模块规范见 [SDK 架构](../packages/plugin-sdk/docs/ARCHITECTURE.md)，全部上下文及 CDP 用法见 [能力指南](../packages/plugin-sdk/docs/STUDIO_CTX.md)。
+
+宿主业务按 models、agents、sessions、bots、groupChats、workflows、files、browser 八个模块开放。
+单聊和 BOT 通过 `host.sessions.connect` / `host.bots.connect` 复用核心聊天实时协议，
+保留流式文本、工具、排队、审批、澄清与恢复快照；页面通过宿主 Socket 桥接，不使用业务观察事件轮询代替实时会话。
+已安装清单不满足当前契约时显示失败并允许更新/卸载，插件中心仍可正常访问。
+
 Studio 插件用于定制工作台页面、设置页面、独立工作区、Agent 运行时、工具、命令和自动化动作。
 插件中心在主导航中开放，位于自定义插件业务入口之前、API Key 之前。插件页面与其他 Studio 页面复用固定页头。
 插件中心与 Hermes、DSH 各自的原生插件管理分开。插件安装、启用、配置和运行实例属于整个 Studio，所有账号、Profile 和任务均可使用，无需重复安装。
 
-## 内置插件与 OMP
+## 独立插件与 OMP
 
-内置插件使用与第三方插件相同的 `plugin.json`、SDK、管理和运行通道。
-OMP 源码在独立仓库 [ekko-studio-plugin-omp](https://github.com/EKKOLearnAI/ekko-studio-plugin-omp) 维护，
-Studio 通过 `package.json` / `package-lock.json` 固定提交的包依赖引用；映射在 `plugins/builtin/packages.json`。
-源码开发从已安装依赖读取，构建复制到 `dist/plugins/builtin/<id>`，随 npm 包和桌面端分发，运行时无需联网获取插件。
-升级内置 OMP 时同步更新依赖及锁文件；调试独立仓库使用 `ekko-studio plugins link /absolute/path/ekko-studio-plugin-omp`。
-Studio 启动后以有效超级管理员身份安装缺失的内置插件，首次安装默认启用。后续随 Studio 更新插件版本，保留禁用状态和数据；用户主动卸载后不自动装回，可在插件中心使用 `builtin:omp` 重新安装。无有效管理员时等待首次登录，再在读取插件或 Agent 列表时初始化。
+Studio 不再将 OMP 列为构建依赖，不随安装包分发，也不会在启动时自动安装或升级 OMP。
+OMP 在独立仓库 [ekko-studio-plugin-omp](https://github.com/EKKOLearnAI/ekko-studio-plugin-omp) 维护和发布。
+在插件中心粘贴该仓库地址或本地插件目录，确认信任并安装、启用后，即可在 Agent 管理中使用；
+引擎安装、Skill、MCP 和模型配置由插件自己的管理页面提供，详细说明以独立仓库为准。
+调试源码使用 `ekko-studio plugins link /absolute/path/ekko-studio-plugin-omp`。
 
-当前内置 **Oh My Pi（OMP）**，Agent ID 为 `plugin:omp/omp`：
-
-1. 进入 Agent 管理，OMP 引擎未安装时直接点击“安装”；宿主查询可用版本并调用插件的安装维护方法。完成后显示版本和“检查更新”，发现新版本后可升级。
-2. 安装从 OMP 官方 GitHub Release 下载当前系统架构的独立可执行文件，校验 SHA-256 和实际版本，保存到本插件数据目录。不会修改系统 Bun、全局 CLI 或用户已有 OMP 目录。网络失败会保留原来的引擎选择。
-3. 点击“设置”打开插件自己的前端与 RPC 后端。也可填写已有 OMP 可执行文件的绝对路径；这种情况下引擎由用户维护，Studio 不替换该文件。
-4. scoped 模式直接使用 Studio 当前选择的模型和本轮代理凭证，无需在插件内重复填写模型密钥。
-5. 删除只清理受管引擎及其选择记录，保留插件、设置和会话；受管安装可以开启自动更新，自定义可执行文件不支持删除或自动更新。
-6. 全局模式在 OMP 设置页填写原生 `models.yml` 的 JSON 等价结构。配置按真实调用账号与 Profile 分区，密钥只返回遮蔽值；保留遮蔽值后保存会保持原密钥。
-
-例如“模型与凭证（JSON）”：
-
-```json
-{
-  "providers": {
-    "custom": {
-      "api": "openai-completions",
-      "baseUrl": "https://your-provider.example/v1",
-      "apiKey": "YOUR_API_KEY",
-      "models": [{ "id": "your-model", "name": "Your model", "input": ["text", "image"] }]
-    }
-  }
-}
-```
-
-默认模型可填 `custom/your-model`，也可留空后从 OMP 返回给 Studio 的模型目录选择。
-“OMP 运行设置（JSON）”使用原生 `config.yml` 结构。scoped 模式由插件将宿主注入的 `apiMode/baseUrl/token/model` 写成临时原生模型配置；默认及辅助模型角色均绑定本轮 Studio 模型。每轮结束删除临时配置，原生会话文件保留供续接。
-
-OMP 使用官方 stdio RPC：文本和推理流、原生工具事件、图片、文件路径读取、会话检查点、用量、取消、受管 MCP 和交互请求通过 SDK 接入。引擎实例及会话按宿主的用户、Profile、模式与会话隔离；私密输入不通过普通问答收集。
-实现以 OMP 18.19.0 的协议验证，自动升级下载时仍会检查目标版本与平台资源。
+历史版本已安装的 OMP 保留原有安装快照、启停状态、配置、引擎和会话数据，Agent ID 仍为 `plugin:omp/omp`。
+后续通过插件中心使用独立仓库更新同一插件；取消内置不会卸载它，也不会清理其数据。
+当前 `plugins/builtin/packages.json` 为空，不再提供 OMP 的内置安装来源。
 
 ### 开发测试夹具
 
 原来的五个演示包已移入 `tests/fixtures/plugins`，只用于开发回归，不随正式插件目录发布：`session-dashboard`、`notebook`、`activity-digest`、`tool-demo`、`custom-agent`。
-启动迁移仅卸载从当前仓库旧 `examples/plugins/<id>` 路径安装的这些演示包，保留历史数据与包文件。显式从其他目录安装的同名插件不受影响。
+演示包只作为测试夹具，产品启动不会自动安装它们。
 
 开发新插件使用 `node scripts/create-plugin.mjs /absolute/path/my-plugin my-plugin`，生成最小设置页面与 RPC 模板，不再复制演示业务。
 测试时可在插件中心安装夹具的绝对路径，再启用；本地安装复制目录，源码改动后需要重新安装，重载只执行已安装版本。
 
-插件安装支持本地目录、`package@1.2.3` 或 `github:owner/repository#完整40位提交`。
-远程安装禁止生命周期脚本，必须提供编译后的入口。版本必须是精确版本。
+插件安装支持服务端本地绝对目录、npm 精确版本（如 `package@1.2.3`、`@scope/package@1.2.3-rc.1`）或普通 GitHub 仓库链接（如 `https://github.com/owner/repository`，也可带 `.git` 或尾随 `/`）。
+粘贴 GitHub 链接后，Studio 通过 GitHub API 读取默认分支当前提交，再按完整提交安装并记录固定来源；无需手填 hash。这里选择默认分支的源码，不自动选择最新 Release/tag；插件版本以包内 `plugin.json` 为准。
+自动解析仅支持公开仓库的 HTTPS 根地址，不接受凭证、自定义端口、查询参数、片段或 `/tree/...` 等子页面。解析超时、限流、空仓库或无法访问时不会退回可变分支安装，可稍后重试或使用本地目录。仓库移动产生重定向时，请使用新的仓库地址。
+仍支持 `github:owner/repository#完整40位小写提交`，以及 `git+https://gitlab.com/team/repository.git#完整40位小写提交`、`git+https://gitee.com/team/repository.git#完整40位小写提交`；这些固定来源不需要额外查询 GitHub API。
+远程安装禁止生命周期脚本、忽略开发依赖，必须包含 `plugin.json` 和编译后的 JavaScript 入口。npm 不支持无版本包名、`latest` 或版本范围。安装仍需要超级管理员确认信任，且新装第三方插件默认禁用。
 启停、配置、升级、回滚和卸载使用版本号防止同时修改。升级激活失败会恢复旧版本。
 依赖使用 manifest 中的精确版本，启用前必须先启用依赖；禁用依赖前要禁用使用它的插件。
 卸载释放运行资源，但保留数据与历史包目录，方便恢复；它不是清除磁盘数据操作。
@@ -110,7 +96,9 @@ CLI 的 `create/link/dev` 只登记项目，不执行插件，不读取登录 to
 不会被当成已安装的市场版；需要彻底停止使用时仍可直接卸载。两项操作在卡片中明确分开。
 显式卸载后，即使此前从未安装内置版本，列表刷新或宿主重启也不会自动恢复同名内置插件。
 
-开发链接启用期间宿主每秒检查源文件，稳定两次后执行可选的 `npm run build`，再复制到新的运行目录。
+开发链接启用期间宿主每秒检查源文件，只在文件路径或内容变化并稳定两次后执行可选的 `npm run build`，再复制到新的运行目录。
+仅修改时间戳、文件属性或重复保存相同内容不会触发重建；宿主缓存内容摘要，元数据变化时才重新读取文件。
+构建期间发生的源码编辑会在后续检查中继续触发重建，不会因本次构建结束而丢失。
 没有 build 脚本的 JavaScript 模板直接加载；同版本的源码修改也会生效，无需反复提高版本号。
 后端旧实例被释放，前端通过已有插件事件重新挂载；这是整个插件的重载，不保留页面内存状态。
 嵌套模块也从新的运行目录加载，不会继续使用旧 ESM 缓存。每个开发项目保留当前和上一个运行副本。
@@ -133,7 +121,7 @@ CLI 的 `create/link/dev` 只登记项目，不执行插件，不读取登录 to
 使用 TypeScript、Vue 或 React 时，在项目内配置 build 脚本，并将清单入口指向
 `dist/server.mjs`、`dist/client.mjs` 等产物。将生成文件放在 `dist/` 或 `build/`；
 监听忽略这些目录、`node_modules`、`.git`、`coverage` 和 `.cache`，不跟随符号链接。
-开发源目录最多检查 20000 个条目；运行数据应保存在 `ctx.storage` 或 `ctx.paths.dataDir`。
+开发源目录最多检查 20000 个条目；运行数据应保存在 `ctx.state.plugin` 或 `ctx.paths.dataDir`。
 Studio 不自动安装项目的构建依赖；先在独立项目运行相应的依赖安装命令。
 
 前端可在浏览器 DevTools 的插件 iframe 中调试；后端使用 `ctx.log` 和插件详情的日志入口，
@@ -155,7 +143,7 @@ Studio 的 harness/build 检查 SDK 变化是否同时修改了架构、ctx 或�
 本地检查未提交变更，Build CI 检查整个 PR/push。检查只能确认文档随代码更新，语义准确性由审查负责。
 
 开发宿主在可选 build 前后运行插件 harness，检查字段说明、模型引用和文件完整性，失败保留当前运行版本。
-手动编辑 Markdown 不会导致拒绝加载。生成项目的 prepack 和 CI 同样运行检查与测试；旧插件保持原有行为。
+手动编辑 Markdown 不会导致拒绝加载。生成项目的 prepack 和 CI 同样运行检查与测试；插件必须满足当前契约。
 已创建项目保留创建时的 SDK 和文档，升级时一起更新。
 
 ## 插件中心与使用入口
@@ -172,14 +160,14 @@ Studio 的 harness/build 检查 SDK 变化是否同时修改了架构、ctx 或�
 
 `views[].title/icon/order` 定义页面标题、专属导航图标和排序。workspace 和 agent-settings 页面必须声明宿主命名线条 icon。
 导航项包含 `viewId`、必填 `icon`，以及可选的 `title/order`；标题默认使用目标页面标题，顺序默认 0，同序保持声明顺序。
-同一页面可以分别注册到两类全局导航，两类导航独立设置标题、图标及排序。主侧栏接受命名 icon、包内 PNG/JPEG/WebP/GIF 或 base64 图片；设置侧栏只接受命名 icon，统一颜色、尺寸和描边。
+同一页面可以分别注册到两类全局导航，两类导航独立设置标题、图标及排序。主侧栏与设置侧栏都接受命名 icon、包内 PNG/JPEG/WebP/GIF 或 base64 图片；设置入口保留插件声明的图标与名称，不替换成统一设置图标。
 命名 icon 为 `settings/skills/mcp/code/terminal/bot/folder/book/chart/grid/history/chat`；原始 SVG、远程图片和缺少 icon 的导航声明会被拒绝。
 
 `workspace.sidebar` 可指定一个不与页面 ID 重复的动态侧栏视图，调用同一个客户端入口，`ctx.slot === 'workspace-sidebar'`。
 `ctx.location.path/query` 提供页面路由，`ctx.ui.navigate()` 可切换页面或查询参数；路由变化重新挂载视图，持久化状态应存于后端。
 插件中心和业务页复用宿主固定页头，内容区独立滚动。插件不挂载到单聊 Session 列表、聊天侧边或消息下方。
 
-迁移时为需要保留的全局入口补充 navigation；旧 slot 不再隐式产生入口。保留 settings 页面与旧 Agent 设置回调无需改动运行数据。
+视图 slot 只决定页面布局；全局入口必须显式声明 navigation。Agent 设置使用专属 agent-settings 页面。
 
 例如 `/#/studio/plugins/session-dashboard/sessions` 和 `/#/studio/plugins/notebook/notes`。独立页面使用完整内容区。切换 Profile 后插件列表与导航入口不变，页面重新绑定当前调用上下文。全局禁用或卸载会移除各账号的入口与挂载实例；不存在的页面显示返回中心的提示。`ctx.ui.navigate('/studio/plugins/notebook/notes')` 可跳到其他已声明页面，实际访问仍受目标插件状态约束。
 
@@ -194,13 +182,13 @@ Studio 的 harness/build 检查 SDK 变化是否同时修改了架构、ctx 或�
 不含账号密码、查询参数或锚点。提交时校验字段并禁止重复点击，失败保留输入。
 网络中断或超时无法证明服务端没有收到，因此提示结果未确认且不自动重试。
 
-本次只接提交。云端列表、仓库数据抓取和安装来源解析在后台流程确定后接入。
+云端审核、目录和固定提交的安装更新流程见本文的 Published directory and installed-plugin updates。
 
 ### 全局安装与调用上下文
 
 全局注册表位于 Web UI 状态目录的 `plugins/global/state.json`。一个插件只激活一个后端实例，依赖检查、配置、版本并发控制和启停均为全局；定时器不会因切换账号或 Profile 重复启动。插件自身定时任务使用最近激活它的管理员默认 Profile。该身份失去权限时相应后台 API 调用会被拒绝，不影响其他合法账号调用插件。
 
-RPC、工具、聊天命令、钩子、业务事件和工作流始终使用实际调用者的账号、Profile、会话和任务上下文。宿主通过异步调用上下文绑定根 `ctx.identity / api / models / signal`，并发请求不会复用安装者权限。业务数据的共享与分区由插件开发者决定；宿主不按账号、Profile、会话或工作区自动划分插件存储。现有 Studio API 仍按实际调用者校验访问权限。
+RPC、工具、聊天命令、钩子、业务事件和工作流始终使用实际调用者的账号、Profile、会话和任务上下文。宿主通过异步调用上下文绑定 `ctx.identity / host / signal`，并发请求使用各自的调用者权限。`state.plugin` 提供插件共享存储，`state.user/profile/session/agentSession` 提供显式分区；业务数据选择哪个作用域由插件决定。现有 Studio API 仍按实际调用者校验访问权限。
 
 ## 包格式
 
@@ -227,7 +215,7 @@ RPC、工具、聊天命令、钩子、业务事件和工作流始终使用实�
   "icon": "assets/icon.png",
   "server": "dist/server.mjs",
   "client": "dist/client.mjs",
-  "capabilities": ["api.read", "api.write", "ui"],
+  "permissions": ["api.read", "api.write", "ui"],
   "views": [
     { "id": "overview", "title": "Overview", "slot": "page" },
     { "id": "rooms", "title": "Rooms", "slot": "workspace", "icon": "chat", "order": 1 },
@@ -246,7 +234,7 @@ RPC、工具、聊天命令、钩子、业务事件和工作流始终使用实�
 需要包声明 `type: module`。客户端必须是一个自包含 bundle，资源内联为 data/blob URL，
 React/Vue 等框架可一并打包。配置 JSON Schema 支持对象、数组、基础类型、必填、枚举、
 默认值、数值和长度范围，以及 `secret`。不支持的关键字会报错，不会被静默忽略。
-`secret` 字段不会传给客户端；空白配置输入保留已保存的密钥，后端仍可读取完整配置。
+`secret` 字段不会传给客户端；未提交该字段时保留已保存的密钥，显式空字符串是新值，后端仍可读取完整配置。
 
 作者和项目链接仅允许不含账号密码的 HTTP(S) 地址。图标允许包内相对路径的 PNG/JPEG/WebP/GIF
 （每个文件不超过 256 KB）或相应的 base64 data URL；安装器读取并内联，拒绝越界路径和符号链接。
@@ -265,7 +253,7 @@ TypeScript 契约位于 `packages/plugin-sdk/src/index.ts`；可将
 
 ```js
 export function apply(ctx) {
-  ctx.tools.register({
+  ctx.extensions.tools.register({
     name: 'hello', description: 'Return a greeting', readOnly: true,
     inputSchema: { type: 'object', properties: { name: { type: 'string' } }, required: ['name'] },
     async execute({ name }, run) {
@@ -279,40 +267,41 @@ export function apply(ctx) {
 | 入口 | 用途 |
 | --- | --- |
 | `ctx.plugin / identity / config / signal` | 全局包信息与配置、当前调用者身份与生命周期；启动时使用激活身份 |
-| `ctx.api.request(path, options)` | 当前用户权限下调用现有 JSON 后端接口 |
-| `ctx.api.studio.sessions / groupChats / workflows / files` | 单聊、群聊、工作流和文件操作 |
-| `ctx.models.list / respond` | 已配置模型及 Responses API；返回完整响应，使用现有用量统计 |
-| `ctx.storage` | 插件级全局 JSON 存储；`namespace(...)` 显式分区 |
-| `ctx.tools.register` | 注册跨 Agent 工具；返回 `{ok, content, data?, error?}` |
-| `ctx.agents.register` | 注册可在 Agent 管理、新建会话、群聊和工作流使用的 Agent 运行时 |
-| `ctx.commands.register` | 注册 `/插件id:命令 参数` 聊天命令 |
-| `ctx.rpc.register` | 为前端注册后端函数 |
-| `ctx.on(type, handler)` | 订阅 Studio 业务事件，支持精确名称、`chat.*`、`chat.run.*` 等前缀及 `*` |
-| `ctx.hooks.register` | 注册 Ekko 输入、上下文与工具拦截钩子 |
-| `ctx.automation.register / every` | 工作流可用动作、非重叠定时执行 |
-| `ctx.effect / onDispose` | 追踪异步资源获取与清理 |
+| `ctx.host.request(path, options)` | 当前用户权限下调用现有 JSON 后端接口 |
+| `ctx.host.sessions / groupChats / workflows / files` | 单聊、群聊、工作流和文件操作 |
+| `ctx.host.models.list / respond` | 已配置模型及 Responses API；返回完整响应，使用现有用量统计 |
+| `ctx.state.plugin` | 插件级全局 JSON 存储；`namespace(...)` 显式分区 |
+| `ctx.extensions.tools.register` | 注册跨 Agent 工具；返回 `{ok, content, data?, error?}` |
+| `ctx.extensions.agents.register` | 注册可在 Agent 管理、新建会话、群聊和工作流使用的 Agent 运行时 |
+| `ctx.extensions.commands.register` | 注册 `/插件id:命令 参数` 聊天命令 |
+| `ctx.extensions.rpc.register` | 为前端注册后端函数 |
+| `ctx.events.on(type, handler)` | 订阅 Studio 业务事件，支持精确名称、`chat.*`、`chat.run.*` 等前缀及 `*` |
+| `ctx.extensions.hooks.register` | 注册 Ekko 输入、上下文与工具拦截钩子 |
+| `ctx.extensions.compression.register` | 注册 Hermes / Ekko 普通单聊的摘要函数，随插件启用 |
+| `ctx.extensions.actions.register / ctx.scheduler.every` | 工作流可用动作、非重叠定时执行 |
+| `ctx.lifecycle.acquire / add` | 追踪异步资源获取与清理 |
 | `ctx.log` | 写入管理页可查看的最近 200 条插件日志 |
 
 注册返回 disposer；宿主会在禁用、重载、升级、卸载或启动失败时自动清理。
 定时任务由启用状态恢复，重启后从当前时间重新计时，不补跑离线期间的任务。
-插件自己创建的监听、连接和定时器必须通过 `effect` 或 `onDispose` 管理。
+插件自己创建的监听、连接和定时器必须通过 `lifecycle.acquire` 或 `lifecycle.add` 管理。
 
 工具、命令、RPC、钩子和动作收到独立的 `run` context。它带有本次会话、工作区、
 运行标识及取消信号，操作最长 120 秒；结束后 context 失效。不要缓存后继续调用。
-`ctx.storage` 与 `run.storage` 访问同一份插件级存储。根上下文的身份与 API 在每次调用中自动绑定实际调用者，异步代码也保持此绑定。
+`ctx.state.plugin` 与 `run.state.plugin` 访问同一份插件级存储。根上下文的身份与 API 在每次调用中自动绑定实际调用者，异步代码也保持此绑定。
 `run.session.get()` 读取当前会话；`run.workspace.read/write()` 使用会话工作区接口；
-`run.tools.call('插件id/工具名', args)` 调用插件工具；`run.ui.notify/emit` 向页面发事件。
+`run.tools.call('插件id/工具名', args)` 调用插件工具；`run.messages.notify/emit` 向页面发事件。
 共享记录的 read-modify-write 需要插件串行处理，Notebook 测试夹具展示了这一点。
-`ctx.paths.dataDir` 是本插件稳定的私有文件目录，升级与重载后不变，供原生引擎、配置和缓存使用；卸载保留它。优先使用 `ctx.storage` 保存普通结构化数据。
+`ctx.paths.dataDir` 是本插件稳定的私有文件目录，升级与重载后不变，供原生引擎、配置和缓存使用；卸载保留它。优先使用 `ctx.state.plugin` 保存普通结构化数据。
 
 ### 数据范围由插件决定
 
 ```js
 // 同一插件的所有账号、Profile、任务共享。
-await ctx.storage.set('announcements', [])
+await ctx.state.plugin.set('announcements', [])
 
 // 以下是开发者主动选择的分区，可以任意组合或使用项目、团队等业务维度。
-const user = run.storage.namespace('users', String(run.identity.userId))
+const user = run.state.plugin.namespace('users', String(run.identity.userId))
 const profile = user.namespace('profiles', run.identity.profile)
 await profile.set('preferences', { compact: true })
 ```
@@ -323,18 +312,18 @@ await profile.set('preferences', { compact: true })
 
 ```js
 // 不声明 storage.client：客户端只能调用开发者定义的操作。
-ctx.rpc.register('preferences', async (_input, run) => {
-  return await run.storage.namespace('users', String(run.identity.userId)).get('preferences') ?? {}
+ctx.extensions.rpc.register('preferences', async (_input, run) => {
+  return await run.state.plugin.namespace('users', String(run.identity.userId)).get('preferences') ?? {}
 })
 ```
 
-插件发出的 `run.ui.emit(type, data)` 默认发给当前账号/Profile 下匹配会话的页面；共享业务可以显式广播：
+插件发出的 `run.messages.emit(type, data)` 默认发给当前账号/Profile 下匹配会话的页面；共享业务可以显式广播：
 
 ```js
-run.ui.emit('notebook.updated', { id: note.id }, { audience: 'plugin' })
+run.messages.emit('notebook.updated', { id: note.id }, { audience: 'plugin' })
 ```
 
-`audience: 'plugin'` 让所有账号/Profile/会话中的本插件页面收到事件，数据及事件中的调用身份都会对它们可见。`run.ui.notify` 仍是调用者提示；已有 Studio 业务事件按宿主原有权限分发。
+`audience: 'plugin'` 让所有账号/Profile/会话中的本插件页面收到事件，数据及事件中的调用身份都会对它们可见。`run.messages.notify` 仍是调用者提示；已有 Studio 业务事件按宿主原有权限分发。
 
 工作便签示例选择全局共享；Activity Digest 示例自行按账号和 Profile 分区。数据位于 `plugins/global/data`，由插件 ID 和命名空间数组确定文件名。
 
@@ -344,9 +333,9 @@ run.ui.emit('notebook.updated', { id: note.id }, { audience: 'plugin' })
 
 ```js
 export async function mount(element, ctx) {
-  const result = await ctx.api.studio.sessions.list()
+  const result = await ctx.host.sessions.list()
   element.textContent = JSON.stringify(result)
-  const unsubscribe = ctx.events.on('notebook.updated', event => {
+  const unsubscribe = ctx.messages.on('notebook.updated', event => {
     element.textContent = JSON.stringify(event.data)
   })
   return unsubscribe
@@ -356,8 +345,8 @@ export async function mount(element, ctx) {
 前端可以调用已有后端接口，无需复制一套业务接口：
 
 ```js
-const result = await ctx.api.request('/api/studio/sessions', { query: { limit: 20 } })
-await ctx.rpc('append', { text: 'A note' })
+const result = await ctx.host.request('/api/studio/sessions', { query: { limit: 20 } })
+await ctx.rpc.call('append', { text: 'A note' })
 ```
 
 宿主提供认证和 Profile 绑定，插件拿不到 token。普通请求限相对 `/api/` 路径和 JSON，
@@ -367,7 +356,7 @@ await ctx.rpc('append', { text: 'A note' })
 
 ### 会话、群聊与工作流操作
 
-前后端使用同一份 `ctx.api.studio` SDK；写操作需要 `api.write`，读操作需要 `api.read`。
+前后端使用同一份 `ctx.host` SDK；写操作需要 `api.write`，读操作需要 `api.read`。
 返回值保留对应 HTTP 接口的 JSON 结构，不自动解包。
 
 | 命名空间 | 方法 |
@@ -380,19 +369,19 @@ await ctx.rpc('append', { text: 'A note' })
 
 ```js
 // 创建空会话不会发起模型调用；默认 Agent 为 ekko-agent。
-const { session } = await ctx.api.studio.sessions.create({ title: '每日摘要' })
-const accepted = await ctx.api.studio.sessions.run(session.id, '整理今日进展', {
+const { session } = await ctx.host.sessions.create({ title: '每日摘要' })
+const accepted = await ctx.host.sessions.run(session.id, '整理今日进展', {
   provider: 'custom:my-provider', model: 'my-model', apiMode: 'chat_completions'
 })
 // accepted.status 为 running 或 queued；后续通过事件或会话历史获取结果。
-await ctx.api.studio.sessions.stop(session.id)
+await ctx.host.sessions.stop(session.id)
 
-const { room } = await ctx.api.studio.groupChats.create({ name: '写作组', inviteCode: 'writing-team' })
-await ctx.api.studio.groupChats.send(room.id, '请开始整理')
+const { room } = await ctx.host.groupChats.create({ name: '写作组', inviteCode: 'writing-team' })
+await ctx.host.groupChats.send(room.id, '请开始整理')
 // 按群内 Agent 名称中断，沿用群聊界面的中断权限。
-await ctx.api.studio.groupChats.stop(room.id, 'Writer')
+await ctx.host.groupChats.stop(room.id, 'Writer')
 
-const { workflow } = await ctx.api.studio.workflows.create({ name: '每日整理', nodes: [], edges: [] })
+const { workflow } = await ctx.host.workflows.create({ name: '每日整理', nodes: [], edges: [] })
 // 配好节点与边后调用 run；运行记录可用 runs/getRun 查询，stop 需要该次 runId。
 ```
 
@@ -404,7 +393,7 @@ Ekko/Coding Agent 首次运行需提供完整的 `provider/model/apiMode`；后�
 
 ### 可订阅事件
 
-后端使用 `ctx.on(pattern, (event, run) => ...)`，前端使用 `ctx.events.on(pattern, event => ...)`。
+后端使用 `ctx.events.on(pattern, (event, run) => ...)`，前端使用 `ctx.events.on(pattern, event => ...)` 订阅业务事件，自定义页面消息使用 `ctx.messages.on`。
 两者均支持 `*` 和以 `.*` 结尾的前缀匹配；同一函数匹配多个订阅时只执行一次。
 全部内置事件名导出为 SDK 的 `PLUGIN_EVENT_TYPES`，也可继续订阅插件自定义的前端事件。
 
@@ -419,11 +408,11 @@ Ekko/Coding Agent 首次运行需提供完整的 `provider/model/apiMode`；后�
 | Person | 保留原有 `person.run.completed/failed/updated` 和审批、澄清事件；不公开私有工作会话、工具细节和文本流 |
 
 ```js
-ctx.on('chat.run.*', async (event, run) => {
+ctx.events.on('chat.run.*', async (event, run) => {
   const { subject, summary, state } = event.data
-  run.ui.emit('dashboard.run', { type: event.type, subject, summary: summary ?? null, state: state ?? null })
+  run.messages.emit('dashboard.run', { type: event.type, subject, summary: summary ?? null, state: state ?? null })
 })
-ctx.on('group.message.delta', event => {
+ctx.events.on('group.message.delta', event => {
   ctx.log.info(`${event.data.subject.room_id}: ${event.data.delta}`)
 })
 ```
@@ -439,14 +428,30 @@ ctx.on('group.message.delta', event => {
 `data.profile` 仍标识事件来源。同一业务事件可能按多个用户/Profile 分发，跨上下文自动化应按事件 ID 去重。
 事件是内存中的实时观察，前端轮询仅保留最近 500 条，不保证离线补发、严格顺序或恰好一次；
 高频流可覆盖较早事件，插件应按事件 ID 去重并用历史接口恢复状态。观察回调不阻塞原始运行；
-需要拦截时使用 `ctx.hooks`。自定义 `ui.emit` 发给前端，不重新进入后端 `ctx.on`。
+需要拦截时使用 `ctx.extensions.hooks`。自定义 `messages.emit` 发给前端，不重新进入后端 `ctx.events.on`。
 
-前端还可使用 `ctx.storage`、`ctx.models`、`ctx.ui.notify/confirm/prompt/navigate`、
-`ctx.events.on` 和 `ctx.onDispose`。页面布局类型为 `page`、`settings`、`workspace`、`agent-settings`；
+前端还可使用 `ctx.state.plugin`、`ctx.host.models`、`ctx.ui.notify/confirm/prompt/navigate/selectModel/selectWorkspace`、
+`ctx.events.on` 和 `ctx.lifecycle.add`。页面布局类型为 `page`、`settings`、`workspace`、`agent-settings`；
 动态工作区侧栏挂载时的 `ctx.slot` 为 `workspace-sidebar`。这些页面不绑定当前单聊会话，
 需要访问会话时由插件通过 SDK 显式指定 ID，宿主照常检查当前调用者权限。
-页面挂在独立 iframe 中，复用宿主主题变量，通过消息桥调用功能。iframe 不共享 DOM、
-localStorage 或登录凭证；HTTP 请求统一通过 `ctx.api`。
+页面挂在同源独立 iframe 中，复用宿主主题变量，通过消息桥调用功能。
+iframe 不设置 sandbox，可信插件前端可访问宿主 DOM 和浏览器存储，并直接发起网络请求或加载远程脚本、样式和媒体。
+宿主业务调用使用 `ctx.host`，插件业务使用 `ctx.rpc.call`；桥接继续检查插件权限、真实用户和 Profile。
+
+插件页面支持远程 URL、内联 `data:` 与 iframe 内 `blob:` 音频，资源不再受插件专用 CSP 限制。
+提供点击播放/启用声音操作，处理 `play()` 拒绝和音频上下文状态，
+在页面清理时停止播放并释放资源。自动播放受浏览器/WebView 策略影响，桌面 Electron 的行为也可能不同。
+普通局域网 HTTP 可以打开插件页面，宿主通道使用兼容该环境的加密随机数；
+这不使 HTTP 成为安全上下文，也不保证录音等受限 API 可用。详见 SDK `ARCHITECTURE.md`。
+视频也支持远程 URL；静音内联自动播放可使用 muted/autoplay/playsInline，并处理失败后的点击播放。
+有声自动播放、Safari/WebView 的站点与容器策略仍需实测；直接网络访问仍受 CORS、混合内容和目标站点策略影响。
+SDK `ARCHITECTURE.md` 提供从已授权字节创建视频 Blob、处理自动播放及清理资源的示例。
+
+## 原聊天中的页面脚本
+
+插件在清单中声明 `page.script`、适用页面和节点类型，启用后自动运行。普通聊天和历史详情把真实消息根传给 `mountPage(root, ctx)`，插件可订阅思考状态、已渲染的推理和工具行，并在原位添加控件或修改交互。脚本与 Studio 同源，卸载时宿主清理登记资源，插件负责还原自己改写的宿主状态。[清单、入口示例与生命周期](../packages/plugin-sdk/docs/ARCHITECTURE.md#原聊天中的页面脚本协议-1)
+
+[思路与调用（Chat Trace）](../tests/fixtures/plugins/chat-trace/README.md) 是可单独安装的测试示例。它把单聊执行中的推理显示为可滚动的多行文本，并保留工具详情和复制操作。
 
 ## Agent 与工作流
 
@@ -454,7 +459,7 @@ localStorage 或登录凭证；HTTP 请求统一通过 `ctx.api`。
 
 ```json
 {
-  "capabilities": ["tools"],
+  "permissions": ["tools"],
   "mcp": { "name": "notebook-tools" }
 }
 ```
@@ -462,7 +467,7 @@ localStorage 或登录凭证；HTTP 请求统一通过 `ctx.api`。
 这是清单片段，需与插件原有的 ID、版本、入口等字段合并。不声明 `mcp`，或显式声明
 `"mcp": { "name": "ekko-studio-plugins" }`，均使用共享服务。声明独立名称后，
 本插件工具只出现在该 MCP，不再出现在共享服务，也看不到其他插件的工具。插件仍通过
-`ctx.tools.register` 注册工具，无需自行实现或启动 MCP 服务。
+`ctx.extensions.tools.register` 注册工具，无需自行实现或启动 MCP 服务。
 
 独立名称为 1–64 个小写字母、数字、下划线或连字符，必须以字母开头；不能使用 Studio
 保留前缀（`ekko-studio`、`hermes-studio`、`hermes-web-ui`）或另一已安装插件占用的独立名称。
@@ -490,23 +495,54 @@ Studio 会将插件变更通知所有已启动的 Hermes Worker，包括群聊�
 适用于启用了该 MCP server 的 Hermes、Ekko 和已接入 Studio MCP 的 Coding Agent。升级后刷新 MCP 管理页，已有 Agent 连接需重新连接或新开一轮运行，以加载独立服务和新工具名。外部运行时可能缓存工具目录，
 安装/启用后刷新 MCP 或开始新一轮运行；禁用后即使目录缓存仍在，调用也会被拒绝。
 
+`message.beforeSend` 在单聊（全部 Agent）、群聊人类消息、BOT 主对话与 BOT 任务追问发出前执行，接收 `{channel,content,displayContent?,sessionId?,roomId?,taskId?,agent?,mode?,mentions?}`，可修改 `content`（单聊/BOT 还可选设 `displayContent`，群聊可选改 `mentions`），或返回 `{deny:'reason'}` 阻止发送，不可篡改 `channel`/`sessionId`/`roomId`/`taskId`/`agent`/`mode`；改写后仍执行群聊附件及 `@all` 权限校验。
 `input.transform` 接收本轮输入消息，`context.transform` 接收每次模型调用的消息副本，
 `tool.before` 接收 `{name,input}`，`tool.after` 接收 `{name,input,result}`。
 返回 `{value}` 修改内容，或 `{deny: 'reason'}` 阻止操作。同一插件按 priority 升序，
 插件间按 ID 排序。工具名不可替换，修改参数后仍经过正常授权。失败或被拒绝的工具
-不会进入 `tool.after`。这些深度钩子仅支持 Ekko；其他 Agent 提供共享工具与业务事件，
-不会伪装为具有模型内部控制能力。Pi/DSH 原生插件不是无需修改就兼容此 SDK。
+不会进入 `tool.after`。`input.transform`/`context.transform`/`tool.before`/`tool.after` 这四个深度钩子仅支持 Ekko；`message.beforeSend` 跨所有 Agent 与会话入口统一生效。Pi/DSH 原生插件不是无需修改就兼容此 SDK。
 
 工作流节点可选择插件动作，填写 JSON 参数。动作 schema 声明 `input` 且参数未提供它时，
 宿主填入节点任务及上游输出。节点复用现有审批、分支、循环、状态、重试和取消机制，
 结果保存到节点会话。调度工作流使用调度创建者身份；没有有效用户身份的任务不能调用插件。
 外部系统可通过已认证的 `POST /api/studio/plugins/:id/invoke` 调用动作。
 
+## 单聊压缩摘要
+
+插件声明 `compression` 权限并在 `apply(ctx)` 注册摘要函数：
+
+```js
+import { summarize } from './summarize.mjs'
+
+export function apply(ctx) {
+  ctx.extensions.compression.register(summarize)
+}
+```
+
+在插件中心启用后，所有 Profile 的普通单聊在自动或手动压缩时都会使用摘要插件。函数接收同一待压缩片段的
+文本 `transcript` 和结构化消息 `history`、可选上一版摘要及 token 预算，并返回摘要正文。Studio 校验摘要后写入原有快照。
+多个摘要插件同时启用时，按插件 ID 排序选第一个可用插件。插件不可用或调用失败时使用内置摘要器。
+接口细节见 [SDK 上下文与能力](../packages/plugin-sdk/docs/STUDIO_CTX.md#单聊压缩摘要)。
+
+## 入站 HTTP 拦截与改写
+
+插件声明 `http` 权限，使用 `ctx.extensions.http.register({ name, priority?, onRequest?, onResponse? })`。
+请求体解析后、鉴权及路由前调用 onRequest，可修改 method/url/headers/body；返回
+`{status,headers,body}` 可直接响应。路由返回后、Koa 写出前调用 onResponse，可修改状态码、头及内容。
+请求按 priority 升序（默认 0），同值按插件 ID、名称排序；响应按已进入的拦截器逆序执行。
+禁用、卸载、重载自动释放注册并取消正在运行的回调，单次回调最长 30 秒。
+
+HTTP 权限覆盖经过中间件的所有入站账号与公开流量；鉴权前没有用户身份，不继承激活管理员的
+host/state 权限。鉴权后使用真实请求账号/Profile。SDK 内部 HTTP 调用保留原有鉴权并跳过再次拦截以免递归。
+Buffer/Readable 保留进程内类型，可转换流而无需缓冲；原生 res 已直接写出的 SSE/代理响应不再进入
+响应回调。CORS 提前响应、请求体解析错误、WebSocket 升级和外部出站 HTTP 不在此接入点。
+示例、精确字段和返回规则随 SDK 分发，见 [能力指南](../packages/plugin-sdk/docs/STUDIO_CTX.md#入站-http-请求与响应)。
+
 ## 运行与权限边界
 
 只有超级管理员的交互登录可以安装和修改可执行插件。Agent 运行凭证不能安装插件。
 后端插件是可信 Node.js 代码，拥有 Studio 进程的操作系统权限；manifest capability
-约束 SDK 使用，不是 Node.js 沙箱。只安装可信包。前端 iframe 有独立的浏览器隔离。
+约束 SDK 使用，不是 Node.js 沙箱。前端也按可信同源代码执行，不提供浏览器沙盒隔离。只安装可信包。
 宿主状态保存在 Studio 应用目录下的 `plugins/`，不写入 Hermes Agent 状态目录。
 
 验证命令：`npx vitest run tests/server/studio-plugins.test.ts tests/server/studio-plugin-*.test.ts tests/ekko-agent/plugin-hooks.test.ts`；
@@ -514,7 +550,7 @@ Studio 会将插件变更通知所有已启动的 Hermes Worker，包括群聊�
 
 ## 注册 Agent 运行时
 
-插件清单声明 `agents` 能力，后端在 `apply(ctx)` 中调用 `ctx.agents.register(definition)`。
+插件清单声明 `agents` 能力，后端在 `apply(ctx)` 中调用 `ctx.extensions.agents.register(definition)`。
 注册 ID 是插件内部 ID；Studio 生成完整 ID `plugin:<pluginId>/<agentId>`，与内置 Agent ID 分开。
 `vendor` 表示管理卡片上的开发方；模型配置中的 `provider` 仍表示模型提供商。
 文本、图片、文件都是必需输入，不提供 `images/files/supportsImages` 等开关。
@@ -522,7 +558,7 @@ Studio 会将插件变更通知所有已启动的 Hermes Worker，包括群聊�
 
 ```js
 export function apply(ctx) {
-  const registration = ctx.agents.register({
+  const registration = ctx.extensions.agents.register({
     id: 'assistant', name: 'My Agent', vendor: 'My Team', agentApiVersion: 1,
     getStatus: async () => ({ installed: true, version: '1.0.0' }),
     management: {
@@ -533,7 +569,7 @@ export function apply(ctx) {
     modes: {
       global: { listModels: async () => ({ status: 'ready', source: 'sdk', scope: 'builtin', models: [{ id: 'native', name: 'Native', isDefault: true }] }) },
     },
-    capabilities: { surfaces: ['chat', 'group-chat', 'workflow', 'api'], streaming: true, resume: false },
+    features: { surfaces: ['chat', 'group-chat', 'workflow', 'api'], streaming: true, resume: false },
     runtime: {
       createSession(session) {
         return {
@@ -545,7 +581,7 @@ export function apply(ctx) {
               else parts.push(`${part.name}: ${(await run.attachments.read(part.assetId)).byteLength} bytes`)
             }
             const text = parts.join('\n')
-            await run.events.emit({ type: 'text.delta', text })
+            await run.output.emit({ type: 'text.delta', text })
             return { content: [{ type: 'text', text }], finishReason: 'stop' }
           },
           dispose() {},
@@ -564,10 +600,11 @@ export function apply(ctx) {
 
 `getStatus` 返回 `{installed, version, source?, path?, error?}`。普通目录不暴露安装路径。
 管理页的操作绑定 `management.settings/checkUpdate/upgrade/remove`；未提供的操作不显示。
+外部安装的引擎可声明 `management.installGuideUrl`。状态为 `installed:false`、`source:'not-installed'` 时，Agent 卡片提供直达安装文档的链接。
 同时提供 `checkUpdate/upgrade` 的插件 Agent，在 `installed:false` 时显示“安装”。点击后宿主先调用 `checkUpdate` 获取准确版本，再调用 `upgrade` 完成首次安装；安装期间禁用重复操作，成功后刷新状态。已安装时显示“检查更新”及可用的版本升级操作。
-设置回调返回本插件清单中 `slot: 'agent-settings'`（兼容旧 settings）的 `viewId` 和可选查询参数；宿主拒绝跨插件页面。该回调与两类全局导航独立，三个 Agent 页面可只声明 agent-settings 与命名 icon，不注册 navigation。
-页面继续通过 `client.mjs` 的 `mount(root, ctx)` 和服务端 `ctx.rpc.register` 实现。
-生产安全策略允许视图加载 Blob 模块；iframe 保持不透明来源，自己的 CSP 禁止直接网络请求，业务调用仍经认证桥接。
+设置回调返回本插件清单中 `slot: 'agent-settings'`的 `viewId` 和可选查询参数；宿主拒绝跨插件页面。该回调与两类全局导航独立，三个 Agent 页面可只声明 agent-settings 与命名 icon，不注册 navigation。
+页面继续通过 `client.mjs` 的 `mount(root, ctx)` 和服务端 `ctx.extensions.rpc.register` 实现。
+生产构建包含独立的 `plugin-frame.html`，使用不限制资源来源的文档策略，避免继承宿主页 CSP；iframe 不设置 sandbox，业务桥接仍检查认证与权限。
 插件负责配置持久化、校验、文件格式、环境变量和启动参数，不要求宿主生成设置表单。
 私有设置应以 RPC 的实际 `run.identity` 分区；URL 查询参数不构成身份或权限依据。
 
@@ -575,7 +612,7 @@ export function apply(ctx) {
 `upgrade({version, expectedVersion}, ctx)` 更新引擎，返回 `installedVersion`。
 `remove(ctx)` 删除插件自己管理的 Agent 引擎，成功后不返回业务数据；保留插件源码、配置、账号凭证和会话数据。
 宿主要求删除请求带 `expectedVersion`，版本改变、正在运行或正在维护时拒绝操作，完成后重新确认 `installed:false`。
-未提供删除回调的旧插件继续正常运行，管理页不显示删除按钮。
+删除回调为可选能力；未提供时管理页不显示删除按钮。
 
 `supportsAutoUpdate(ctx)` 返回当前安装是否支持无人值守更新，缺省为 false；必须同时提供 `checkUpdate/upgrade`。
 使用自定义可执行文件、外部包管理器或必须交互登录时返回 false，能力查询和开关由宿主提供：
@@ -593,7 +630,7 @@ export function apply(ctx) {
 宿主在升级前重新检查当前版本和可用版本，拒绝在途运行，清理空闲实例，升级后重新探测实际版本。
 失败不意味着外部二进制已经回滚，插件应自行实现其引擎的恢复策略。
 
-管理上下文含当前 `identity`（账号、Profile、Agent ID）、`signal`、`log`、`resources.add` 和
+管理上下文含当前 `identity`（账号、Profile、Agent ID）、`signal`、`log`、`lifecycle.add` 和
 `progress({message, percent?})`。管理操作不绑定会话，其普通调用上限为 120 秒。
 
 ### global 与 scoped
@@ -611,9 +648,9 @@ export function apply(ctx) {
 ### 实例、输入与运行上下文
 
 `createSession(session)` 收到可信的 `identity`、`mode`、`paths.runtimeDir/workspaceDir`、实例生命周期 `signal`、
-`log`、`resources.add` 及可选 `resumeState`，返回 `run`、`dispose` 和可选 `checkpoint`。
+`log`、`lifecycle.add` 及可选 `resumeState`，返回 `run`、`dispose` 和可选 `checkpoint`。
 实例按插件运行版本、Agent、用户、Profile、会话、模式隔离，同实例串行执行。
-运行资源在 `run.resources` 追踪，长期资源在 `session.resources` 追踪。
+运行资源在 `run.lifecycle` 追踪，长期资源在 `session.lifecycle` 追踪。
 声明 `resume: true` 时必须实现 `checkpoint()`；检查点需包含正整数 `schemaVersion` 和 JSON `data`。
 升级后检查点格式的兼容处理由插件的 `createSession` 负责；恢复不等于重放尚未确定结果的操作。
 
@@ -630,15 +667,15 @@ export function apply(ctx) {
 | `identity` | 当前实际用户、Profile、会话、运行、Agent 和来源；不借用安装者权限 |
 | `mode / model` | 按模式区分的原生模型选择或 Studio 代理绑定 |
 | `signal / deadlineAt` | 当前取消和超时；Agent 运行独立于普通 RPC 的 120 秒上限，单次运行上限为一小时，父任务可更早停止 |
-| `api / models / tools / workspace` | 现有插件 SDK 的当前用户能力，继续受 manifest 和原业务接口权限约束 |
-| `storage` | 当前 Agent、账号、Profile、会话及模式的分区存储；插件全局共享存储仍使用根 `ctx.storage` |
+| `host / tools / workspace` | 现有插件 SDK 的当前用户能力，继续受 manifest 和原业务接口权限约束 |
+| `state.agentSession` | 当前 Agent、账号、Profile、会话及模式的分区存储；插件全局共享存储仍使用根 `ctx.state.plugin` |
 | `mcpServers` | 由 Studio 生成的本轮受管 MCP 配置，带短期运行凭证文件；引擎配置格式由插件适配 |
 | `interactions.approve` | 请求审批并返回 `approved/denied/cancelled/timeout`；只有显式 approved 才能继续相应操作 |
 | `interactions.clarify` | 返回 `answered` 和文本，或 `dismissed/cancelled/timeout` |
-| `events.emit / log / resources` | 过程事件、运行日志与本轮资源清理 |
+| `output.emit / log / lifecycle` | 过程事件、运行日志与本轮资源清理 |
 
 模型代理和 MCP 凭证在运行结束或取消时失效，不得记录到日志、前端或聊天历史。
-异步回调中的根 `ctx.identity/api/models/signal` 也绑定当前调用者。运行结束后保存下来的上下文不可继续使用。
+异步回调中的根 `ctx.identity/host/signal` 也绑定当前调用者。运行结束后保存下来的上下文不可继续使用。
 Node.js 插件仍是可信代码；取消信号无法强行中断同进程的无限循环，插件必须正确释放其进程和连接。
 
 标准事件为 `text.delta`、`reasoning.summary.delta`、`status`、`tool.started/completed/failed`。
@@ -667,11 +704,11 @@ and can be refreshed manually. All pages are fetched before applying search and
 capability filters, so results are not limited to the first page. A failed load
 keeps the last successful directory and does not block local plugin management.
 
-Both lists classify plugins by `plugin.json` capabilities: Agents → `agents`,
+Both lists classify plugins by `plugin.json` permissions: Agents → `agents`,
 UI extensions (including settings views) → `ui`, Chat commands → `commands`,
 Tools → `tools`, and Automation → `automation`. These are overlapping declared
-capabilities, not runtime registration counts; disabling a plugin does not change
-its categories. Plugins without any of these capabilities appear only under All types.
+permissions, not runtime registration counts; disabling a plugin does not change
+its categories. Plugins without any of these permissions appear only under All types.
 
 Market entries match the manifest ID and normalized repository, then distinguish
 released packages from active development copies and retained local snapshots.
@@ -727,3 +764,111 @@ The independent cloud server reads root `plugin.json` when a submission is appro
 The plugin center checks the public cloud directory when opened, refreshed, focused after five minutes, and every five minutes while mounted. Requests include only the normalized repository URL, with no local token, cookie, Profile, or referrer. Local lists remain usable when the cloud is unavailable. A matching repository, manifest ID and API version plus a higher semantic version produces an update badge. Development installations are excluded.
 
 Only interactive super administrators can install an update, after confirming trust in the executable code. The selected immutable source and expected manifest version are sent to the existing installer, which verifies the ID and version before replacing the installation and preserves its configuration, enabled state, and rollback version. In addition to `github:owner/repo#<40-character-commit>`, published GitLab.com and Gitee packages use `git+https://<host>/<repository>.git#<40-character-commit>`; moving branch or tag references are rejected.
+
+## 插件名称、描述与入口国际化
+
+保留 `name`、`description`、`views[].title` 和可选导航 `title` 的字符串作为旧宿主与旧插件兼容值。
+新版 SDK 项目必须覆盖 `PLUGIN_LOCALES` 中 Studio 支持的全部语言，逐种提供 `name`、`description`，并用 `views: {viewId: title}` 翻译每个页面。
+独立声明了导航 title 时，还须提供 `navigation: {main?: {viewId: title}, settings?: {viewId: title}}`；省略导航 title 时沿用本语言的页面标题。
+其他语言可按 BCP 47 代码增加，显示按完整语言代码、基础语言、英文、原字符串依次回退。安装目录、插件 ID、视图 ID、数据与权限不随语言变化。
+Studio 的插件中心、详情、页面标题与两类侧栏统一使用这些翻译；插件内容仍须根据 `ctx.locale` 自行国际化，切换语言会重新挂载。
+没有 i18n 或只覆盖旧语言集的已发布插件仍可安装、启用和更新，原名称、描述、图标与入口保持可用。升级 SDK 时一起补齐翻译；新版项目的 harness:check/prepack 检查为必需项。
+
+```json
+{
+  "name": "Version Preview",
+  "description": "Preview Studio versions with isolated source, data and services.",
+  "i18n": {
+    "en": {
+      "name": "Version Preview",
+      "description": "Preview Studio versions with isolated source, data and services.",
+      "views": {
+        "preview": "Version Preview"
+      }
+    },
+    "zh": {
+      "name": "版本预览",
+      "description": "独立预览 Studio 版本，自动管理源码、数据目录与运行服务。",
+      "views": {
+        "preview": "版本预览"
+      }
+    },
+    "zh-TW": {
+      "name": "版本預覽",
+      "description": "獨立預覽 Studio 版本，自動管理原始碼、資料目錄與執行服務。",
+      "views": {
+        "preview": "版本預覽"
+      }
+    },
+    "ja": {
+      "name": "バージョンプレビュー",
+      "description": "ソースコード、データ、サービスを分離して Studio の各バージョンをプレビューします。",
+      "views": {
+        "preview": "バージョンプレビュー"
+      }
+    },
+    "ko": {
+      "name": "버전 미리보기",
+      "description": "소스 코드, 데이터 및 서비스를 격리해 Studio 버전을 미리 봅니다.",
+      "views": {
+        "preview": "버전 미리보기"
+      }
+    },
+    "fr": {
+      "name": "Aperçu de version",
+      "description": "Prévisualisez les versions de Studio avec du code source, des données et des services isolés.",
+      "views": {
+        "preview": "Aperçu de version"
+      }
+    },
+    "es": {
+      "name": "Vista previa de versión",
+      "description": "Previsualiza versiones de Studio con código, datos y servicios aislados.",
+      "views": {
+        "preview": "Vista previa de versión"
+      }
+    },
+    "de": {
+      "name": "Versionsvorschau",
+      "description": "Studio-Versionen mit getrenntem Quellcode, eigenen Daten und Diensten in der Vorschau ausführen.",
+      "views": {
+        "preview": "Versionsvorschau"
+      }
+    },
+    "pt": {
+      "name": "Prévia de versão",
+      "description": "Visualize versões do Studio com código-fonte, dados e serviços isolados.",
+      "views": {
+        "preview": "Prévia de versão"
+      }
+    },
+    "ru": {
+      "name": "Предпросмотр версий",
+      "description": "Предварительный просмотр версий Studio с изолированными исходным кодом, данными и службами.",
+      "views": {
+        "preview": "Предпросмотр версий"
+      }
+    },
+    "ar": {
+      "name": "معاينة الإصدار",
+      "description": "عاين إصدارات Studio باستخدام شيفرة مصدرية وبيانات وخدمات معزولة.",
+      "views": {
+        "preview": "معاينة الإصدار"
+      }
+    },
+    "tr": {
+      "name": "Sürüm önizlemesi",
+      "description": "Studio sürümlerini yalıtılmış kaynak kodu, veri ve hizmetlerle önizleyin.",
+      "views": {
+        "preview": "Sürüm önizlemesi"
+      }
+    }
+  }
+}
+```
+
+插件市场列表支持可选的 i18n 名称/描述元数据，旧目录与旧条目仍显示原字段。修改名称、描述或翻译时也应增加插件版本，使目录同步能够识别新清单。
+
+内置版本预览移除后，旧 `/hermes/version-preview` 链接进入通用插件中心。宿主不绑定预览插件的 ID 或视图名称，也不要求安装该插件；用户按插件清单声明的入口打开页面。
+
+Studio 与 SDK 共用 `PLUGIN_LOCALES` 语言清单，当前包含 en、zh、zh-TW、ja、ko、fr、es、de、pt、ru、ar、tr 共 12 种。新项目的名称、描述、全部页面和显式导航标题必须逐种提供；缺少任一项即检查失败，不能以英文回退代替翻译。回退仅用于旧插件、旧语言集或未知语言的运行兼容。创建模板同时提供全部语言的描述、设置标题与保存文案。插件文档自动使用 ctx.locale 设置 lang/dir，阿拉伯语为 RTL。

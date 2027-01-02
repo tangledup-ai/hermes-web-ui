@@ -1,5 +1,9 @@
+<h1 align="center">Quant Studio</h1>
+
+[Quant Studio MIT baseline and migration notes](./docs/harness/quant-mit-baseline.md)
+
 <p align="center">
-  <strong>Quanthermes Studio</strong>
+  <strong>Quant Studio</strong>
   <a href="./README_zh.md">中文</a>
 </p>
 
@@ -11,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/tangledup-ai/hermes-web-ui/releases/latest">Download Quanthermes Studio Desktop</a>
+  <a href="https://github.com/tangledup-ai/hermes-web-ui/releases/latest">Download Quant Studio Desktop</a>
   ·
   <a href="https://ekkostudio.xyz/#/docs/getting-started">Documentation</a>
   ·
@@ -28,19 +32,28 @@
   <a href="https://github.com/tangledup-ai/hermes-web-ui/stargazers"><img src="https://img.shields.io/github/stars/tangledup-ai/hermes-web-ui?style=flat-square" alt="stars"/></a>
 </p>
 
-Quanthermes Studio follows the [Ekko Studio](https://github.com/EKKOLearnAI/ekko-studio) module architecture.
-This distribution is published as `@quanthermes/hermes-web-ui` and uses the
-`hermes-web-ui` CLI. It retains USB, LAN devices, XiaoZhi, meeting transcription,
-knowledge vaults, paper scanning and grading, and its own update channels.
-
 ## Screenshots
 
-Captured from **v0.8.13** source on 2026-11-03, running locally with isolated data. The workflow is an example created in the UI and has not been run; Agent statuses reflect this machine. See [capture notes](./docs/screenshots/overview/README.md).
+### On your phone
 
-| Visual workflows | Agent Manager |
+Choose an Agent for a conversation, give a BOT a name and character, or browse the plugin catalog. These screens are from the mobile H5 preview of App 1.1.1.
+
+<p align="center">
+  <a href="./docs/screenshots/overview/app-new-chat.webp"><img src="./docs/screenshots/overview/app-new-chat.webp" alt="The new chat screen with Ekko selected in the Agent picker" width="30%"/></a>
+  <a href="./docs/screenshots/overview/app-bot.webp"><img src="./docs/screenshots/overview/app-bot.webp" alt="A new BOT with a character, name, and draft first message" width="30%"/></a>
+  <a href="./docs/screenshots/overview/app-plugins.webp"><img src="./docs/screenshots/overview/app-plugins.webp" alt="The plugin catalog showing MIMO Code and Obsidian Notes MCP" width="30%"/></a>
+</p>
+
+The official download page lists the Android APK, Google Play, and App Store options under **App**. [Download Ekko Studio for your phone](https://ekkostudio.xyz/#download)
+
+### Desktop and web
+
+| Start a conversation | Build a workflow |
 | --- | --- |
-| [![Idle example workflow connecting Claude, Codex, and a review node with an approval gate](./docs/screenshots/overview/workflow.png)](./docs/screenshots/overview/workflow.png) | [![Agent Manager with all 16 built-in and coding-agent cards](./docs/screenshots/overview/agent-manager.png)](./docs/screenshots/overview/agent-manager.png) |
-| Connect agent steps and add a human approval gate; this example is not running. | Manage Agent installations, settings, and updates in one place. |
+| [![Agent picker with Ekko selected and a draft message](./docs/screenshots/overview/new-chat.png)](./docs/screenshots/overview/new-chat.png) | [![Three idle workflow nodes for outlining, drafting, and reviewing release notes](./docs/screenshots/overview/workflow.png)](./docs/screenshots/overview/workflow.png) |
+| Choose an Agent, workspace, and permission mode before sending. | Connect Claude and Codex, with an approval gate before the final review. |
+
+[Screenshot sources and versions](./docs/screenshots/overview/README.md)
 
 ## Core Capabilities
 
@@ -51,7 +64,9 @@ Captured from **v0.8.13** source on 2026-11-03, running locally with isolated da
 | Agent control planes | Keeps Hermes profiles, providers, models, memory, skills, plugins, jobs, Kanban, channels, and runtime management in their owning agent module. |
 | Automation | Builds executable visual workflows and connects the supported runtimes through schedules, approval gates, group-chat rooms, platform channels, and MCP servers. |
 | Workspace tools | Provides a file browser, web terminal, Desktop Agent Browser, screenshot capture, voice input/output, coding-agent runners, device discovery, Journey graph, and performance views. |
-| Distribution | Ships as a desktop app for Windows/macOS/Linux, an npm CLI package, and a Docker image. |
+| BOT assistants | Name a BOT, choose its workspace and execution Agent, and track the tasks it delegates. |
+| Plugins | Add agents, tools, and workspace pages through the [Plugin Center](./docs/plugins.md). |
+| Distribution | Run Studio on Windows, macOS, or Linux, or self-host with npm or Docker. Connect from the iOS or Android companion app. |
 
 ## Supported Agents
 
@@ -238,7 +253,7 @@ See [JEV configuration and integration status](./docs/jev.md).
 
 - Device and LAN peer views for local-network discovery and peer tooling
 - MCP manager for the managed `ekko-studio-*` servers, profile injection, and `api` / `browser` / `devices` / `use` / `plan` toolsets; task plans and clarification use the dedicated `ekko-studio-interaction` server
-- Runtime version and version-preview tooling for testing newer builds in isolation
+- Runtime version management; isolated Studio version previews are provided by the independent Version Preview plugin
 - Performance monitor views for super administrators
 
 ### Authentication
@@ -307,7 +322,7 @@ hermes-web-ui reset-default-login
 
 ### Desktop App (Recommended)
 
-Download the latest **Quanthermes Studio** desktop installer from
+Download the latest **Quant Studio** desktop installer from
 [GitHub Releases](https://github.com/tangledup-ai/hermes-web-ui/releases/latest).
 
 Desktop builds are published for macOS, Windows, and Linux, with separate
@@ -341,7 +356,16 @@ Desktop auto-updates read the latest feed from
 unavailable, the updater falls back to
 `https://github.com/tangledup-ai/hermes-web-ui/releases/latest/download`.
 
+### Connect the mobile app
+
+1. Open the [official download page](https://ekkostudio.xyz/#download) and select **App**. Install from the App Store or Google Play, or download the Android APK.
+2. With Studio running on your computer, open **Device connections → App → Scan to add**. Choose **LAN connection** or **Cloud connection**, then scan the pairing QR code with the mobile app.
+
+For connection options and account requirements, see [App connectivity](./docs/app-relay.md).
+
 ### npm
+
+Ekko Studio was previously named Hermes Studio / Hermes Web UI.
 
 ```bash
 npm install -g @quanthermes/hermes-web-ui
@@ -562,13 +586,18 @@ full ownership tree, dependency rules, and API migration contract, see
 
 ## License
 
-[BSL-1.1](./LICENSE)
+Ekko Studio uses the [MIT License](./LICENSE). This covers the desktop and web
+apps, server, `ekko-studio` and `hermes-web-ui` npm packages and CLIs, firmware,
+release artifacts, and documentation in this repository. Third-party components
+and other materials with separate license notices retain their own terms.
 
-The license covers Ekko Studio, the `hermes-web-ui` npm package and CLI,
-desktop applications, firmware, release
-artifacts, documentation, and associated files in this repository.
+The MCP entry point is `bin/ekko-studio-mcp.mjs`; tools use the `ekko_studio_*` prefix. Existing `hermes-studio-mcp` / `hermes-web-ui-mcp` commands and `hermes_studio_*` calls remain compatible. Restart the MCP client to discover the new tool names. Studio migrates managed server configurations to `ekko-studio-api`, `ekko-studio-plugins`, `ekko-studio-browser`, `ekko-studio-devices`, `ekko-studio-use`, and `ekko-studio-interaction`.
 
-The MCP entry point is `bin/ekko-studio-mcp.mjs`; tools use the `ekko_studio_*` prefix. Existing `hermes-studio-mcp` / `hermes-web-ui-mcp` commands and `hermes_studio_*` calls remain compatible. Restart the MCP client to discover the new tool names. Studio migrates managed server configurations to `ekko-studio-api`, `ekko-studio-browser`, `ekko-studio-devices`, `ekko-studio-use`, and `ekko-studio-interaction`.
+Local Desktop super administrators can use `ekko_studio_devices_list` to count devices where automatic login succeeds and sessions are readable. Use the returned device ID with `ekko_studio_devices_sessions_list` to browse sessions by page. `ekko_studio_devices_session_get` reads the visible transcript, optionally limited to the last `turns` user turns. On explicit request, `ekko_studio_devices_session_import` copies the entire conversation into a new session in the current local Profile. Each copy gets a new ID and includes only user and assistant text, excluding tool calls, results, reasoning and attachments. The original stays on the remote device.
+
+For remote commands, update both installations and use a super administrator account on each. Configure automatic login for a trusted device, then enable and confirm AI terminal access for that device in the Studio tab of Desktop device connections. The grant lasts for the current login. Unchecking it closes the AI terminals this client opened on that device. Prefer HTTPS or Tailscale.
+
+When the device list shows `terminal_enabled`, use `ekko_studio_devices_terminal_exec` to run a non-interactive command. The default timeout is 30 seconds and the maximum is 10 minutes. Both execution and `ekko_studio_devices_terminal_open` reuse one shell per chat and device, preserving the working directory and environment. Each shell runs one command at a time. Each destination accepts up to four MCP terminals and closes them after five idle minutes. Use `ekko_studio_devices_terminal_close` to release a shell early. Cancellation and timeouts close the shell. After a disconnect, verify the outcome before retrying.
 
 ## Privacy
 

@@ -1,13 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { mkdtemp, mkdir, readFile, writeFile, rm, readdir, access, realpath, cp } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, writeFile, rm, readdir, access, realpath, cp, stat, utimes } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { PluginDevelopment } from '../../packages/server/src/modules/studio/services/plugins/development'
 import { PluginManager } from '../../packages/server/src/modules/studio/services/plugins/manager'
 import { registerPlugin, scaffoldPlugin } from '../../bin/plugin-development.mjs'
-import { builtinPluginDirectory } from '../../packages/server/src/modules/studio/services/plugins/builtin-directory'
 import { reconcileBuiltinPlugins } from '../../packages/server/src/modules/studio/services/plugins/builtin'
 
 const who = { userId: 1, profile: 'default' }, cleanups: Array<() => Promise<void>> = []
@@ -26,27 +25,28 @@ async function fixture() {
   const value = () => manager.runtime(who, 'notes').invoke('rpc', 'read', null, who)
   return { home, source, manager, development, authorize, changed, put, value }
 }
-const code = (value: string) => `export function apply(ctx) { ctx.rpc.register('read', async () => ${JSON.stringify(value)}); ctx.onDispose(() => {}); }`
+const code = (value: string) => `export function apply(ctx) { ctx.extensions.rpc.register('read', async () => ${JSON.stringify(value)}); ctx.lifecycle.add(() => {}); }`
 
-it('loads the standalone OMP project from an arbitrary directory and preserves settings across development reloads', async () => {
-  const home = await mkdtemp(join(tmpdir(), 'omp-development-')); cleanups.push(() => rm(home, { recursive: true, force: true }))
-  const source = join(home, 'independent projects/omp')
-  await cp(builtinPluginDirectory('omp'), source, { recursive: true })
+it('loads a standalone Agent project from an arbitrary directory and preserves settings across development reloads', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'agent-development-')); cleanups.push(() => rm(home, { recursive: true, force: true }))
+  const source = join(home, 'independent projects/custom-agent')
+  await cp(resolve('tests/fixtures/plugins/custom-agent'), source, { recursive: true })
   await registerPlugin(source, home)
   const manager = new PluginManager(join(home, 'plugins'), { authorize() {}, emit() {}, log() {}, api: async () => null })
   cleanups.push(() => manager.close())
-  await reconcileBuiltinPlugins(manager, who)
-  const settings = { executable: '', defaultModel: 'custom/test', models: { providers: {} }, config: {} }
-  await manager.runtime(who, 'omp').invoke('rpc', 'save-settings', settings, who)
+  await manager.install(who, source, manager.snapshot().revision)
+  await manager.update(who, 'custom-agent', manager.snapshot().revision, { enabled: true })
+  const settings = { prefix: 'Project' }
+  await manager.runtime(who, 'custom-agent').invoke('rpc', 'save-settings', settings, who)
   const development = new PluginDevelopment(manager, () => {}); cleanups.push(() => development.close())
-  await development.start(who, 'omp', manager.snapshot().revision)
-  expect((await development.list()).projects[0]).toMatchObject({ id: 'omp', status: 'watching' })
-  expect(manager.registeredAgents().map(agent => agent.id)).toEqual(['plugin:omp/omp'])
+  await development.start(who, 'custom-agent', manager.snapshot().revision)
+  expect((await development.list()).projects[0]).toMatchObject({ id: 'custom-agent', status: 'watching' })
+  expect(manager.registeredAgents().map(agent => agent.id)).toEqual(['plugin:custom-agent/assistant'])
   await writeFile(join(source, 'client.mjs'), (await readFile(join(source, 'client.mjs'), 'utf8')) + '\n// development reload\n')
   const revision = manager.snapshot().revision
   await development.tick(); await development.tick()
   expect(manager.snapshot().revision).toBeGreaterThan(revision)
-  expect(await manager.runtime(who, 'omp').invoke('rpc', 'get-settings', null, who)).toMatchObject(settings)
+  expect(await manager.runtime(who, 'custom-agent').invoke('rpc', 'get-settings', null, who)).toMatchObject(settings)
   await reconcileBuiltinPlugins(manager, who)
   expect(manager.snapshot().plugins[0].developmentDirectory).toBe(await realpath(source))
 })
@@ -74,18 +74,18 @@ it('creates standalone projects through the shipped CLI, registers canonical dir
 it('lists without executing, loads in the real host, reloads nested modules and retains storage while pruning obsolete builds', async () => {
   const { source, manager, development, value, changed } = await fixture()
   await writeFile(join(source, 'nested.mjs'), 'export const value = "one"')
-  await writeFile(join(source, 'server.mjs'), 'import { value } from "./nested.mjs"; export function apply(ctx) { ctx.rpc.register("read", async () => value) }')
+  await writeFile(join(source, 'server.mjs'), 'import { value } from "./nested.mjs"; export function apply(ctx) { ctx.extensions.rpc.register("read", async () => value) }')
   expect((await development.list()).projects[0]).toMatchObject({ id: 'notes', status: 'registered' })
   await development.tick(); expect(manager.snapshot().plugins).toHaveLength(0)
   await development.start(who, 'notes', 0)
   expect(await value()).toBe('one')
-  await manager.runtime(who, 'notes').context().storage.set('saved', 'keep')
+  await manager.runtime(who, 'notes').context().state.plugin.set('saved', 'keep')
   for (const version of ['two', 'three']) {
     await writeFile(join(source, 'nested.mjs'), `export const value = "${version}"`)
     await development.tick(); await development.tick()
     expect(await value()).toBe(version)
   }
-  expect(await manager.runtime(who, 'notes').context().storage.get('saved')).toBe('keep')
+  expect(await manager.runtime(who, 'notes').context().state.plugin.get('saved')).toBe('keep')
   expect(await readdir(join(manager.store.directory(), 'versions'))).toHaveLength(2)
   expect(changed).toHaveBeenCalledTimes(3)
   expect(manager.poll(who, 0).events.filter(event => event.type === 'plugin.changed')).toHaveLength(3)
@@ -94,6 +94,90 @@ it('lists without executing, loads in the real host, reloads nested modules and 
   await development.tick(); await development.tick()
   expect(await value()).toBe('three')
   expect((await development.list()).projects[0].status).toBe('registered')
+})
+
+it('ignores unchanged saves and timestamp changes but reloads same-size content edits', async () => {
+  const { source, manager, development, put, value, changed } = await fixture()
+  const file = join(source, 'server.mjs'), stamp = new Date('2020-01-01T00:00:00Z')
+  await put(code('one')); await utimes(file, stamp, stamp)
+  await development.start(who, 'notes', 0)
+  const snapshot = manager.snapshot(), runtime = manager.runtime(who, 'notes')
+  for (const touch of [
+    () => utimes(file, new Date('2020-01-02T00:00:00Z'), stamp),
+    () => utimes(file, stamp, new Date('2020-01-03T00:00:00Z')),
+    () => put(code('one')),
+  ]) {
+    await touch()
+    for (let n = 0; n < 4; n++) await development.tick()
+    expect(manager.snapshot()).toEqual(snapshot)
+    expect(manager.runtime(who, 'notes')).toBe(runtime)
+  }
+  expect(changed).toHaveBeenCalledTimes(1)
+  expect(manager.poll(who, 0).events.filter(event => event.type === 'plugin.changed')).toHaveLength(1)
+  const before = await stat(file)
+  await put(code('two')); await utimes(file, before.atime, before.mtime)
+  expect((await stat(file)).size).toBe(before.size)
+  await development.tick(); expect(await value()).toBe('one')
+  await development.tick(); expect(await value()).toBe('two')
+  expect(manager.snapshot().revision).toBe(snapshot.revision + 1)
+})
+
+it('does not loop when a build rewrites identical files outside ignored output directories', async () => {
+  const { source, manager, development, put, value, changed } = await fixture()
+  await put(code('one'))
+  const pkg = JSON.parse(await readFile(join(source, 'package.json'), 'utf8')); pkg.scripts.build = 'node compile.mjs'
+  await writeFile(join(source, 'package.json'), JSON.stringify(pkg))
+  await writeFile(join(source, 'compile.mjs'), 'import { readFileSync, writeFileSync } from "node:fs"; writeFileSync("client.mjs", readFileSync("client.mjs"))')
+  await development.start(who, 'notes', 0)
+  const initial = manager.snapshot()
+  for (let n = 0; n < 6; n++) await development.tick()
+  expect(manager.snapshot()).toEqual(initial)
+  await put(code('two'))
+  await development.tick(); await development.tick()
+  expect(await value()).toBe('two')
+  const rebuilt = manager.snapshot()
+  for (let n = 0; n < 6; n++) await development.tick()
+  expect(manager.snapshot()).toEqual(rebuilt)
+  expect(rebuilt.revision).toBe(initial.revision + 1)
+  expect(changed).toHaveBeenCalledTimes(2)
+})
+
+it('keeps edits made during a build pending for the next build', async () => {
+  const { source, manager, development, value } = await fixture()
+  await mkdir(join(source, 'dist'))
+  const definition = JSON.parse(await readFile(join(source, 'plugin.json'), 'utf8')); definition.server = 'dist/server.mjs'
+  await writeFile(join(source, 'plugin.json'), JSON.stringify(definition))
+  const pkg = JSON.parse(await readFile(join(source, 'package.json'), 'utf8')); pkg.scripts.build = 'node compile.mjs'
+  await writeFile(join(source, 'package.json'), JSON.stringify(pkg))
+  await writeFile(join(source, 'input.mjs'), code('one'))
+  await writeFile(join(source, 'compile.mjs'), `import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+    const input = readFileSync('input.mjs'); writeFileSync('dist/building', '1');
+    while (!existsSync('dist/continue')) await new Promise(resolve => setTimeout(resolve, 10));
+    writeFileSync('dist/server.mjs', input);`)
+  const build = development.start(who, 'notes', 0)
+  // Always release the compiler if an assertion fails, before closing the host.
+  cleanups.push(async () => { await writeFile(join(source, 'dist/continue'), '1'); await build.catch(() => {}) })
+  await vi.waitFor(() => access(join(source, 'dist/building')))
+  await writeFile(join(source, 'input.mjs'), code('two'))
+  await writeFile(join(source, 'dist/continue'), '1')
+  await build; expect(await value()).toBe('one')
+  await development.tick(); await development.tick()
+  expect(await value()).toBe('two')
+  const snapshot = manager.snapshot()
+  await development.tick(); await development.tick()
+  expect(manager.snapshot()).toEqual(snapshot)
+})
+
+it('requires two consecutive changed observations after a source edit is reverted', async () => {
+  const { manager, development, put, value } = await fixture()
+  await put(code('one')); await development.start(who, 'notes', 0)
+  const revision = manager.snapshot().revision
+  await put(code('two')); await development.tick()
+  await put(code('one')); await development.tick()
+  await put(code('two')); await development.tick()
+  expect(manager.snapshot().revision).toBe(revision)
+  expect(await value()).toBe('one')
+  await development.tick(); expect(await value()).toBe('two')
 })
 
 it('keeps the working runtime after activation errors and retries only after another edit', async () => {
@@ -145,7 +229,7 @@ it('unlinks an active project without deleting source, installed files, storage 
   const { source, manager, development, put, value } = await fixture()
   await put(code('installed')); await development.start(who, 'notes', 0)
   const runtime = manager.runtime(who, 'notes'), installed = manager.store.read().records.notes.directory
-  await runtime.context().storage.set('saved', 'keep')
+  await runtime.context().state.plugin.set('saved', 'keep')
   await expect(development.unlink(who, 'notes', 0)).rejects.toMatchObject({ code: 'PLUGIN_REVISION' })
   expect((await development.list()).projects).toHaveLength(1)
   await development.unlink(who, 'notes', manager.snapshot().revision)
@@ -153,7 +237,7 @@ it('unlinks an active project without deleting source, installed files, storage 
   expect(manager.snapshot().plugins[0]).toMatchObject({ status: 'active' })
   expect(manager.snapshot().plugins[0].developmentDirectory).toBeUndefined()
   expect(manager.runtime(who, 'notes')).toBe(runtime)
-  expect(await runtime.context().storage.get('saved')).toBe('keep')
+  expect(await runtime.context().state.plugin.get('saved')).toBe('keep')
   await access(join(source, 'server.mjs')); await access(join(installed, 'server.mjs'))
   await put(code('unlinked change')); await development.tick(); await development.tick()
   expect(await value()).toBe('installed')
@@ -217,7 +301,7 @@ it('creates a project from an installed npm layout without the Studio source che
   const installation = join(home, 'node_modules/ekko-studio')
   await mkdir(join(installation, 'bin'), { recursive: true })
   await mkdir(join(installation, 'dist'), { recursive: true })
-  for (const file of ['package.json', 'bin/hermes-web-ui.mjs', 'bin/plugin-development.mjs']) await cp(resolve(file), join(installation, file))
+  for (const file of ['package.json', 'bin/hermes-web-ui.mjs', 'bin/plugin-development.mjs', 'bin/studio-home.mjs']) await cp(resolve(file), join(installation, file))
   await cp(resolve('packages/plugin-sdk'), join(installation, 'dist/plugin-sdk'), { recursive: true })
   await promisify(execFile)(process.execPath, [join(installation, 'bin/hermes-web-ui.mjs'), 'plugins', 'create', 'installed-demo'], { env: { ...process.env, HERMES_WEB_UI_HOME: home } })
   await access(join(home, 'plugin-projects/installed-demo/sdk/src/index.ts'))

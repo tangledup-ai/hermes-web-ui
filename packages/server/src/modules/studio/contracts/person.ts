@@ -23,6 +23,8 @@ export interface PersonTaskOrigin {
   sessionId: string
   runId: string
   messages: AgentMessage[]
+  /** Live tool call only. Discarded before persisting the dispatch. */
+  turnSignal?: AbortSignal
   returnExecutionId?: string
   /** Host identity for an acceptance decision returned after the initial worker callback. */
   acceptanceReturnId?: string
@@ -40,6 +42,7 @@ export interface PersonSettings {
   workspace: string
   model: PersonSelection | null
   reasoningEffort: string
+  defaultAgentId: string | null
   timezone: string
   maxSteps: number
   compressionThreshold: number | null
@@ -82,6 +85,10 @@ export interface PersonExecution {
   id: string; task_id: string; owner_user_id: number; requirements_revision: number
   state: PersonRunState; input_json: string; session_id: string; selection_json: string; output: string
   error: string; generation: number
+  /** Explicit Stop control, independent of the runtime's terminal state. */
+  stop_requested?: number
+  /** Only this active execution may claim the queued Bot input for automatic safe insertion. */
+  auto_insert_for?: string
   lease_until: number; created_at: number; updated_at: number; occurrence_id: string | null
   queue_priority?: number; insertion_queue_id?: string; insertion_phase?: string; insertion_error?: string
 }
@@ -99,7 +106,7 @@ export interface PersonSchedule {
   revision: number; misfire: 'skip' | 'run_latest'; created_at: number
 }
 export const PERSON_DEFAULTS: PersonSettings = {
-  model: null, reasoningEffort: '', timezone: 'Asia/Shanghai', maxSteps: 12,
+  model: null, reasoningEffort: '', defaultAgentId: null, timezone: 'Asia/Shanghai', maxSteps: 12,
   agents: [], maxConcurrentTasks: 6, taskTimeoutMinutes: 60, compressionThreshold: null, workspace: '',
 }
 export function personError(message: string, status = 400): Error & { status: number } {

@@ -9,7 +9,7 @@ import { manifest } from '../../packages/server/src/modules/studio/services/plug
 import type { PluginManifest } from '../../packages/plugin-sdk/src'
 
 const directories: string[] = []
-const definition: PluginManifest = { id: 'workspace', name: 'Workspace', version: '1.0.0', apiVersion: 1, client: 'client.mjs', capabilities: ['ui'],
+const definition: PluginManifest = { id: 'workspace', name: 'Workspace', version: '1.0.0', apiVersion: 1, client: 'client.mjs', permissions: ['ui'],
   author: { name: 'Author', url: 'https://example.com/author' }, repository: 'https://example.com/repo', keywords: ['chat'], icon: 'icon.png',
   views: [{ id: 'home', title: 'Home', slot: 'workspace', icon: 'grid' }, { id: 'preferences', title: 'Preferences', slot: 'settings' }], workspace: { sidebar: 'rooms' }, navigation: { main: [{ viewId: 'home', icon: 'icon.png' }], settings: [{ viewId: 'preferences', icon: 'settings' }] } }
 async function fixture() {
@@ -36,19 +36,21 @@ it('installs standalone metadata and bundled icons without modifying the source 
 })
 
 it('separates page declarations from navigation and requires explicit, suitable icons for sidebar entries', () => {
-  expect(manifest({ ...definition, navigation: undefined }).navigation).toBeUndefined()
+  const { navigation: _navigation, workspace: _workspace, ...standalone } = definition
+  expect(manifest(standalone).navigation).toBeUndefined()
+  expect(() => manifest({ ...definition, navigation: undefined })).toThrow(/JSON/)
   const agentView = { id: 'skills', title: 'Skills', slot: 'agent-settings', icon: 'skills' }
   expect(manifest({ ...definition, views: [...definition.views!, agentView] }).views?.at(-1)).toEqual(agentView)
   for (const navigation of [
     { main: [{ viewId: 'home' }] }, { settings: [{ viewId: 'preferences' }] },
-    { settings: [{ viewId: 'preferences', icon: 'icon.png' }] },
     { settings: [{ viewId: 'preferences', icon: 'unknown-icon' }] },
     { main: [{ viewId: 'missing', icon: 'grid' }] },
     { main: [{ viewId: 'home', icon: 'grid' }, { viewId: 'home', icon: 'chat' }] },
     { main: [{ viewId: 'home', icon: 'https://example.com/icon.png' }] },
   ]) expect(() => manifest({ ...definition, navigation })).toThrow()
   for (const icon of [undefined, 'icon.png', '<svg/>']) {
-    expect(() => manifest({ ...definition, views: [{ ...agentView, icon }], workspace: undefined, navigation: undefined })).toThrow(/named icon/)
+    const { icon: _icon, ...view } = agentView
+    expect(() => manifest({ ...standalone, views: [{ ...view, ...(icon === undefined ? {} : { icon }) }] })).toThrow(/named icon/)
   }
 })
 
@@ -66,7 +68,7 @@ it('rejects mismatched package and plugin versions', async () => {
 })
 
 it('accepts an optional dedicated MCP name and rejects invalid or reserved names', () => {
-  const toolPlugin = { ...definition, capabilities: ['ui', 'tools'] }
+  const toolPlugin = { ...definition, permissions: ['ui', 'tools'] }
   expect(manifest(toolPlugin).mcp).toBeUndefined()
   for (const name of ['notebook-tools', 'my_tools', 'ekko-studio-plugins']) {
     expect(manifest({ ...toolPlugin, mcp: { name } }).mcp).toEqual({ name })
@@ -101,8 +103,16 @@ it('generates an installable minimal settings plugin with a single manifest', as
   await promisify(execFile)(process.execPath, [resolve('scripts/create-plugin.mjs'), target, 'my-plugin'])
   const installed = await installPackage(join(root, 'host'), target)
   try {
-    expect(installed.manifest).toMatchObject({ id: 'my-plugin', capabilities: ['ui'], views: [{ id: 'settings', title: 'my-plugin', slot: 'settings' }] })
+    expect(installed.manifest).toMatchObject({ id: 'my-plugin', permissions: ['ui'], views: [{ id: 'settings', title: 'my-plugin', slot: 'settings' }] })
     expect(installed.manifest.workspace).toBeUndefined()
   } finally { await installed.dispose() }
   expect(JSON.parse(await readFile(join(target, 'package.json'), 'utf8')).studioPlugin).toBeUndefined()
+})
+
+it('keeps bundled plugin logos in settings navigation just as in main navigation', async () => {
+  const { root, source } = await fixture()
+  await writeFile(join(source, 'plugin.json'), JSON.stringify({ ...definition, navigation: { settings: [{ viewId: 'preferences', icon: 'icon.png' }] } }))
+  const installed = await installPackage(join(root, 'host'), source)
+  expect(installed.manifest.navigation?.settings?.[0].icon).toBe(installed.manifest.icon)
+  await installed.dispose()
 })

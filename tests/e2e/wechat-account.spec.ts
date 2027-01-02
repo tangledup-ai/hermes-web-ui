@@ -11,14 +11,14 @@ const session = {
 const apiKey = 'fixture-device-key'
 const devicePayload = { api_base: platform, api_key: apiKey, models: ['example-model'], device_id: 2, device_name: 'Hermes' }
 
-async function open(page: Page, hash = '', authenticated = false) {
+async function open(page: Page, hash = '', authenticated = false, base = platform) {
   const fixture = '/@fs/' + resolve('tests/e2e/fixtures/wechat-account.ts').replace(/^\//, '')
   await page.route(url => url.pathname === '/wechat-account-test', route => route.fulfill({
     contentType: 'text/html',
     body: `<div id="app"></div><script type="module" src="${fixture}"></script>`,
   }))
   await page.route('**/api/auth/status', route => route.fulfill({ json: {
-    hasPasswordLogin: true, hasUsers: true, tokenPlatformBaseUrl: platform,
+    hasPasswordLogin: true, hasUsers: true, tokenPlatformBaseUrl: base,
   } }))
   if (authenticated) await page.addInitScript(value => localStorage.setItem('hermes_api_key', value), token)
   await page.goto('/wechat-account-test' + hash)
@@ -159,3 +159,33 @@ test('a QR request cannot redirect the scan to a different callback origin', asy
   await expect(page.getByText('Failed to load QR code')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Open WeChat Login Page' })).toHaveCount(0)
 })
+
+const quantPlatform = 'https://api.quantclaw.vip'
+const relay = 'https://market.quant-speed.com/api/auth/tp-oauth-redirect/?login_id=scan-2'
+for (const [name, base, redirect, allowed] of [
+  ['matching session', quantPlatform, relay, true],
+  ['wrong session', quantPlatform, relay + 'x', false],
+  ['duplicate session', quantPlatform, relay + '&login_id=scan-2', false],
+  ['wrong path', quantPlatform, relay.replace('tp-oauth-redirect', 'other'), false],
+  ['custom platform', platform, relay, false],
+] as const) {
+  test('Quant WeChat relay checks ' + name, async ({ page }) => {
+    await page.route(base + '/api/device-login/request', route => route.fulfill({
+      headers: { 'access-control-allow-origin': '*' },
+      json: { success: true, data: {
+        login_id: 'scan-2', appid: 'wx-example', state: 'state-2', redirect_uri: redirect,
+      } },
+    }))
+    await page.route(base + '/api/device-login/status?*', route => route.abort())
+    await open(page, '', false, base)
+    await page.getByRole('button', { name: 'Sign in with WeChat' }).click()
+    const link = page.getByRole('link', { name: 'Open WeChat Login Page' })
+    if (allowed) {
+      await expect(link).toBeVisible()
+      expect(new URL((await link.getAttribute('href'))!).searchParams.get('redirect_uri')).toBe(relay)
+    } else {
+      await expect(page.getByText('Failed to load QR code')).toBeVisible()
+      await expect(link).toHaveCount(0)
+    }
+  })
+}

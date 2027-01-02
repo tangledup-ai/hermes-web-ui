@@ -1,5 +1,9 @@
+<h1 align="center">Quant Studio</h1>
+
+[Quant Studio 技术基线与迁移记录](./docs/harness/quant-mit-baseline.md)
+
 <p align="center">
-  <strong>Quanthermes Studio</strong>
+  <strong>Quant Studio</strong>
   <a href="./README.md">English</a>
 </p>
 
@@ -11,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/tangledup-ai/hermes-web-ui/releases/latest">下载 Quanthermes Studio 桌面版</a>
+  <a href="https://github.com/tangledup-ai/hermes-web-ui/releases/latest">下载 Quant Studio 桌面版</a>
   ·
   <a href="https://ekkostudio.xyz/#/docs/getting-started">使用文档</a>
   ·
@@ -28,18 +32,28 @@
   <a href="https://github.com/tangledup-ai/hermes-web-ui/stargazers"><img src="https://img.shields.io/github/stars/tangledup-ai/hermes-web-ui?style=flat-square" alt="Star"/></a>
 </p>
 
-Quanthermes Studio 采用 [上游项目](https://github.com/EKKOLearnAI/ekko-studio) 的模块架构。
-本项目独立发布 `@quanthermes/hermes-web-ui`，使用 `hermes-web-ui` 命令启动，
-保留 USB、局域网设备、小智、会议转写、知识库、扫描批改和独立更新渠道。
-
 ## 界面预览
 
-以下截图于 2026-11-03 从本地运行的 **v0.8.13** 源码版本截取，使用隔离数据目录。工作流示例通过界面创建，尚未执行；Agent 状态来自本机实际检测。详见[截图说明](./docs/screenshots/overview/README.md)。
+### 手机上看 Studio
 
-| 可视化工作流 | Agent 管理 |
+在手机上选择 Agent 发起对话，为 BOT 命名并挑选形象，或到插件中心浏览可安装的插件。下图截自 App 1.1.1 的移动端 H5 预览。
+
+<p align="center">
+  <a href="./docs/screenshots/overview/app-new-chat.webp"><img src="./docs/screenshots/overview/app-new-chat.webp" alt="在新建对话页选中 Ekko Agent" width="30%"/></a>
+  <a href="./docs/screenshots/overview/app-bot.webp"><img src="./docs/screenshots/overview/app-bot.webp" alt="为新 BOT 选择折折形象，填写名称和第一条消息" width="30%"/></a>
+  <a href="./docs/screenshots/overview/app-plugins.webp"><img src="./docs/screenshots/overview/app-plugins.webp" alt="插件中心里的 MIMO Code 和 Obsidian Notes MCP" width="30%"/></a>
+</p>
+
+进入官网下载区，选择 **App**，即可找到 Android APK、Google Play 和 App Store 入口。[前往官网下载手机 App](https://ekkostudio.xyz/#download)
+
+### 桌面端和 Web 控制台
+
+| 新建对话 | 编排工作流 |
 | --- | --- |
-| [![未执行的工作流示例：Claude、Codex 与开启人工审批的审核节点](./docs/screenshots/overview/workflow.png)](./docs/screenshots/overview/workflow.png) | [![Agent 管理器：完整展示 16 张内置 Agent 与 Coding Agent 卡片](./docs/screenshots/overview/agent-manager.png)](./docs/screenshots/overview/agent-manager.png) |
-| 连接多个 Agent 节点，并设置人工审批；此示例尚未执行。 | 在同一界面管理 Agent 安装、设置和更新。 |
+| [![在 Agent 选择器中选中 Ekko，草拟第一条消息](./docs/screenshots/overview/new-chat-zh.png)](./docs/screenshots/overview/new-chat-zh.png) | [![梳理改动、编写说明和发布前审核三个节点均处于空闲状态](./docs/screenshots/overview/workflow-zh.png)](./docs/screenshots/overview/workflow-zh.png) |
+| 发送前选择 Agent、工作区和运行权限。 | 连接 Claude 和 Codex，在最后的审核节点设置人工审批。 |
+
+[截图来源与版本](./docs/screenshots/overview/README.md)
 
 ## 核心能力
 
@@ -50,7 +64,9 @@ Quanthermes Studio 采用 [上游项目](https://github.com/EKKOLearnAI/ekko-stu
 | Agent 控制面 | 将 Hermes 的 Profile、Provider、模型、记忆、技能、插件、任务、Kanban、渠道和运行时管理保留在对应的 Agent 模块内。 |
 | 自动化 | 构建可执行的可视化工作流，通过定时任务、审批节点、群聊房间、平台渠道和 MCP Server 连接受支持的 Agent 运行时。 |
 | 工作区工具 | 提供文件浏览器、Web 终端、桌面 Agent 浏览器、截图、语音输入输出、Coding Agent、设备发现、学习轨迹和性能视图。 |
-| 分发形态 | 支持 Windows/macOS/Linux 桌面应用、npm CLI 包和 Docker 镜像。 |
+| BOT 助手 | 为 BOT 命名，选择工作区和执行 Agent，跟踪它委派的任务。 |
+| 插件 | 通过[插件中心](./docs/plugins.md)添加 Agent、工具和工作区页面。 |
+| 分发形态 | 在 Windows、macOS 或 Linux 上运行桌面版，也可用 npm 或 Docker 自托管。iOS 和 Android App 均可连接到运行中的 Studio。 |
 
 ## 支持的 Agent
 
@@ -307,7 +323,7 @@ hermes-web-ui reset-default-login
 ### 桌面应用（推荐）
 
 从 [GitHub Releases](https://github.com/tangledup-ai/hermes-web-ui/releases/latest)
-下载最新的 **Quanthermes Studio** 桌面安装包。
+下载最新的 **Quant Studio** 桌面安装包。
 
 桌面版会发布 macOS、Windows 和 Linux 构建；适用时会区分不同 CPU 架构。
 桌面应用内置 Studio 运行时；在 Windows、macOS 和 Linux 上，Hermes Agent 数据统一保存到 `~/.hermes`。
@@ -336,7 +352,16 @@ hermes-web-ui reset-default-login
 如果该端点不可用，更新器会回退到
 `https://github.com/tangledup-ai/hermes-web-ui/releases/latest/download`。
 
+### 连接手机 App
+
+1. 打开[官网下载区](https://ekkostudio.xyz/#download)，选择 **App**。iOS 可跳转 App Store，Android 可选择 Google Play 或直接下载 APK。
+2. 保持电脑上的 Studio 运行，打开 **设备互联 → App → 扫码添加**，选择局域网连接或云端连接，再用手机 App 扫描配对二维码。
+
+连接方式与账号要求见 [App 连接说明](./docs/app-relay.md)。
+
 ### npm 安装
+
+Ekko Studio 原名 Hermes Studio / Hermes Web UI。
 
 ```bash
 npm install -g @quanthermes/hermes-web-ui
@@ -530,9 +555,14 @@ Studio 状态与 Hermes Agent 状态彼此独立。Studio 默认使用
 
 ## 许可证
 
-[BSL-1.1](./LICENSE)
+Ekko Studio 采用 [MIT 许可证](./LICENSE)，适用于本仓库中的桌面应用、Web 应用、
+服务端、`ekko-studio` 和 `hermes-web-ui` 两个 npm 包及其命令行工具、固件、发布产物和文档。
+第三方组件及其他单独标明许可的内容遵循各自的许可条款。
 
-该许可证覆盖 Quant Studio、`hermes-web-ui` npm 包和 CLI、桌面应用、
-固件、发布产物、文档以及本仓库内的关联文件。
+MCP 主入口为 `bin/ekko-studio-mcp.mjs`，工具名统一使用 `ekko_studio_*` 前缀。旧的 `hermes-studio-mcp` / `hermes-web-ui-mcp` 命令及 `hermes_studio_*` 调用继续兼容。重启 MCP 客户端后可发现新工具名；Studio 会将托管服务配置迁移为 `ekko-studio-api`、`ekko-studio-plugins`、`ekko-studio-browser`、`ekko-studio-devices`、`ekko-studio-use` 和 `ekko-studio-interaction`。
 
-MCP 主入口为 `bin/ekko-studio-mcp.mjs`，工具名统一使用 `ekko_studio_*` 前缀。旧的 `hermes-studio-mcp` / `hermes-web-ui-mcp` 命令及 `hermes_studio_*` 调用继续兼容。重启 MCP 客户端后可发现新工具名；Studio 会将托管服务配置迁移为 `ekko-studio-api`、`ekko-studio-browser`、`ekko-studio-devices`、`ekko-studio-use` 和 `ekko-studio-interaction`。
+在桌面版本机使用超级管理员账号时，设备互联 MCP 可以查询已设置自动登录的设备。先用 `ekko_studio_devices_list` 获取当前能登录并读取会话的设备数量和 ID，再用 `ekko_studio_devices_sessions_list` 分页查看会话。`ekko_studio_devices_session_get` 默认返回完整对话，可用 `turns` 只看最近几轮。用户明确要求导入时，`ekko_studio_devices_session_import` 会在本机当前 Profile 新建一份完整的文字副本，保留用户和助手消息，跳过工具调用、工具结果、推理内容和附件。每次导入都会生成新 ID，远端会话保持原样。
+
+远程终端需要两端都升级到支持此功能的版本，并使用超级管理员账号。先为可信设备设置自动登录，再在桌面版「设备互联 → Studio」中勾选「允许 AI 使用远程终端」并确认。授权仅在本次登录期间有效。取消勾选会关闭本机为该设备打开的所有 AI 终端。建议使用 HTTPS 或 Tailscale。
+
+设备列表中 `terminal_enabled` 为真时，可用 `ekko_studio_devices_terminal_exec` 直接执行非交互命令，默认超时 30 秒，最长 10 分钟。`ekko_studio_devices_terminal_open` 和执行命令都会按当前聊天和设备复用终端，保留工作目录和环境变量。同一终端一次只能运行一条命令。每台目标 Studio 最多保留 4 个 MCP 终端，空闲 5 分钟后回收。可用 `ekko_studio_devices_terminal_close` 提前关闭。超时或取消会关闭终端，断线后请先核实命令结果再决定是否重试。

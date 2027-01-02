@@ -170,13 +170,20 @@ export type DesktopComputerUsePermissions = { supported: false } | {
   screenRecording: DesktopComputerUsePermissionStatus
 }
 
+export interface DeviceCredentials {
+  username: string
+  password: string
+}
+
 export interface DesktopRemoteDevice {
   id: string
   name: string
   serverUrl: string
+  hasLogin?: boolean
 }
 
 export interface DesktopRemoteDevicesState {
+  localName?: string
   devices: DesktopRemoteDevice[]
   activeDeviceId: string | null
   activeServerUrl: string | null
@@ -184,13 +191,45 @@ export interface DesktopRemoteDevicesState {
 
 export interface DesktopRemoteDevicesBridge {
   list: () => Promise<DesktopRemoteDevicesState>
-  add: (input: { name: string; serverUrl: string }) => Promise<DesktopRemoteDevicesState>
+  add: (input: { name: string; serverUrl: string; login?: DeviceCredentials }) => Promise<DesktopRemoteDevicesState>
+  saveLogin?: (id: string, login: DeviceCredentials | null) => Promise<DesktopRemoteDevicesState>
+  rename?: (id: string | null, name: string) => Promise<DesktopRemoteDevicesState>
+  onNamesChanged?: (callback: () => void) => () => void
   remove: (id: string) => Promise<DesktopRemoteDevicesState>
-  switchTo: (id: string | null) => Promise<void>
-  returnLocal: () => Promise<void>
+  open?: (id: string | null) => Promise<void>
+}
+
+export interface StudioNetworkDevice {
+  id: string
+  name: string
+  ip: string
+  online: boolean
+  hasLogin?: boolean
+  unreachable?: boolean
+}
+
+export interface StudioNetworkState {
+  terminalDevices?: string[]
+  phase: 'off' | 'starting' | 'login' | 'approval' | 'online' | 'failed' | 'timeout'
+  reconnect?: boolean
+  network?: string
+  self?: StudioNetworkDevice
+  peers: StudioNetworkDevice[]
 }
 
 export interface HermesDesktopBridge {
+  studioNetwork?: {
+    resume?: () => Promise<void>
+    state: () => Promise<StudioNetworkState>
+    start: () => Promise<StudioNetworkState>
+    login: () => Promise<StudioNetworkState>
+    stop: () => Promise<StudioNetworkState>
+    setTerminal?: (id: string, enabled: boolean) => Promise<StudioNetworkState>
+    resetTerminals?: () => Promise<void>
+    saveLogin?: (peer: string, login: DeviceCredentials | null) => Promise<StudioNetworkState>
+    rename?: (peer: string, name: string, savedId?: string) => Promise<StudioNetworkState>
+    open: (peer: string) => Promise<void>
+  }
   remoteDevices?: DesktopRemoteDevicesBridge
   computerUsePermissions?: {
     claimReminder?: () => Promise<DesktopComputerUsePermissions | null>

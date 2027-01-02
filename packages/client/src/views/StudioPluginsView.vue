@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n'
 import { NAlert, NButton, NCheckbox, NEmpty, NInput, NSelect, NTag, NDrawer, NDrawerContent, NModal, NTabs, NTab, NTabPane, NSpin, useDialog, useMessage } from 'naive-ui'
 import { isStoredSuperAdmin } from '@/api/client'
 import { pluginList, pluginRequest, pluginInvoke, type InstalledPlugin, type PluginDevelopmentProject, type Json } from '@/api/studio/plugins'
+import { localizePluginManifest } from '../../../plugin-sdk/src'
 import { pluginPages, pluginPageLocation, usePluginCatalog } from '@/composables/usePluginCatalog'
 import PageHeader from '@/components/layout/PageHeader.vue'
 import PluginIcon from '@/components/plugins/PluginIcon.vue'
@@ -24,12 +25,13 @@ import type { PluginRelease } from '@/api/studio/plugin-releases'
 import { pluginCategories as categories, matchesPluginCategory, matchesPluginSearch, installedMarketPlugin, type PluginCategory } from '@/plugins/catalog'
 import { pluginRepository, pluginUpdateState, pluginInstallationKind, publishedPluginAction, samePluginInstallation, type PublishedPluginAction } from '@/plugins/updates'
 
-const { t } = useI18n(), dialog = useDialog(), message = useMessage(), router = useRouter(), route = useRoute()
+const { t, locale } = useI18n(), dialog = useDialog(), message = useMessage(), router = useRouter(), route = useRoute()
 const { profile, snapshot, loading, error, refresh } = usePluginCatalog()
 const { updates: availableUpdates, releases: publishedReleases, unavailable: unavailableRepositories, failed: updateCheckFailed, checking: checkingUpdates, refresh: refreshUpdates } = usePluginUpdates(computed(() => snapshot.value.plugins))
 const busy = ref(false), actionError = ref(''), source = ref(''), trusted = ref(false), showInstall = ref(false)
 const installing = ref(false), installingId = ref(''), installConfirmationOpen = ref(false)
 let installConfirmationSequence = 0
+const confirmedEnable = new Set<string>()
 const scope = ref<'installed' | 'all' | 'development'>('installed')
 function scopeKeydown(event: KeyboardEvent) {
   const tabs = [...(event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role="tab"]')]
@@ -39,7 +41,7 @@ function scopeKeydown(event: KeyboardEvent) {
     : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : ['Enter', ' '].includes(event.key) ? current : -1
   if (target >= 0) { event.preventDefault(); tabs[target].click(); tabs[target].focus() }
 }
-const { entries: marketEntries, loading: marketLoading, failed: marketFailed, loaded: marketLoaded, refresh: refreshMarket } = usePluginMarket(computed(() => scope.value === 'all'))
+const { entries: marketEntries, total: marketTotal, loading: marketLoading, failed: marketFailed, loaded: marketLoaded, refresh: refreshMarket } = usePluginMarket(computed(() => scope.value === 'all'))
 const search = ref(''), category = ref<PluginCategory>('all'), state = ref('all')
 watch(scope, value => { if (value !== 'all' && ['installed', 'notInstalled'].includes(state.value)) state.value = 'all' })
 const selectedMarketId = ref('')
@@ -75,7 +77,7 @@ const catalog = computed<CatalogPlugin[]>(() => snapshot.value.plugins.map(plugi
 const developmentCatalog = computed<CatalogPlugin[]>(() => projects.value.map(project => {
     const installed = catalog.value.find(plugin => plugin.manifest.id === project.id && plugin.developmentDirectory === project.directory)
     return installed ? { ...installed, development: project, developmentEntry: true } : {
-      manifest: project.manifest || { id: project.id, name: project.id, version: '', apiVersion: 1, capabilities: [] },
+      manifest: project.manifest ? localizePluginManifest(project.manifest, locale.value) : { id: project.id, name: project.id, version: '', apiVersion: 1, permissions: [] },
       source: project.directory, installedAt: project.createdAt || 0, installed: false, enabled: false,
       status: ['missing', 'error'].includes(project.status) ? 'failed' : 'disabled', error: project.error,
       config: {}, tools: [], commands: [], actions: [], development: project, developmentEntry: true,
@@ -84,11 +86,11 @@ const developmentCatalog = computed<CatalogPlugin[]>(() => projects.value.map(pr
 const selected = computed(() => (selectedDevelopment.value ? developmentCatalog.value : catalog.value).find(plugin => plugin.manifest.id === selectedId.value))
 const activeCount = computed(() => snapshot.value.plugins.filter(plugin => plugin.status === 'active').length)
 const localEntries = computed(() => scope.value === 'development' ? developmentCatalog.value : catalog.value)
-const filtered = computed(() => localEntries.value.filter(plugin => matchesPluginCategory(plugin.manifest.capabilities, category.value)
+const filtered = computed(() => localEntries.value.filter(plugin => matchesPluginCategory(plugin.manifest.permissions, category.value)
   && (state.value === 'all' || plugin.status === state.value) && matchesPluginSearch(plugin.manifest, search.value)))
 const categoryCount = (value: PluginCategory) => scope.value === 'all'
-  ? marketEntries.value.filter(plugin => matchesPluginCategory(plugin.capabilities, value)).length
-  : localEntries.value.filter(plugin => matchesPluginCategory(plugin.manifest.capabilities, value)).length
+  ? marketEntries.value.filter(plugin => matchesPluginCategory(plugin.permissions, value)).length
+  : localEntries.value.filter(plugin => matchesPluginCategory(plugin.manifest.permissions, value)).length
 const marketInstalled = (plugin: MarketPlugin) => installedMarketPlugin(plugin, snapshot.value.plugins)
 const marketConflict = (plugin: MarketPlugin) => !marketInstalled(plugin) && snapshot.value.plugins.some(local => local.manifest.id === plugin.manifestId)
 const marketStatus = (plugin: MarketPlugin) => marketInstalled(plugin)?.status || (marketConflict(plugin) ? 'marketConflict' : 'notInstalled')
@@ -100,7 +102,7 @@ function matchesMarketState(plugin: MarketPlugin) {
   return installed?.status === state.value
 }
 const filteredMarket = computed(() => marketEntries.value.filter(plugin => matchesMarketState(plugin)
-  && matchesPluginCategory(plugin.capabilities, category.value) && matchesPluginSearch(plugin, search.value)))
+  && matchesPluginCategory(plugin.permissions, category.value) && matchesPluginSearch(plugin, search.value)))
 const marketAction = (plugin: MarketPlugin) => marketConflict(plugin) ? undefined : publishedPluginAction(marketInstalled(plugin), plugin.release)
 const actionLabel = (action: PublishedPluginAction | undefined, version: string | null | undefined) => t('studioPlugins.' + ({ install: 'install', switch: 'installMarketVersion', upgrade: 'updateTo', reinstall: 'reinstallVersion' }[action || 'install']), { version })
 const installationLabel = (plugin: InstalledPlugin) => t('studioPlugins.' + ({ development: 'updateDevelopment', local: 'localVersion', package: 'installed' }[pluginInstallationKind(plugin)]))
@@ -121,15 +123,19 @@ function manageMarket(plugin: MarketPlugin) {
   if (installed) { selectedMarket.value = undefined; details(installed) }
 }
 function installMarket(plugin: MarketPlugin) {
-  if (marketAction(plugin) && plugin.release) installPublished(plugin.release, plugin.name, marketInstalled(plugin))
+  if (marketAction(plugin) && plugin.release) installPublished(plugin.release, plugin.name, marketInstalled(plugin), plugin.author?.name)
 }
-function installPublished(release: PluginRelease, name: string, installed?: InstalledPlugin) {
+function installPublished(release: PluginRelease, name: string, installed?: InstalledPlugin, author?: string) {
   const action = publishedPluginAction(installed, release)
   if (!canManage.value || !action) return
+  const contentKey = action === 'switch' ? 'switchMarketConfirm'
+    : action === 'upgrade' ? (installed?.enabled ? 'updateConfirmEnabled' : 'updateConfirm') : 'marketInstallConfirm'
+  const content = t('studioPlugins.' + contentKey, { name, current: installed?.manifest.version || '', version: release.version,
+    repository: release.repository, author: author?.trim() || t('studioPlugins.authorUnknown') })
+    + (installed?.enabled && action === 'switch' ? '\n\n' + t('studioPlugins.updateEnabledNotice') : '')
   confirmInstallation({
     title: actionLabel(action, release.version),
-    content: t('studioPlugins.' + (action === 'switch' ? 'switchMarketConfirm' : action === 'upgrade' ? 'updateConfirm' : 'marketInstallConfirm'),
-      { name, current: installed?.manifest.version, version: release.version, repository: release.repository }),
+    content,
     positiveText: actionLabel(action, release.version),
   }, () => performInstallation(release.manifestId, async () => {
     const latest = await pluginList(), current = latest.plugins.find(local => local.manifest.id === release.manifestId)
@@ -221,7 +227,7 @@ async function performInstallation(id: string, work: () => Promise<unknown>) {
 }
 function upgrade(plugin: InstalledPlugin) {
   const release = localRelease(plugin)
-  if (release) installPublished(release, plugin.manifest.name, plugin)
+  if (release) installPublished(release, plugin.manifest.name, plugin, plugin.manifest.author?.name)
 }
 async function update(plugin: InstalledPlugin, input: object) {
   const revision = 'config' in input ? configRevisions.value[plugin.manifest.id] : snapshot.value.revision
@@ -230,7 +236,7 @@ async function update(plugin: InstalledPlugin, input: object) {
   return success
 }
 function uninstall(plugin: InstalledPlugin) {
-  dialog.warning({ title: t('studioPlugins.uninstall'), content: t('studioPlugins.uninstallConfirm', { name: plugin.manifest.name }), positiveText: t('common.confirm'), negativeText: t('common.cancel'), onPositiveClick: async () => {
+  dialog.warning({ title: t('studioPlugins.uninstall'), content: t('studioPlugins.uninstallConfirm', { name: plugin.manifest.name }), positiveText: t('common.confirm'), positiveButtonProps: { type: 'primary' }, negativeText: t('common.cancel'), onPositiveClick: async () => {
     const success = await perform(async () => {
       const latest = await pluginList(), current = latest.plugins.find(local => local.manifest.id === plugin.manifest.id)
       if (!samePluginInstallation(plugin, current)) throw new Error(t('studioPlugins.marketChanged'))
@@ -243,7 +249,7 @@ function uninstall(plugin: InstalledPlugin) {
   } })
 }
 function unlinkDevelopment(plugin: CatalogPlugin) {
-  dialog.warning({ title: t('studioPlugins.devUnlink'), content: t('studioPlugins.devUnlinkConfirm', { name: plugin.manifest.name }), positiveText: t('common.confirm'), negativeText: t('common.cancel'), onPositiveClick: async () => {
+  dialog.warning({ title: t('studioPlugins.devUnlink'), content: t('studioPlugins.devUnlinkConfirm', { name: plugin.manifest.name }), positiveText: t('common.confirm'), positiveButtonProps: { type: 'primary' }, negativeText: t('common.cancel'), onPositiveClick: async () => {
     const success = await perform(async () => { const { revision } = await pluginList(); await pluginRequest(undefined, '/' + encodeURIComponent(plugin.manifest.id) + '/development?revision=' + revision, undefined, 'DELETE') })
     if (success) { if (plugin.installed) scope.value = 'installed'; closeDetails() }
   } })
@@ -257,8 +263,16 @@ function activateLinkedPlugin(plugin: CatalogPlugin, label: 'common.enable' | 's
   confirmInstallation({ title: t(label), content: t('studioPlugins.devTrust', { path: plugin.development!.directory }), positiveText: t(label) }, activate)
 }
 function enablePlugin(plugin: CatalogPlugin) {
-  if (plugin.development && plugin.development.status !== 'missing') activateLinkedPlugin(plugin, 'common.enable')
-  else void update(plugin, { enabled: true })
+  if (plugin.development && plugin.development.status !== 'missing') { activateLinkedPlugin(plugin, 'common.enable'); return }
+  const key = plugin.manifest.id + '@' + plugin.manifest.version
+  const enable = () => update(plugin, { enabled: true })
+  if (confirmedEnable.has(key)) { void enable(); return }
+  confirmInstallation({
+    title: t('common.enable'),
+    content: t('studioPlugins.enableConfirm', { name: plugin.manifest.name, author: plugin.manifest.author?.name?.trim() || t('studioPlugins.authorUnknown'),
+      repository: pluginRepository(plugin) || t('studioPlugins.repositoryUnknown') }),
+    positiveText: t('common.enable'),
+  }, async () => { const ok = await enable(); if (ok) confirmedEnable.add(key); return ok })
 }
 function reloadPlugin(plugin: CatalogPlugin) {
   if (plugin.development && plugin.development.status !== 'missing') activateLinkedPlugin(plugin, 'studioPlugins.reload')
@@ -291,6 +305,7 @@ async function logs(id: string) {
 <template>
   <main class="studio-plugins">
     <PageHeader><header class="page-header center-header"><h2 class="header-title">{{ t('studioPlugins.title') }}</h2><NButton quaternary size="small" :loading="loading || (scope === 'all' && marketLoading)" @click="reloadCatalog">{{ t('mcp.refresh') }}</NButton></header></PageHeader>
+    <div class="plugin-risk-banner-wrap"><div class="plugin-risk-banner" role="note"><span class="plugin-risk-banner-icon" aria-hidden="true">!</span><span>{{ t('studioPlugins.thirdPartyRisk') }}</span></div></div>
     <div class="center-scroll">
     <div class="center-content">
       <aside class="developer-banner" data-theme-surface="card" :aria-label="t('studioPlugins.developTitle')">
@@ -315,7 +330,7 @@ async function logs(id: string) {
       <div class="catalog-heading">
         <NTabs v-model:value="scope" type="line" class="catalog-scopes" role="tablist" :aria-label="t('studioPlugins.title')" @keydown="scopeKeydown">
           <NTab name="installed" id="plugins-tab-installed" role="tab" :aria-selected="scope === 'installed'" :tabindex="scope === 'installed' ? 0 : -1" aria-controls="plugin-catalog-panel">{{ t('studioPlugins.installed') }} <span class="scope-count">{{ snapshot.plugins.length }}</span></NTab>
-          <NTab name="all" id="plugins-tab-all" role="tab" :aria-selected="scope === 'all'" :tabindex="scope === 'all' ? 0 : -1" aria-controls="plugin-catalog-panel">{{ t('studioPlugins.all') }} <span v-if="marketLoaded" class="scope-count">{{ marketEntries.length }}</span></NTab>
+          <NTab name="all" id="plugins-tab-all" role="tab" :aria-selected="scope === 'all'" :tabindex="scope === 'all' ? 0 : -1" aria-controls="plugin-catalog-panel">{{ t('studioPlugins.all') }} <span v-if="marketTotal !== null" class="scope-count">{{ marketTotal }}</span></NTab>
           <NTab v-if="canManage && projects.length" name="development" id="plugins-tab-development" role="tab" :aria-selected="scope === 'development'" :tabindex="scope === 'development' ? 0 : -1" aria-controls="plugin-catalog-panel">{{ t('studioPlugins.devProjects') }} <span class="scope-count">{{ projects.length }}</span></NTab>
         </NTabs>
         <div class="catalog-actions">
@@ -325,6 +340,7 @@ async function logs(id: string) {
       </div>
       <section id="plugin-catalog-panel" class="catalog-panel" role="tabpanel" :aria-labelledby="'plugins-tab-' + scope">
       <NAlert v-if="scope === 'all' && marketFailed" type="warning">{{ t('studioPlugins.marketUnavailable') }} <NButton text :loading="marketLoading" @click="refreshMarket(true)">{{ t('common.retry') }}</NButton></NAlert>
+      <div v-if="scope === 'all'" class="market-risk-note" role="note"><span class="market-risk-note-icon" aria-hidden="true">i</span><span>{{ t('studioPlugins.marketThirdPartyNotice') }}</span></div>
       <div class="search-row">
         <NInput v-model:value="search" clearable size="large" :placeholder="t('studioPlugins.search')" :aria-label="t('studioPlugins.search')">
           <template #prefix><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="m16 16 5 5" /></svg></template>
@@ -355,7 +371,7 @@ async function logs(id: string) {
               <PluginCardMetadata compact :author="plugin.author?.name" :repository="plugin.repository" :stars="plugin.repositoryStars"
                 :version="marketInstalled(plugin)?.manifest.version || plugin.version" :installed="Boolean(marketInstalled(plugin))"
                 :published-version="plugin.version" :update-state="marketUpdateState(plugin)">
-                <div class="card-features"><span v-for="item in categories.slice(1).filter(value => matchesPluginCategory(plugin.capabilities, value))" :key="item">{{ t('studioPlugins.' + item) }}</span></div>
+                <div class="card-features"><span v-for="item in categories.slice(1).filter(value => matchesPluginCategory(plugin.permissions, value))" :key="item">{{ t('studioPlugins.' + item) }}</span></div>
               </PluginCardMetadata>
             </div>
             <footer class="card-footer">
@@ -385,7 +401,7 @@ async function logs(id: string) {
             <p class="card-description">{{ plugin.manifest.description || plugin.manifest.id }}</p>
             <PluginCardMetadata compact :author="plugin.manifest.author?.name" :repository="pluginRepository(plugin)" :stars="localRelease(plugin)?.repositoryStars"
               :version="plugin.manifest.version" :installed="plugin.installed" :published-version="localPublishedVersion(plugin)" :update-state="localUpdateState(plugin)">
-              <div class="card-features"><span v-for="item in categories.slice(1).filter(value => matchesPluginCategory(plugin.manifest.capabilities, value))" :key="item">{{ t('studioPlugins.' + item) }}</span></div>
+              <div class="card-features"><span v-for="item in categories.slice(1).filter(value => matchesPluginCategory(plugin.manifest.permissions, value))" :key="item">{{ t('studioPlugins.' + item) }}</span></div>
             </PluginCardMetadata>
           </div>
           <footer class="card-footer">
@@ -411,6 +427,7 @@ async function logs(id: string) {
       <div class="detail-stack">
         <p>{{ t('studioPlugins.installHint') }}</p>
         <NInput v-model:value="source" :disabled="installing" :placeholder="t('studioPlugins.source')" :aria-label="t('studioPlugins.source')" />
+        <p class="plugin-risk-note">{{ t('studioPlugins.installRiskNote') }}</p>
         <NCheckbox v-model:checked="trusted" :disabled="installing" :aria-disabled="installing">{{ t('studioPlugins.trust') }}</NCheckbox>
         <PluginInstallFeedback v-if="installing" loading />
         <NAlert v-if="actionError" type="error">{{ actionError }}</NAlert>
@@ -430,7 +447,7 @@ async function logs(id: string) {
             :version="marketInstalled(selectedMarket)?.manifest.version || selectedMarket.version" :installed="Boolean(marketInstalled(selectedMarket))"
             :published-version="selectedMarket.version" :update-state="marketUpdateState(selectedMarket)" />
           <p class="detail-description">{{ selectedMarket.description }}</p>
-          <div class="card-features"><span v-for="item in categories.slice(1).filter(value => matchesPluginCategory(selectedMarket!.capabilities, value))" :key="item">{{ t('studioPlugins.' + item) }}</span></div>
+          <div class="card-features"><span v-for="item in categories.slice(1).filter(value => matchesPluginCategory(selectedMarket!.permissions, value))" :key="item">{{ t('studioPlugins.' + item) }}</span></div>
           <div class="project-metadata">
             <p v-if="selectedMarket.license"><strong>{{ t('studioPlugins.license') }}:</strong> {{ selectedMarket.license }}</p>
           </div>
@@ -470,6 +487,7 @@ async function logs(id: string) {
                   <div class="actions"><a v-for="link in pluginLinks(selected)" :key="link.key" :href="link.url" target="_blank" rel="noopener noreferrer"><span>{{ t('studioPlugins.' + link.key) }}</span><ExternalLinkIcon /></a></div>
                   <div class="capability-list"><NTag v-for="keyword in selected.manifest.keywords || []" :key="keyword" size="small" :bordered="false">{{ keyword }}</NTag></div>
                 </div>
+                <p v-if="!selected.source.startsWith('builtin:')" class="third-party-note">{{ t('studioPlugins.thirdPartySourceNote') }}</p>
                 <h4>{{ t('studioPlugins.availableIn') }}</h4>
                 <div v-if="pluginPages(selected).length" class="view-list">
                   <RouteLinkItem v-for="view in pluginPages(selected)" :key="view.id" :to="pluginPageLocation(selected, view.id)" class="view-link"><span>{{ view.title }}</span><ChevronRightIcon /></RouteLinkItem>
@@ -477,7 +495,8 @@ async function logs(id: string) {
                 <p v-else>{{ t('studioPlugins.noPage') }}</p>
                 <div class="capability-list"><NTag v-for="slot in [...new Set(pluginPages(selected).map(view => view.slot))]" :key="slot" size="small">{{ t('studioPlugins.slot_' + slot) }}</NTag></div>
                 <h4>{{ t('studioPlugins.capabilities') }}</h4>
-                <div class="capability-list"><NTag v-for="capability in selected.manifest.capabilities" :key="capability" size="small" :bordered="false">{{ capability }}</NTag></div>
+                <p class="permission-note">{{ t('studioPlugins.permissionBoundary') }}</p>
+                <div class="capability-list"><NTag v-for="capability in selected.manifest.permissions" :key="capability" size="small" :bordered="false">{{ capability }}</NTag></div>
                 <div class="operation-list"><p v-for="operation in [...selected.tools, ...selected.commands, ...selected.actions]" :key="operation.name"><strong>{{ operation.name }}</strong><span>{{ operation.description }}</span></p></div>
               </div>
             </NTabPane>
@@ -532,6 +551,15 @@ async function logs(id: string) {
 .center-header h2 { margin: 0; font-size: 16px; }
 .center-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0 24px; }
 .center-content { width: 100%; max-width: 1200px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; padding: 24px 8px; }
+.plugin-risk-banner-wrap { padding: 12px 24px 0; }
+.plugin-risk-banner { display: flex; align-items: flex-start; gap: 10px; max-width: 1200px; margin: 0 auto; padding: 10px 14px; border: 1px solid rgba(var(--warning-rgb), .35); border-radius: $radius-sm; background: rgba(var(--warning-rgb), .08); color: $text-secondary; font-size: 12px; line-height: 1.7; }
+.plugin-risk-banner-icon, .market-risk-note-icon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 16px; height: 16px; margin-top: 2px; border-radius: 50%; color: $bg-card; font-size: 11px; font-weight: 700; line-height: 1; }
+.plugin-risk-banner-icon { background: $warning; }
+.market-risk-note { display: flex; align-items: flex-start; gap: 10px; padding: 10px 14px; border: 1px solid rgba(var(--accent-primary-rgb), .2); border-radius: $radius-sm; background: rgba(var(--accent-primary-rgb), .06); color: $text-secondary; font-size: 12px; line-height: 1.7; }
+.market-risk-note-icon { background: $accent-primary; }
+.plugin-risk-note { padding: 10px 12px; border-radius: $radius-sm; background: rgba(var(--accent-primary-rgb), .06); font-size: 12px; }
+.third-party-note { padding: 10px 12px; border-radius: $radius-sm; background: rgba(var(--warning-rgb), .08); font-size: 12px; }
+.permission-note { font-size: 12px; color: $text-muted; }
 .developer-banner { display: flex; align-items: center; gap: 16px; padding: 18px 20px; background: $bg-card; border: 1px solid $border-light; border-radius: $radius-lg; }
 .developer-icon { flex-shrink: 0; color: $text-secondary; }
 .developer-copy { flex: 1; min-width: 0; }

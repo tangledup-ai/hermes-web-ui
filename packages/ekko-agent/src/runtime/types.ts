@@ -9,7 +9,7 @@ import type { MemoryService } from '../memory/service'
 import type { SkillReviewUsageEvent } from '../skills/review'
 import type { EkkoLogWriter } from '../logging/file-logger'
 import type { EkkoRuntimeLogContext } from '../logging/runtime-logger'
-import type { EkkoExternalSkillDirectory } from '../skills/external-directories'
+import type { EkkoExternalSkillDirectory, EkkoSkillDiscoverySettings } from '../skills/external-directories'
 import type { EkkoJevOverrides } from '../jev'
 
 export interface AgentRuntimeContextEstimate {
@@ -66,6 +66,8 @@ export interface AgentRuntimeOptions {
   externalSkillDirectories?: EkkoExternalSkillDirectory[]
   /** Skill names excluded from prompt injection and deterministic routing. */
   disabledSkillNames?: string[]
+  /** Resolve Profile-backed skill settings once per run or context estimate. */
+  resolveSkillDiscovery?: () => EkkoSkillDiscoverySettings
   /** Trigger a background skill review after this many tool calls in one session. Set to 0 to disable. */
   skillReviewEveryToolCalls?: number
   systemPrompt?: string
@@ -100,6 +102,15 @@ export interface AgentRuntimeRunInput {
   /** Default true. Scoped hosts without execution tools may omit generic shell/code guidance. Does not grant or remove tools. */
   toolExecutionGuidelinesEnabled?: boolean
   skills?: AgentSkill[]
+  /**
+   * User intent used by automatic skill routing instead of the latest memory
+   * or user message. Hosts that merge injected context into one user turn,
+   * such as Workflow nodes that prepend upstream results and selected skill
+   * bodies, pass the underlying task here so that injected text cannot select
+   * skills. Model messages and memory behavior are unaffected; omitting it
+   * keeps routing on the latest user message.
+   */
+  skillRoutingText?: string
   maxSteps?: number
   maxModelRetries?: number
   /** Ask the model to correct or change approach after one tool fails this many times in a row. */

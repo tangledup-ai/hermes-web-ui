@@ -15,7 +15,7 @@
  * property we assert, not the exact threshold value.
  */
 
-import { mkdtempSync, rmSync, writeFileSync, unlinkSync } from 'fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, unlinkSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -43,6 +43,21 @@ describe('KnowledgeWatcherManager — real filesystem', () => {
     } catch {
       /* best-effort */
     }
+  })
+
+  it('watches a vault under a hidden home while ignoring hidden entries inside it', async () => {
+    const rootPath = join(tempDir, '.hermes-web-ui', 'upload')
+    mkdirSync(join(rootPath, '.private'), { recursive: true })
+    const added: string[] = []
+    manager.emitter.on('knowledge:ingest:add', e => added.push(e.path))
+    await manager.addVault({ id: 1, rootPath }).ready
+    await new Promise(resolve => setTimeout(resolve, 250))
+    writeFileSync(join(rootPath, '.secret.md'), 'hidden')
+    writeFileSync(join(rootPath, '.private', 'a.md'), 'private')
+    const visible = join(rootPath, 'visible.md')
+    writeFileSync(visible, 'visible')
+    await new Promise(resolve => setTimeout(resolve, BATCH_WAIT_MS))
+    expect(added).toEqual([visible])
   })
 
   it('emits ingest:add when a file is created', async () => {

@@ -94,6 +94,7 @@ interface HistoricalSkillView {
   toolCallId?: string
   name: string
   filePath: string
+  baseDirectory?: string
   declaredCharacters?: number
   declaredHash?: string
   body: string
@@ -172,6 +173,7 @@ export class AgentRuntime {
   private readonly skillDirectory?: string
   private readonly externalSkillDirectories: EkkoExternalSkillDirectory[]
   private readonly disabledSkillNames: string[]
+  private readonly resolveSkillDiscovery?: AgentRuntimeOptions['resolveSkillDiscovery']
   private readonly systemPrompt?: string
   private readonly runtimeInstructions: string[]
   private readonly temporaryRuntimeInstructions?: () => string[]
@@ -216,6 +218,7 @@ export class AgentRuntime {
     this.skillDirectory = String(options.skillDirectory || '').trim() || undefined
     this.externalSkillDirectories = options.externalSkillDirectories ?? []
     this.disabledSkillNames = options.disabledSkillNames ?? []
+    this.resolveSkillDiscovery = options.resolveSkillDiscovery
     this.systemPrompt = options.systemPrompt
     this.runtimeInstructions = options.runtimeInstructions ?? []
     this.temporaryRuntimeInstructions = options.temporaryRuntimeInstructions
@@ -338,6 +341,15 @@ export class AgentRuntime {
     }
   }
 
+  /** Withdraw a pending stop while the same foreground tool batch is still running. */
+  cancelBoundaryInterrupt(sessionId: string, expectedRunId: string): boolean {
+    const run = this.activeBoundaryRuns.get(expectedRunId)
+    if (!run || run.sessionId !== sessionId || run.terminal || run.phase !== 'tool_batch'
+      || !run.pending || run.modelController.signal.aborted) return false
+    run.pending = false
+    return true
+  }
+
   /**
    * Estimate the provider-visible context without starting a model run.
    *
@@ -346,6 +358,7 @@ export class AgentRuntime {
    * outside the runtime.
    */
   async estimateContext(input: AgentRuntimeRunInput): Promise<AgentRuntimeContextEstimate> {
+    input = this.withSkillDiscovery(input)
     await this.refreshTools(this.runToolContext(input))
     const modelClient = this.modelClientFor(input)
     const skillRouting = await this.skillRouting(input)
@@ -357,6 +370,7 @@ export class AgentRuntime {
   }
 
   async run(input: AgentRuntimeRunInput): Promise<AgentRuntimeRunResult> {
+    input = this.withSkillDiscovery(input)
     const runId = randomUUID()
     return this.jev.runScoped(input.signal, () => this.runWithSnapshot(input, runId), diagnostic => {
       const context = { sessionId: this.contextKeyFor(input), ...input.logContext }
@@ -937,6 +951,17 @@ export class AgentRuntime {
     }
   }
 
+  private withSkillDiscovery(input: AgentRuntimeRunInput): AgentRuntimeRunInput {
+    const skillDiscovery = this.resolveSkillDiscovery?.()
+      ?? input.toolContext?.skillDiscovery
+      ?? this.toolContext?.skillDiscovery
+    if (!skillDiscovery) return input
+    return {
+      ...input,
+      toolContext: { ...input.toolContext, skillDiscovery },
+    }
+  }
+
   private async skillRouting(input: AgentRuntimeRunInput, semantic = false): Promise<SkillRoutingResolution> {
     if (
       !this.toolsEnabled ||
@@ -950,15 +975,19 @@ export class AgentRuntime {
         .find(message => message.role === 'user' && message.content.trim())
         ?.content
       : undefined
-    const latestUserMessage = latestMemoryUserMessage || [...normalizeAgentMessages(input.messages)]
-      .reverse()
-      .find(message => message.role === 'user' && message.content.trim())
-      ?.content
+    const latestUserMessage = input.skillRoutingText === undefined
+      ? latestMemoryUserMessage || [...normalizeAgentMessages(input.messages)]
+        .reverse()
+        .find(message => message.role === 'user' && message.content.trim())
+        ?.content
+      : input.skillRoutingText
+    const discovery = input.toolContext?.skillDiscovery
+    const settings = discovery?.skillDirectory === this.skillDirectory ? discovery : undefined
     return resolveSkillRouting(
       this.skillDirectory,
       latestUserMessage,
-      this.externalSkillDirectories,
-      this.disabledSkillNames,
+      settings?.externalSkillDirectories ?? this.externalSkillDirectories,
+      settings?.disabledSkillNames ?? this.disabledSkillNames,
       semantic,
     )
   }
@@ -1091,6 +1120,7 @@ export class AgentRuntime {
     const modelClient = this.modelClientFor(input)
     this.skillReview.schedule({
       modelClient,
+      skillDiscovery: input.toolContext?.skillDiscovery,
       model: input.model ?? input.modelDefaults?.model ?? this.modelDefaults?.model,
       messages: messages.map(message => ({ ...message })),
       requestLogger: this.runtimeLogger,
@@ -1696,6 +1726,7 @@ function reconcileMatchedSkillContext(
     ))
     const expectedHash = skillContentHash(skill.content)
     const reusable = [...candidates].reverse().find(view => (
+      view.baseDirectory === skill.directory &&
       view.declaredCharacters === view.body.length &&
       (!view.declaredHash || view.declaredHash === expectedHash) &&
       skillContentHash(view.body) === expectedHash
@@ -1730,6 +1761,7 @@ function parseHistoricalSkillView(content: string): Omit<HistoricalSkillView, 'm
   return {
     name,
     filePath,
+    baseDirectory: header.match(/\bbaseDirectory=(.+)$/)?.[1],
     ...(Number.isSafeInteger(declaredCharacters) ? { declaredCharacters } : {}),
     ...(declaredHash ? { declaredHash } : {}),
     body: content.slice(headerEnd + 1),

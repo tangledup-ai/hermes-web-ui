@@ -1,14 +1,16 @@
 import { deploymentUrl } from '@/utils/deployment-url'
 import { chatSessionAgentAvatar, PERSON_AVATAR } from '@/utils/chat-agent-avatar'
 import { deleteSessionMessages, type MessageDeletionResult } from '@/api/studio/sessions'
-import { isNativeCodingAgent } from '@/utils/agent-catalog'
+import { agentSupportsSessionModelSwitching, isNativeCodingAgent } from '@/utils/agent-catalog'
 import { historySessionSource, isBuiltinEkkoSession } from '@/utils/hermes/session-agent'
 import { isKnownEkkoSessionCommand } from '@/utils/hermes/bridge-session-commands'
 import { normalizeRunUsage, type RunUsageSummary } from '@/utils/run-usage'
 import { mergeTaskPlanMessages, type TaskPlanSnapshot } from '@/utils/task-plan'
 import { applyPersonTimelinePage, applyPersonFlowUpdate, preservePersonTimelineWindow } from '@/utils/person-timeline'
+import type { PendingInboxEvent } from '@/api/studio/pending-inbox'
 import { startRunViaSocket, onUnobservedRunStarted, resumeSession, registerSessionHandlers, unregisterSessionHandlers, getChatRunSocket, respondToolApproval, onPeerUserMessage, onPersonUpdated, onSessionCommand, onSessionTitleUpdated, onSessionWorkspaceUpdated, onSessionSettingsUpdated, onRunUsageUpdated, respondClarify, type ChatRunTransport, type RunEvent, type ResumeSessionPayload, type StartRunRequest, type ContentBlock as ContentBlockImport } from '@/api/studio/chat'
-import { archiveSession as archiveSessionApi, deleteSession as deleteSessionApi, fetchSessionMessagesPage, fetchSessions, fetchWorkspaceRunChangeFile, setSessionModel, setSessionPushEnabled as persistSessionPushEnabled, setSessionReasoningEffort as persistSessionReasoningEffort, type HermesMessage, type SessionSummary, type WorkspaceRunChangeFileDetail, type WorkspaceRunChangeSummary } from '@/api/studio/sessions'
+import { archiveSession as archiveSessionApi, deleteSession as deleteSessionApi, fetchSessionMessagesPage, fetchSessions, fetchWorkspaceRunChangeFile, setSessionModel, setSessionPermissionMode as persistSessionPermissionMode, setSessionPushEnabled as persistSessionPushEnabled, setSessionReasoningEffort as persistSessionReasoningEffort, type HermesMessage, type SessionSummary, type WorkspaceRunChangeFileDetail, type WorkspaceRunChangeSummary } from '@/api/studio/sessions'
+import type { AgentPermissionMode } from '@/api/studio/agents'
 import { getActiveProfileName } from '@/api/client'
 import { onAuthInvalidated } from '@/api/auth-invalidation'
 import { inferCodingAgentApiMode, normalizeCodingAgentApiMode, type ChatCodingAgentId } from '@/api/coding-agents'
@@ -98,6 +100,8 @@ export interface Attachment {
 export interface Message {
   personTaskReturn?: import('@/api/person').PersonTaskReturn
   storedMessageId?: number
+  /** Keep mounted content (e.g. a playing video) when a live ID becomes a stored ID. */
+  renderKey?: string
   taskPlan?: TaskPlanSnapshot
   id: string
   role: 'user' | 'assistant' | 'system' | 'tool' | 'command'
@@ -120,6 +124,8 @@ export interface Message {
   // 不含 <think> 包裹标签；内容自身可以为多段纯文本。
   reasoning?: string
   queued?: boolean
+  safeInsertRunId?: string
+  steeringPending?: boolean
   systemType?: 'command' | 'error' | 'fork-divider' | 'tool-run'
   commandAction?: string
   commandData?: Record<string, unknown>
@@ -420,6 +426,8 @@ export function formatMessageWithReference(reference: MessageReference, content:
 
 export interface PendingApproval {
   sessionId: string
+  inboxProfile?: string
+  sessionSource?: string
   approvalId: string
   command: string
   description: string
@@ -428,10 +436,14 @@ export interface PendingApproval {
   isMemoryWrite: boolean
   requestedAt: number
   countdownDeadline: number
+  submitting?: boolean
+  submissionFailed?: boolean
 }
 
 export interface PendingClarify {
   sessionId: string
+  inboxProfile?: string
+  sessionSource?: string
   clarifyId: string
   question: string
   choices: string[] | null
@@ -440,6 +452,8 @@ export interface PendingClarify {
   timeoutMs: number
   requestedAt: number
   countdownDeadline: number
+  submitting?: boolean
+  submissionFailed?: boolean
 }
 
 export interface QueueInsertionState {
@@ -465,6 +479,7 @@ export interface Session {
   codingAgentId?: ChatCodingAgentId
   codingAgentMode?: 'global' | 'scoped'
   agentPreset?: string
+  permissionMode?: 'full_access' | 'ask'
   botType?: string
   messages: Message[]
   messagesLoaded?: boolean
@@ -525,6 +540,12 @@ export function uid(): string {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8)
 }
 
+function assignPersistedMessageId(message: Message, persistedId: string) {
+  if (message.id === persistedId) return
+  message.renderKey ??= message.id
+  message.id = persistedId
+}
+
 export function alignWorkspaceChangeAssistantMessage(
   messages: Message[],
   change: WorkspaceRunChangeSummary | null | undefined,
@@ -541,7 +562,7 @@ export function alignWorkspaceChangeAssistantMessage(
   const message = messages.find(item => item.id === currentAssistantMessageId)
   const idAlreadyLoaded = messages.some(item => item.id === persistedAssistantMessageId)
   if (message && !idAlreadyLoaded) {
-    message.id = persistedAssistantMessageId
+    assignPersistedMessageId(message, persistedAssistantMessageId)
     return persistedAssistantMessageId
   }
   return idAlreadyLoaded ? persistedAssistantMessageId : currentAssistantMessageId
@@ -602,7 +623,7 @@ function errorMessageText(error: unknown): string {
   }
 }
 
-export async function uploadFiles(attachments: Attachment[]): Promise<{ name: string; path: string }[]> {
+export async function uploadFiles(attachments: Attachment[], signal?: AbortSignal): Promise<{ name: string; path: string }[]> {
   if (attachments.length === 0) return []
   const formData = new FormData()
   for (const att of attachments) {
@@ -617,6 +638,7 @@ export async function uploadFiles(attachments: Attachment[]): Promise<{ name: st
     method: 'POST',
     body: formData,
     headers,
+    signal,
   })
   if (!res.ok) throw new Error(await responseErrorMessage(res, 'Upload failed'))
   const data = await res.json() as { files: { name: string; path: string }[] }
@@ -1132,6 +1154,13 @@ function mapHermesMessages(msgs: HermesMessage[], taskPlans: unknown[] = [], pre
     })
   }
   const restored = mergeTaskPlanMessages(result, taskPlans)
+  const renderKeys = new Map(previous.filter(m => m.renderKey).map(m => [m.id, m.renderKey]))
+  if (renderKeys.size) {
+    for (const message of restored) {
+      const key = renderKeys.get(message.id)
+      if (key) message.renderKey = key
+    }
+  }
   const restoredIds = new Set(restored.map(message => message.id))
   return mergeTaskPlanMessages(restored, previous.filter(message => message.taskPlan && restoredIds.has(message.id)).map(message => message.taskPlan))
 }
@@ -1202,6 +1231,7 @@ export function mapHermesSession(s: SessionSummary): Session {
     provider: s.provider || (s as any).billing_provider || '',
     apiMode: s.api_mode,
     agentPreset: s.agent_preset || undefined,
+    permissionMode: s.permission_mode === 'ask' ? 'ask' : 'full_access',
     botType: s.bot_type || undefined,
     reasoningEffort: s.reasoning_effort || undefined,
     messageCount: s.message_count,
@@ -1345,6 +1375,8 @@ function createChatState(scopedSessionId?: string) {
   const activeSessionId = ref<string | null>(null)
   const focusMessageId = ref<string | null>(null)
   const streamStates = ref<Map<string, { abort: () => void }>>(new Map())
+  const pendingAttachmentSends = new Map<string, { controller: AbortController; messageId: string; content: string; attachments: Attachment[] }>()
+  const cancelledAttachmentDrafts = ref(new Map<string, { content: string; attachments: Attachment[] }>())
   /** sessionId → server-reported isWorking status */
   const serverWorking = ref<Set<string>>(new Set())
   /** Authoritative live delegation counts, never inferred from transcript history. */
@@ -1358,8 +1390,15 @@ function createChatState(scopedSessionId?: string) {
     backgroundPendingBySession.value.clear()
   }
 
+  function clearPendingAttachmentSends() {
+    for (const pending of pendingAttachmentSends.values()) pending.controller.abort()
+    pendingAttachmentSends.clear()
+    cancelledAttachmentDrafts.value.clear()
+  }
+
   const unsubscribeAuthInvalidation = onAuthInvalidated(() => {
     runtimeGeneration += 1
+    clearPendingAttachmentSends()
     clearBackgroundObservers()
     streamStates.value.clear()
     serverWorking.value.clear()
@@ -1371,6 +1410,7 @@ function createChatState(scopedSessionId?: string) {
   onScopeDispose(() => {
     unsubscribeAuthInvalidation()
     runtimeGeneration += 1
+    clearPendingAttachmentSends()
     clearBackgroundObservers()
     if (scopedSessionId) unregisterSessionHandlers(scopedSessionId)
   })
@@ -1456,6 +1496,7 @@ function createChatState(scopedSessionId?: string) {
   /** Inputs submitted locally that have not yet been acknowledged by the server. */
   const pendingUserMessageIds = new Map<string, Set<string>>()
   /** sessionId → server-owned safe-boundary insertion state */
+  const safeInsertRejection = ref<{ sessionId: string; generation?: string; unconfirmed?: boolean }>()
   const queueInsertionStates = ref<Map<string, QueueInsertionState>>(new Map())
   /** sessionId → queue ids that server reported as dequeued before the peer message arrived */
   const dequeuedQueueIds = ref<Map<string, Set<string>>>(new Map())
@@ -1568,6 +1609,7 @@ function createChatState(scopedSessionId?: string) {
     activeRuntimeMode = mode
     runtimeMode.value = mode
     runtimeGeneration += 1
+    clearPendingAttachmentSends()
     clearBackgroundObservers()
     sessions.value = []
     pendingRunUsage.clear()
@@ -1576,8 +1618,8 @@ function createChatState(scopedSessionId?: string) {
     queuedUserMessages.value = new Map()
     pendingUserMessageIds.clear()
     queueInsertionStates.value = new Map()
-    pendingApprovals.value = new Map([...pendingApprovals.value].filter(([id]) => id.startsWith('person-main-')))
-    pendingClarifies.value = new Map([...pendingClarifies.value].filter(([id]) => id.startsWith('person-main-')))
+    pendingApprovals.value = new Map([...pendingApprovals.value].filter(([id, request]) => request.inboxProfile || id.startsWith('person-main-')))
+    pendingClarifies.value = new Map([...pendingClarifies.value].filter(([id, request]) => request.inboxProfile || id.startsWith('person-main-')))
     pendingApprovalResponseIds.clear()
     pendingClarifyResponseIds.clear()
     streamStates.value = new Map()
@@ -1780,7 +1822,7 @@ function createChatState(scopedSessionId?: string) {
         target.messages.push(message)
       }
       if (message) {
-        if (persistedId && !target.messages.some(m => m !== message && m.id === persistedId)) message.id = persistedId
+        if (persistedId && !target.messages.some(m => m !== message && m.id === persistedId)) assignPersistedMessageId(message, persistedId)
         if (summary) message.runUsage = summary
         if (taskReturn) message.personTaskReturn = taskReturn
       }
@@ -1941,6 +1983,7 @@ function createChatState(scopedSessionId?: string) {
           existing.provider = fresh.provider
           existing.apiMode = fresh.apiMode || existing.apiMode
           existing.reasoningEffort = fresh.reasoningEffort
+          existing.permissionMode = fresh.permissionMode
           if (!pushEnabledWriteTargets.has(existing.id)) existing.pushEnabled = fresh.pushEnabled
           existing.messageCount = fresh.messageCount
           applySessionTokenUsage(existing, fresh)
@@ -2052,6 +2095,9 @@ function createChatState(scopedSessionId?: string) {
       if (detail.session.title) target.title = detail.session.title
       target.workspace = detail.session.workspace || target.workspace || null
       target.botType = detail.session.bot_type || target.botType
+      if (detail.session.permission_mode === 'ask' || detail.session.permission_mode === 'full_access') {
+        target.permissionMode = detail.session.permission_mode
+      }
       target.isPinned = Boolean(detail.session.is_pinned)
       target.categoryId = detail.session.category_id ?? null
       if (!pushEnabledWriteTargets.has(sid)) target.pushEnabled = Boolean(detail.session.push_enabled)
@@ -2078,6 +2124,7 @@ function createChatState(scopedSessionId?: string) {
     codingAgentId?: ChatCodingAgentId
     codingAgentMode?: 'global' | 'scoped'
     agentPreset?: string
+    permissionMode?: 'full_access' | 'ask'
     workspace?: string | null
     categoryId?: number | null
     baseUrl?: string
@@ -2097,6 +2144,7 @@ function createChatState(scopedSessionId?: string) {
       codingAgentId,
       codingAgentMode,
       agentPreset: options.agentPreset,
+      permissionMode: options.permissionMode === 'ask' ? 'ask' : 'full_access',
       messages: [],
       createdAt: Date.now(),
       updatedAt: Date.now(),
@@ -2414,6 +2462,7 @@ function createChatState(scopedSessionId?: string) {
     codingAgentId?: ChatCodingAgentId
     codingAgentMode?: 'global' | 'scoped'
     agentPreset?: string
+    permissionMode?: 'full_access' | 'ask'
     workspace?: string | null
     categoryId?: number | null
     baseUrl?: string
@@ -2434,6 +2483,7 @@ function createChatState(scopedSessionId?: string) {
       codingAgentId,
       codingAgentMode: options.codingAgentMode,
       agentPreset: options.agentPreset,
+      permissionMode: runtimeMode.value === 'global_agent' ? 'full_access' : (options.permissionMode === 'ask' ? 'ask' : 'full_access'),
       workspace: options.workspace,
       categoryId: options.categoryId,
       baseUrl: options.baseUrl,
@@ -2445,40 +2495,44 @@ function createChatState(scopedSessionId?: string) {
     return session
   }
 
-  async function switchSessionModel(modelId: string, provider?: string, sessionId?: string, apiMode?: ProviderApiMode): Promise<boolean> {
+  async function switchSessionModel(modelId: string, provider?: string, sessionId?: string, apiMode?: ProviderApiMode, reasoningEffort?: string): Promise<boolean> {
     const targetId = sessionId || activeSession.value?.id
     if (!targetId) return false
     const target = sessions.value.find(s => s.id === targetId)
     const activeTarget = activeSession.value?.id === targetId ? activeSession.value : null
     const session = target || activeTarget
-    if (session?.codingAgentMode === 'global' && isProviderAgentSession(session)) return false
+    const isGlobalCodingAgent = session?.codingAgentMode === 'global' && isProviderAgentSession(session)
+    if (isGlobalCodingAgent && !agentSupportsSessionModelSwitching(session.codingAgentId || session.agent || '')) return false
     const previousProvider = String(target?.provider ?? activeTarget?.provider ?? '')
-    const nextProvider = provider || ''
-    const shouldClearRuntimeCredentials = previousProvider !== nextProvider && (
+    const nextProvider = isGlobalCodingAgent ? (previousProvider === 'global' ? 'global' : '') : (provider || '')
+    const shouldClearRuntimeCredentials = !isGlobalCodingAgent && previousProvider !== nextProvider && (
       isProviderAgentSession(target) || isProviderAgentSession(activeTarget)
     )
-    const preservedApiMode = apiMode || (previousProvider === nextProvider
-      ? (shouldPreserveRuntimeApiMode(target) ? target?.apiMode : undefined) ||
-        (shouldPreserveRuntimeApiMode(activeTarget) ? activeTarget?.apiMode : undefined)
-      : undefined)
+    const preservedApiMode = isGlobalCodingAgent
+      ? undefined
+      : apiMode || (previousProvider === nextProvider
+        ? (shouldPreserveRuntimeApiMode(target) ? target?.apiMode : undefined) ||
+          (shouldPreserveRuntimeApiMode(activeTarget) ? activeTarget?.apiMode : undefined)
+        : undefined)
+    const nextReasoningEffort = isGlobalCodingAgent ? (reasoningEffort || undefined) : undefined
     const isLocalOnly = target?.isLocalOnly === true || activeTarget?.isLocalOnly === true
     if (!isLocalOnly) {
       await reasoningEffortWriteChains.get(targetId)?.catch(() => false)
-      const ok = await setSessionModel(targetId, modelId, provider || '', preservedApiMode)
+      const ok = await setSessionModel(targetId, modelId, nextProvider, preservedApiMode, isGlobalCodingAgent ? (reasoningEffort ?? '') : undefined)
       if (!ok) return false
     }
     if (target) {
       target.model = modelId
-      target.provider = provider || ''
+      target.provider = nextProvider
       target.apiMode = preservedApiMode
-      target.reasoningEffort = undefined
+      target.reasoningEffort = nextReasoningEffort
       if (shouldClearRuntimeCredentials) clearCodingAgentRuntimeCredentials(target)
     }
     if (activeTarget) {
       activeTarget.model = modelId
-      activeTarget.provider = provider || ''
+      activeTarget.provider = nextProvider
       activeTarget.apiMode = preservedApiMode
-      activeTarget.reasoningEffort = undefined
+      activeTarget.reasoningEffort = nextReasoningEffort
       if (shouldClearRuntimeCredentials) clearCodingAgentRuntimeCredentials(activeTarget)
     }
     return true
@@ -2504,28 +2558,28 @@ function createChatState(scopedSessionId?: string) {
     return true
   }
 
+  function removeArchivedSessions(ids: string[]) {
+    const archived = new Set(ids)
+    for (const id of archived) {
+      setBackgroundPending(id, 0)
+      clearMessageReference(id)
+      setAbortState(id, null)
+      clearSessionCompletedUnread(id)
+    }
+    sessions.value = sessions.value.filter(s => !archived.has(s.id))
+    if (activeSessionId.value && archived.has(activeSessionId.value)) {
+      if (sessions.value.length > 0) return switchSession(sessions.value[0].id)
+      clearActiveSession()
+    }
+  }
+
   async function archiveSession(sessionId: string): Promise<boolean> {
     const target = sessions.value.find(s => s.id === sessionId)
     const ok = await archiveSessionApi(sessionId)
     if (!ok) return false
-    setBackgroundPending(sessionId, 0)
-    sessions.value = sessions.value.filter(s => s.id !== sessionId)
-    clearMessageReference(sessionId)
-    setAbortState(sessionId, null)
-    if (completedUnreadSessions.value.has(sessionId)) {
-      const next = new Set(completedUnreadSessions.value)
-      next.delete(sessionId)
-      completedUnreadSessions.value = next
-    }
-    if (activeSessionId.value === sessionId) {
-      if (sessions.value.length > 0) {
-        await switchSession(sessions.value[0].id)
-      } else {
-        clearActiveSession()
-      }
-    } else if (target) {
-      await refreshSessionListOnly(sessionProfileFilter.value)
-    }
+    const wasActive = activeSessionId.value === sessionId
+    await removeArchivedSessions([sessionId])
+    if (!wasActive && target) await refreshSessionListOnly(sessionProfileFilter.value)
     return true
   }
 
@@ -3017,17 +3071,8 @@ function createChatState(scopedSessionId?: string) {
     const content = message ? `Error: ${message}` : 'Run failed'
     const msgs = getSessionMsgs(sessionId)
     const last = msgs[msgs.length - 1]
-    if (last?.isStreaming) {
-      // If the streaming message already has substantial content (the assistant
-      // produced a meaningful reply before the error), don't overwrite it —
-      // just close the stream and append a separate error message. Only
-      // overwrite when the message is still empty or trivially short, meaning
-      // the run failed before producing useful output.
-      const hasSubstantialContent = (last.content || '').trim().length > 100
-      if (hasSubstantialContent) {
-        updateMessage(sessionId, last.id, { isStreaming: false })
-        // fall through to append a separate error message
-      } else {
+    if (last?.role === 'assistant' && last.isStreaming) {
+      if (!last.content?.trim()) {
         updateMessage(sessionId, last.id, {
           role: 'assistant',
           content,
@@ -3036,6 +3081,7 @@ function createChatState(scopedSessionId?: string) {
         })
         return
       }
+      updateMessage(sessionId, last.id, { isStreaming: false })
     }
     if (last?.role === 'assistant' && last.systemType === 'error' && last.content === content) return
     addMessage(sessionId, {
@@ -3252,18 +3298,25 @@ function createChatState(scopedSessionId?: string) {
   }
 
   function removeQueuedMessage(sessionId: string, messageId: string) {
-    if (!dropQueuedUserMessage(sessionId, messageId)) return
+    // A hook can claim the item while cancellation is in flight. Keep the
+    // original text for the authoritative dequeue event in that case.
+    const insertion = queueInsertionStates.value.get(sessionId)
+    const awaitingSteering = insertion?.runtime === 'antigravity' && insertion.queueId === messageId && insertion.guarantee === 'strict'
+    if (!awaitingSteering && !dropQueuedUserMessage(sessionId, messageId)) return
     getChatRunSocket(runtimeTransport())?.emit('cancel_queued_run', {
       session_id: sessionId,
       queue_id: messageId,
     })
   }
 
-  function insertQueuedMessage(sessionId: string, messageId: string) {
-    if (!(queuedUserMessages.value.get(sessionId) || []).some(message => message.id === messageId)) return
+  function insertQueuedMessage(sessionId: string, messageId: string, mode: 'safe' | 'immediate' = 'immediate') {
+    const message = queuedUserMessages.value.get(sessionId)?.find(item => item.id === messageId)
+    if (!message || queueInsertionStates.value.has(sessionId) || (mode === 'safe' && !message.safeInsertRunId)) return
     getChatRunSocket(runtimeTransport())?.emit('insert_queued_run', {
-      session_id: sessionId,
-      queue_id: messageId,
+      session_id: sessionId, mode,
+      ...(mode === 'safe'
+        ? { safe_queue_id: messageId, expected_run_id: message.safeInsertRunId }
+        : { queue_id: messageId }),
     })
   }
 
@@ -3302,6 +3355,10 @@ function createChatState(scopedSessionId?: string) {
   function handleQueueInsertionUpdated(evt: RunEvent) {
     const sid = evt.session_id
     if (!sid) return
+    if (evt.phase === 'cancelled' && evt.guarantee === 'strict'
+      && evt.reason !== 'queued_message_removed' && evt.reason !== 'queue_empty' && evt.reason !== 'hard_stop') {
+      safeInsertRejection.value = { sessionId: sid, generation: evt.generation, unconfirmed: evt.reason === 'delivery_unconfirmed' }
+    }
     replaceQueueInsertionState(sid, evt)
   }
 
@@ -3322,6 +3379,8 @@ function createChatState(scopedSessionId?: string) {
         content,
         timestamp,
         queued: true,
+        steeringPending: peer.steering_pending === true,
+        safeInsertRunId: typeof peer.safe_insert_run_id === 'string' ? peer.safe_insert_run_id : undefined,
         systemType: role === 'command' ? 'command' as const : undefined,
       }]
     })
@@ -3468,10 +3527,12 @@ function createChatState(scopedSessionId?: string) {
     })
   }
 
-  function setPendingApproval(evt: RunEvent) {
+  function setPendingApproval(evt: RunEvent, inboxProfile?: string) {
     const sid = evt.session_id
     const approvalId = (evt as any).approval_id as string | undefined
     if (!sid || !approvalId) return
+    const previous = pendingApprovals.value.get(sid)
+    const sameRequest = previous?.approvalId === approvalId ? previous : undefined
     if (pendingApprovalResponseIds.get(sid) !== approvalId) pendingApprovalResponseIds.delete(sid)
     const description = String((evt as any).description || '')
     const normalizedDescription = description.trim().toLowerCase().replace(/\s+/g, ' ')
@@ -3487,6 +3548,10 @@ function createChatState(scopedSessionId?: string) {
     pendingApprovals.value.set(sid, {
       sessionId: sid,
       approvalId,
+      inboxProfile: inboxProfile ?? sameRequest?.inboxProfile,
+      sessionSource: evt.session_source ?? sameRequest?.sessionSource,
+      submitting: sameRequest?.submitting,
+      submissionFailed: sameRequest?.submissionFailed,
       command: String((evt as any).command || ''),
       description,
       choices: isMemoryWrite ? ['once', 'deny'] : choices.length ? choices : ['once', 'session', 'deny'],
@@ -3526,17 +3591,23 @@ function createChatState(scopedSessionId?: string) {
     pendingApprovals.value = new Map(pendingApprovals.value)
   }
 
-  function setPendingClarify(evt: RunEvent) {
+  function setPendingClarify(evt: RunEvent, inboxProfile?: string) {
     const sid = evt.session_id
     const clarifyId = (evt as any).clarify_id as string | undefined
     if (!sid || !clarifyId) return
+    const previous = pendingClarifies.value.get(sid)
+    const sameQuestion = previous?.clarifyId === clarifyId ? previous : undefined
     if (pendingClarifyResponseIds.get(sid) !== clarifyId) pendingClarifyResponseIds.delete(sid)
     pendingClarifies.value.set(sid, {
       sessionId: sid,
       clarifyId,
+      inboxProfile: inboxProfile ?? sameQuestion?.inboxProfile,
+      sessionSource: evt.session_source ?? sameQuestion?.sessionSource,
       question: String((evt as any).question || ''),
       choices: Array.isArray((evt as any).choices) ? (evt as any).choices : null,
-      initialResponse: String((evt as any).initial_response || ''),
+      initialResponse: sameQuestion?.initialResponse ?? String((evt as any).initial_response || ''),
+      submitting: sameQuestion?.submitting,
+      submissionFailed: sameQuestion?.submissionFailed,
       responseMode: String((evt as any).response_mode || ''),
       timeoutMs: Number((evt as any).timeout_ms) || 300000,
       requestedAt: Date.now(),
@@ -3562,7 +3633,12 @@ function createChatState(scopedSessionId?: string) {
       return
     }
     if (clarifyId && current.clarifyId !== clarifyId) return
-    if ((evt as any).resolved === false) {
+    const expired = ['timeout', 'timed_out', 'cancelled', 'aborted'].includes(evt.reason || '')
+    if ((evt as any).resolved === false || expired) {
+      if (expired) {
+        dismissPendingClarifyFor(sid, current.clarifyId)
+        return
+      }
       if ((evt as any).stale === true || isPendingInteractionExpiredError((evt as any).error || (evt as any).reason)) {
         dismissPendingClarifyFor(sid, current.clarifyId)
         if (attempted) notifyPendingInteractionExpired()
@@ -3571,6 +3647,25 @@ function createChatState(scopedSessionId?: string) {
     }
     pendingClarifies.value.delete(sid)
     pendingClarifies.value = new Map(pendingClarifies.value)
+  }
+
+  function applyPendingInboxEvent(event: PendingInboxEvent) {
+    if (event.event === 'approval.requested') setPendingApproval(event, event.profile)
+    if (event.event === 'clarify.requested') setPendingClarify(event, event.profile)
+    if (event.event === 'approval.resolved') clearPendingApproval(event)
+    if (event.event === 'clarify.resolved') clearPendingClarify(event)
+  }
+
+  function restorePendingInbox(events: PendingInboxEvent[]) {
+    const approvals = new Map(events.filter(e => e.approval_id).map(e => [e.session_id, e.approval_id]))
+    const clarifications = new Map(events.filter(e => e.clarify_id).map(e => [e.session_id, e.clarify_id]))
+    for (const [sid, pending] of pendingApprovals.value) {
+      if (pending.inboxProfile && approvals.get(sid) !== pending.approvalId) dismissPendingApprovalFor(sid, pending.approvalId)
+    }
+    for (const [sid, pending] of pendingClarifies.value) {
+      if (pending.inboxProfile && clarifications.get(sid) !== pending.clarifyId) dismissPendingClarifyFor(sid, pending.clarifyId)
+    }
+    for (const event of events) applyPendingInboxEvent(event)
   }
 
   function clearPendingInteractions(sessionId: string) {
@@ -3605,37 +3700,84 @@ function createChatState(scopedSessionId?: string) {
     pendingClarifies.value = new Map(pendingClarifies.value)
   }
 
-  function respondToClarifyFor(sessionId: string, clarifyId: string, response: string): PendingInteractionSubmitResult {
-    const pending = pendingClarifies.value.get(sessionId)
-    if (!pending || pending.clarifyId !== clarifyId) return 'missing'
-    respondClarify(sessionId, clarifyId, response, sessionId.startsWith('person-main-') ? 'chat-run' : runtimeTransport())
-    pendingClarifyResponseIds.set(sessionId, clarifyId)
-    return 'submitted'
+  function pendingResponseRoute(pending: PendingApproval | PendingClarify) {
+    const session = sessions.value.find(item => item.id === pending.sessionId)
+    const person = pending.sessionId.startsWith('person-main-')
+    const local = !!pending.inboxProfile || person
+    const profile = person && pending.inboxProfile ? getProfileName() : pending.inboxProfile || session?.profile
+    return { transport: local ? 'chat-run' as const : runtimeTransport(), profile }
   }
 
-  function respondToClarify(response: string): PendingInteractionSubmitResult {
+  async function respondToClarifyFor(sessionId: string, clarifyId: string, response: string): Promise<PendingInteractionSubmitResult> {
+    const pending = pendingClarifies.value.get(sessionId)
+    if (!pending || pending.clarifyId !== clarifyId || pending.submitting) return 'missing'
+    pending.submitting = true
+    pending.submissionFailed = false
+    pending.initialResponse = response
+    pendingClarifyResponseIds.set(sessionId, clarifyId)
+    try {
+      const { transport, profile } = pendingResponseRoute(pending)
+      await respondClarify(sessionId, clarifyId, response, transport, profile)
+      dismissPendingClarifyFor(sessionId, clarifyId)
+      return 'submitted'
+    } catch (error) {
+      if (isPendingInteractionExpiredError(error)) {
+        if (pendingClarifies.value.get(sessionId)?.clarifyId === clarifyId) {
+          dismissPendingClarifyFor(sessionId, clarifyId)
+          notifyPendingInteractionExpired()
+        }
+        return 'expired'
+      }
+      const current = pendingClarifies.value.get(sessionId)
+      if (current?.clarifyId === clarifyId) current.submissionFailed = true
+      throw error
+    } finally {
+      const current = pendingClarifies.value.get(sessionId)
+      if (current?.clarifyId === clarifyId) current.submitting = false
+      if (pendingClarifyResponseIds.get(sessionId) === clarifyId) pendingClarifyResponseIds.delete(sessionId)
+    }
+  }
+
+  async function respondToClarify(response: string): Promise<PendingInteractionSubmitResult> {
     const pending = activePendingClarify.value
     if (!pending) return 'missing'
-    const result = respondToClarifyFor(pending.sessionId, pending.clarifyId, response)
-    if (result === 'submitted') dismissPendingClarifyFor(pending.sessionId, pending.clarifyId)
-    return result
+    return respondToClarifyFor(pending.sessionId, pending.clarifyId, response)
   }
 
 
-  function respondApprovalFor(sessionId: string, approvalId: string, choice: PendingApproval['choices'][number]): PendingInteractionSubmitResult {
+  async function respondApprovalFor(sessionId: string, approvalId: string, choice: PendingApproval['choices'][number]): Promise<PendingInteractionSubmitResult> {
     const pending = pendingApprovals.value.get(sessionId)
-    if (!pending || pending.approvalId !== approvalId) return 'missing'
-    respondToolApproval(sessionId, approvalId, choice, sessionId.startsWith('person-main-') ? 'chat-run' : runtimeTransport())
+    if (!pending || pending.approvalId !== approvalId || pending.submitting) return 'missing'
+    pending.submitting = true
+    pending.submissionFailed = false
     pendingApprovalResponseIds.set(sessionId, approvalId)
-    return 'submitted'
+    try {
+      const { transport, profile } = pendingResponseRoute(pending)
+      await respondToolApproval(sessionId, approvalId, choice, transport, profile)
+      dismissPendingApprovalFor(sessionId, approvalId)
+      return 'submitted'
+    } catch (error) {
+      if (isPendingInteractionExpiredError(error)) {
+        if (pendingApprovals.value.get(sessionId)?.approvalId === approvalId) {
+          dismissPendingApprovalFor(sessionId, approvalId)
+          notifyPendingInteractionExpired()
+        }
+        return 'expired'
+      }
+      const current = pendingApprovals.value.get(sessionId)
+      if (current?.approvalId === approvalId) current.submissionFailed = true
+      throw error
+    } finally {
+      const current = pendingApprovals.value.get(sessionId)
+      if (current?.approvalId === approvalId) current.submitting = false
+      if (pendingApprovalResponseIds.get(sessionId) === approvalId) pendingApprovalResponseIds.delete(sessionId)
+    }
   }
 
-  function respondApproval(choice: PendingApproval['choices'][number]): PendingInteractionSubmitResult {
+  async function respondApproval(choice: PendingApproval['choices'][number]): Promise<PendingInteractionSubmitResult> {
     const pending = activePendingApproval.value
     if (!pending) return 'missing'
-    const result = respondApprovalFor(pending.sessionId, pending.approvalId, choice)
-    if (result === 'submitted') dismissPendingApprovalFor(pending.sessionId, pending.approvalId)
-    return result
+    return respondApprovalFor(pending.sessionId, pending.approvalId, choice)
   }
 
   function updateSessionTitle(sessionId: string) {
@@ -3692,6 +3834,7 @@ function createChatState(scopedSessionId?: string) {
       const matchesReasoningWrite = !pendingReasoning || pendingReasoning.effort === (evt.reasoning_effort || undefined)
       if (typeof evt.model === 'string' && (!pendingReasoning?.model || matchesReasoningWrite)) target.model = evt.model
       if (typeof evt.provider === 'string') target.provider = evt.provider
+      if (evt.permission_mode === 'ask' || evt.permission_mode === 'full_access') target.permissionMode = evt.permission_mode
       if (typeof evt.api_mode === 'string') target.apiMode = evt.api_mode as ProviderApiMode || undefined
       if (typeof evt.reasoning_effort === 'string') {
         const incomingEffort = evt.reasoning_effort || undefined
@@ -3713,6 +3856,7 @@ function createChatState(scopedSessionId?: string) {
     applySessionSettingsUpdate({
       event: 'session.settings.updated',
       session_id: data.session_id,
+      permission_mode: data.permission_mode || undefined,
       ...(typeof data.model === 'string' ? { model: data.model } : {}),
       ...(typeof data.provider === 'string' ? { provider: data.provider } : {}),
       ...(typeof data.api_mode === 'string' ? { api_mode: data.api_mode || undefined } : {}),
@@ -3850,6 +3994,12 @@ function createChatState(scopedSessionId?: string) {
     }
     clearMessageReference(sid)
 
+    // Hermes already shows Stop while an idle chat's attachments are preparing.
+    // Own that local send until dispatch, rather than aborting a nonexistent server run.
+    const pendingAttachmentSend = !shouldQueue && shouldOptimisticallyShowRunStatus && attachments?.length
+      ? { controller: new AbortController(), messageId: userMsg.id, content: submittedContent, attachments: [...attachments] }
+      : undefined
+    if (pendingAttachmentSend) pendingAttachmentSends.set(sid, pendingAttachmentSend)
     let runSubmitted = false
     try {
 
@@ -3858,8 +4008,8 @@ function createChatState(scopedSessionId?: string) {
       let displayInput: string | ContentBlock[] | undefined
       if (attachments && attachments.length > 0) {
         // Has attachments: upload first, then build content blocks
-        const uploaded = await uploadFiles(attachments)
-        if (generation !== runtimeGeneration) return
+        const uploaded = await uploadFiles(attachments, pendingAttachmentSend?.controller.signal)
+        if (generation !== runtimeGeneration || pendingAttachmentSend?.controller.signal.aborted) return
 
         // Update attachment URLs on the user message for display
         const urlMap = new Map(uploaded.map(f => {
@@ -3884,10 +4034,10 @@ function createChatState(scopedSessionId?: string) {
 
         // Build content blocks with uploaded file paths
         input = await buildContentBlocks(submittedContent, attachments, uploaded)
-        if (generation !== runtimeGeneration) return
+        if (generation !== runtimeGeneration || pendingAttachmentSend?.controller.signal.aborted) return
         if (attachments.some(attachment => attachment.context?.trim())) {
           displayInput = await buildContentBlocks(submittedContent, attachments, uploaded, false)
-          if (generation !== runtimeGeneration) return
+          if (generation !== runtimeGeneration || pendingAttachmentSend?.controller.signal.aborted) return
         }
       } else {
         // No attachments: use plain text format
@@ -3896,7 +4046,7 @@ function createChatState(scopedSessionId?: string) {
 
       const appStore = useAppStore()
       await appStore.waitForModelsForRun()
-      if (generation !== runtimeGeneration) return
+      if (generation !== runtimeGeneration || pendingAttachmentSend?.controller.signal.aborted) return
       const sessionModel = activeSession.value?.model || appStore.selectedModel
       const sessionProvider = activeSession.value?.provider || appStore.selectedProvider
       const sessionProfile = activeSession.value?.profile || useProfilesStore().activeProfileName || undefined
@@ -3941,7 +4091,7 @@ function createChatState(scopedSessionId?: string) {
         session_id: sid,
         profile: sessionProfile,
         model: isCodingAgentExecution
-          ? (codingAgentMode === 'global' ? activeSession.value?.model || undefined : sessionModel || undefined)
+          ? (codingAgentMode === 'global' ? (activeSession.value?.model ?? '') : sessionModel || undefined)
           : shouldSendInitialSessionConfig ? sessionModel || undefined : undefined,
         provider: isCodingAgentExecution
           ? (codingAgentMode === 'global' ? undefined : sessionProvider || undefined)
@@ -3967,7 +4117,12 @@ function createChatState(scopedSessionId?: string) {
             }
           : {}),
         // An absent override preserves the agent's native reasoning setting.
-        reasoning_effort: activeSession.value?.reasoningEffort || undefined,
+        reasoning_effort: isCodingAgentExecution && codingAgentMode === 'global'
+          ? (activeSession.value?.reasoningEffort ?? '')
+          : (activeSession.value?.reasoningEffort || undefined),
+        permission_mode: runtimeMode.value === 'global_agent' || sessionSource === 'workflow' || sessionSource === 'group_chat'
+          ? 'full_access'
+          : (activeSession.value?.permissionMode || 'full_access'),
         push_enabled: activeSession.value?.pushEnabled !== false,
       }
       if (shouldSendInitialSessionConfig && activeSession.value) {
@@ -4187,6 +4342,7 @@ function createChatState(scopedSessionId?: string) {
               break
 
             case 'run.queued': {
+              if (evt.steered) closeStreamingAssistant()
               handleRunQueuedEvent(sid, evt)
               break
             }
@@ -4734,7 +4890,7 @@ function createChatState(scopedSessionId?: string) {
         streamStates.value.set(sid, ctrl)
       }
     } catch (err: any) {
-      if (generation !== runtimeGeneration) return
+      if (generation !== runtimeGeneration || pendingAttachmentSend?.controller.signal.aborted) return
       acknowledgeUserMessage(sid, userMsg.id)
       if (isBridgeForkCommand) {
         const nextPendingForkCommands = new Set(pendingForkCommands.value)
@@ -4753,6 +4909,8 @@ function createChatState(scopedSessionId?: string) {
         content: `Error: ${err.message}`,
         timestamp: Date.now(),
       })
+    } finally {
+      if (pendingAttachmentSends.get(sid) === pendingAttachmentSend) pendingAttachmentSends.delete(sid)
     }
   }
 
@@ -4841,6 +4999,7 @@ function createChatState(scopedSessionId?: string) {
       if (eventRunMarker) activeRunMarker = eventRunMarker
       switch (evt.event) {
         case 'run.queued': {
+          if (evt.steered) closeStreamingAssistant()
           handleRunQueuedEvent(sid, evt)
           break
         }
@@ -5533,6 +5692,25 @@ function createChatState(scopedSessionId?: string) {
     if (!sid) return
     if (isAborting.value) return
     clearPendingInteractions(sid)
+    const pendingAttachmentSend = pendingAttachmentSends.get(sid)
+    if (pendingAttachmentSend) {
+      pendingAttachmentSend.controller.abort()
+      pendingAttachmentSends.delete(sid)
+      acknowledgeUserMessage(sid, pendingAttachmentSend.messageId)
+      const msgs = getSessionMsgs(sid)
+      const index = msgs.findIndex(message => message.id === pendingAttachmentSend.messageId)
+      if (index !== -1) msgs.splice(index, 1)
+      cancelledAttachmentDrafts.value.set(sid, {
+        content: pendingAttachmentSend.content,
+        attachments: pendingAttachmentSend.attachments,
+      })
+      // A peer may have started a real run while this upload was pending.
+      if (!streamStates.value.has(sid)) {
+        serverWorking.value.delete(sid)
+        clearRunStartedAt(sid)
+        return
+      }
+    }
     const ctrl = streamStates.value.get(sid)
     if (ctrl) {
       setAbortState(sid, { aborting: true, synced: null })
@@ -5721,6 +5899,12 @@ function createChatState(scopedSessionId?: string) {
     return write
   }
 
+  async function setSessionPermissionMode(session: Session, mode: AgentPermissionMode) {
+    const draft = session.isLocalOnly && !session.messages.length && !session.messageCount
+    const confirmed = draft ? mode : (await persistSessionPermissionMode(session.id, mode, session.profile || 'default')).permission_mode
+    applySessionSettingsUpdate({ event: 'session.settings.updated', session_id: session.id, permission_mode: confirmed })
+  }
+
   async function setSessionPushEnabled(sessionId: string, enabled: boolean): Promise<boolean> {
     const target = sessions.value.find(s => s.id === sessionId)
     const activeTarget = activeSession.value?.id === sessionId ? activeSession.value : null
@@ -5798,9 +5982,13 @@ function createChatState(scopedSessionId?: string) {
     isAborting,
     queueLengths,
     queuedUserMessages,
+    cancelledAttachmentDrafts,
     queueInsertionStates,
+    safeInsertRejection,
     activeMessageReference,
     pendingApprovals,
+    applyPendingInboxEvent,
+    restorePendingInbox,
     activePendingApproval,
     pendingClarifies,
     activePendingClarify,
@@ -5826,6 +6014,7 @@ function createChatState(scopedSessionId?: string) {
     clearProviderFromSessions,
     deleteSession,
     archiveSession,
+    removeArchivedSessions,
     sendMessage,
     stopStreaming,
     respondApproval,
@@ -5845,6 +6034,7 @@ function createChatState(scopedSessionId?: string) {
     playMessageSpeech,
     loadWorkspaceRunChangeFile,
     setSessionReasoningEffort,
+    setSessionPermissionMode,
     setSessionPushEnabled,
     setRuntimeMode,
   }

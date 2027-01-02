@@ -1,10 +1,12 @@
 import { mkdir, readFile, writeFile, realpath, readdir, rm, cp, link, unlink } from 'node:fs/promises'
 import { resolve, join, dirname } from 'node:path'
-import { homedir } from 'node:os'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { randomUUID } from 'node:crypto'
+import { resolveStudioHome } from './studio-home.mjs'
 
-export const pluginHome = () => resolve(process.env.HERMES_WEB_UI_HOME?.trim() || process.env.HERMES_WEBUI_STATE_DIR?.trim() || join(homedir(), '.hermes-web-ui'))
+export const pluginHome = (env = process.env, userHome) => (
+  userHome === undefined ? resolveStudioHome(env) : resolveStudioHome(env, userHome)
+)
 const registry = home => join(home, 'plugins', 'development')
 function identifier(id) {
   if (typeof id !== 'string' || !/^[a-z][a-z0-9._-]{0,79}$/.test(id) || id.includes('..') || ['constructor', 'prototype'].includes(id)) throw new Error('Invalid plugin id: use lowercase letters, numbers, dots, underscores and hyphens.')
@@ -20,12 +22,19 @@ export async function scaffoldPlugin(destination, id) {
   await mkdir(target, { recursive: false })
   try {
     await writeFile(join(target, 'package.json'), JSON.stringify({ name: `studio-plugin-${id}`, version: '0.1.0', type: 'module', private: true }, null, 2) + '\n')
-    await writeFile(join(target, 'plugin.json'), JSON.stringify({ id, name: id, version: '0.1.0', apiVersion: 1, server: 'server.mjs', client: 'client.mjs', capabilities: ['ui'], views: [{ id: 'settings', title: id, slot: 'settings' }], navigation: { settings: [{ viewId: 'settings', icon: 'settings' }] } }, null, 2) + '\n')
     const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
     const sdk = await realpath(join(root, 'packages/plugin-sdk')).catch(() => realpath(join(root, 'dist/plugin-sdk')))
+    const { PLUGIN_LOCALES } = await import(pathToFileURL(join(sdk, 'src/localization.mjs')).href)
+    const { templateMessages } = await import(pathToFileURL(join(sdk, 'template/client.mjs')).href)
+    const i18n = Object.fromEntries(PLUGIN_LOCALES.map(locale => {
+      const labels = templateMessages[locale]
+      if (!labels) throw new Error(`Missing plugin template translations: ${locale}`)
+      return [locale, { name: id, description: labels.description.replaceAll('{id}', id), views: { settings: labels.settings } }]
+    }))
+    await writeFile(join(target, 'plugin.json'), JSON.stringify({ id, name: id, description: i18n.en.description, i18n, version: '0.1.0', apiVersion: 1, server: 'server.mjs', client: 'client.mjs', permissions: ['ui'], views: [{ id: 'settings', title: id, slot: 'settings' }], navigation: { settings: [{ viewId: 'settings', icon: 'settings' }] } }, null, 2) + '\n')
     await mkdir(join(target, 'sdk'))
     await cp(join(sdk, 'package.json'), join(target, 'sdk/package.json'))
-    for (const part of ['src', 'docs', 'harness', 'template']) await cp(join(sdk, part), join(target, 'sdk', part), { recursive: true })
+    for (const part of ['LICENSE', 'NOTICE', 'src', 'docs', 'harness', 'template']) await cp(join(sdk, part), join(target, 'sdk', part), { recursive: true })
     await cp(join(sdk, 'template'), target, { recursive: true })
     const pkg = JSON.parse(await readFile(join(target, 'package.json'), 'utf8'))
     pkg.scripts = { dev: 'ekko-studio plugins dev .', 'harness:check': 'node scripts/plugin-harness.mjs check', test: 'node --test tests/*.test.mjs', prepack: 'npm run harness:check && npm test && npm run build --if-present && npm run harness:check' }
@@ -33,6 +42,8 @@ export async function scaffoldPlugin(destination, id) {
     await writeFile(join(target, 'package.json'), JSON.stringify(pkg, null, 2) + '\n')
     await writeFile(join(target, '.gitignore'), 'node_modules/\ndist/\n.env\n.env.*\n')
     await cp(join(sdk, 'docs'), join(target, 'docs'), { recursive: true })
+    await cp(join(sdk, 'NOTICE'), join(target, 'docs/SDK-NOTICE'))
+    await cp(join(sdk, 'LICENSE'), join(target, 'docs/SDK-LICENSE'))
     return target
   } catch (error) { await rm(target, { recursive: true, force: true }); throw error }
 }
